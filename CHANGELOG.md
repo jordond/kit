@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 (2026-11-29)
+
+### Features
+
+- **distribute:** `mobile-distribute.yml` takes an optional `APP_DOTENV` secret: the app's own build values as dotenv lines, written to `.env` before kit runs, so a CI release reads them as a local `kit release` reads the repo's `.env`.
+- **distribute:** `mobile-distribute.yml` takes an optional `environment` input, the environment for every run that does not touch production (internal, alpha and beta releases, a promote to beta). Production runs stay in `production`. Empty, the default, keeps no environment. Name one to keep release secrets in environments instead of repo-level secrets.
+
 ## 0.16.1 (2026-11-28)
 
 ### Fixes
