@@ -77,6 +77,8 @@ beforeEach(() => {
   // The helper's recording fakes call `bun`, so they cannot sit next to a fake bun.
   for (const bin of ['bun', 'bundle'])
     f.script(bin, `echo "$(basename "$PWD") ${bin === 'bun' ? '' : 'bundle '}$*" >> "$KIT_BUN_LOG"`)
+  // mise and lefthook may be installed on this machine; init must not run the real ones here.
+  for (const bin of ['mise', 'lefthook']) f.script(bin, ':')
   writeFileSync(join(f.dir, '.gitignore'), '/build/\n.fakebin/\n')
 })
 afterEach(() => {
@@ -108,14 +110,16 @@ describe('kit init in a Kotlin toolchain project', () => {
     ])
     expect(doc.plan.map((a) => `${a.kind} ${a.title}`)).toEqual([
       'env-file .env from .env.example',
-      'cmd bun install (.kit)',
       'scaffold mise.toml',
+      'cmd mise install',
+      'cmd bun install (.kit)',
       'scaffold lefthook.yml',
+      'skip lefthook install',
       'cmd kotlin --version',
       'cmd bundle install (kit fastlane)',
       'skip AGENTS.md',
     ])
-    expect(doc.plan[1]).toMatchObject({ cmd: ['bun', 'install'], cwd: '.kit' })
+    expect(doc.plan[3]).toMatchObject({ cmd: ['bun', 'install'], cwd: '.kit' })
     expect(has('.kit')).toBe(false)
     expect(has('.env.example')).toBe(false)
     expect(lines('.bun.log')).toEqual([])
@@ -192,6 +196,7 @@ describe('kit init in a Kotlin toolchain project', () => {
       '.env',
       'mise.toml',
       'lefthook.yml',
+      'lefthook install',
       'AGENTS.md',
     ])
     expect((await run(['init', '--template', 'toolchain'])).code).toBe(2)

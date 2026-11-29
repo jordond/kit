@@ -1,11 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
 
 // setup-repo has a pnpm lockfile, so install and `pnpm exec wrangler` go through recording fakes.
-const BINS = ['fake-gradlew', 'pnpm', 'wrangler', 'open', 'java', 'ruby', 'xcodebuild', 'bundle']
+const BINS = [
+  'fake-gradlew',
+  'pnpm',
+  'wrangler',
+  'open',
+  'java',
+  'ruby',
+  'xcodebuild',
+  'bundle',
+  'mise',
+  'lefthook',
+]
 let fx: Fixture
 
 beforeEach(() => {
@@ -13,6 +24,7 @@ beforeEach(() => {
 })
 afterEach(() => fx.cleanup())
 
+const BUN_DIR = dirname(process.execPath)
 const summary = () => fx.calls().map((c) => `${c.cwd} ${c.bin} ${c.argv.join(' ')}`.trim())
 
 describe('passthroughs', () => {
@@ -185,8 +197,8 @@ describe('init', () => {
     const plan = JSON.parse(r.stdout).plan as { kind: string; title: string; cmd?: string[]; cwd?: string }[]
     expect(plan.map((a) => `${a.kind} ${a.title}`)).toEqual([
       'env-file .env from .env.example',
-      'cmd pnpm install',
       'skip mise.toml',
+      'cmd pnpm install',
       'skip lefthook.yml',
       'cmd wrangler types (api)',
       'cmd bundle install (kit fastlane)',
@@ -224,6 +236,33 @@ describe('init', () => {
     const r = await fx.kit(['init', '--yes'])
     expect(r.stderr).toContain('mise.toml exists')
     expect(readFileSync(join(fx.dir, 'mise.toml'), 'utf8')).toBe('[tools]\n')
+  })
+
+  test('a mise.toml and lefthook.yml get `mise install` and, in a git repo, `lefthook install`', async () => {
+    writeFileSync(join(fx.dir, 'mise.toml'), '[tools]\n')
+    writeFileSync(join(fx.dir, 'lefthook.yml'), 'pre-commit:\n  commands: {}\n')
+    const r = await fx.kit(['init'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('lefthook install  not a git repository')
+    expect(summary().slice(0, 2)).toEqual(['. mise install', '. pnpm install'])
+
+    Bun.spawnSync(['git', 'init', '-q'], { cwd: fx.dir })
+    expect((await fx.kit(['init'])).code).toBe(0)
+    expect(summary()).toContain('. lefthook install')
+  })
+
+  test('mise.toml without mise on PATH: the install is skipped with a warning, not failed', async () => {
+    writeFileSync(join(fx.dir, 'mise.toml'), '[tools]\n')
+    rmSync(join(fx.dir, '.fakebin/mise'))
+    // Only the fakes and the system tools: a mise installed on this machine stays out of reach.
+    const r = await fx.kit(['init'], {
+      env: { PATH: `${join(fx.dir, '.fakebin')}:${BUN_DIR}:/usr/bin:/bin` },
+    })
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain(
+      '▲ mise install skipped: mise is not installed; install it (https://mise.jdx.dev), then run `mise install`',
+    )
+    expect(summary().some((s) => s.includes('mise'))).toBe(false)
   })
 
   test("gradle.init runs from the Gradle root, then kit's fastlane bundle; --js-only skips them", async () => {

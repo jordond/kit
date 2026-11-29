@@ -18,6 +18,8 @@ import { redact } from './secrets'
 
 export interface Step {
   title: string
+  /** Why the step is skipped: shown next to the title, never run, not in the results. */
+  skip?: string
   task: (update: (line: string) => void) => Promise<void> | void
 }
 
@@ -70,7 +72,8 @@ export async function runSteps(
 
   const toTask = (s: Step, group?: string): ListrTask => ({
     title: group ? `${pc.dim(`${group} ›`)} ${s.title}` : s.title,
-    skip: () => (opts.bail && failed) || interrupted(),
+    skip: () =>
+      (s.skip !== undefined && `${s.title}  ${pc.dim(s.skip)}`) || (opts.bail && failed) || interrupted(),
     task: async (_ctx, task) => {
       const start = performance.now()
       const update = (raw: string) => {
@@ -100,28 +103,52 @@ export async function runSteps(
 
   // Flat list with `group › step` titles: nested listr2 lists can't report a failed child to the parent
   // when exitOnError is off.
-  const tasks: ListrTask[] = items.flatMap((item) =>
-    isGroup(item) ? item.steps.map((s) => toTask(s, item.title)) : [toTask(item)],
+  const flat: { step: Step; group?: string }[] = items.flatMap((item) =>
+    isGroup(item) ? item.steps.map((step) => ({ step, group: item.title })) : [{ step: item }],
   )
 
-  const list = new Listr(tasks, {
-    concurrent: opts.concurrent ?? false,
-    exitOnError: opts.bail ?? false,
-    renderer: 'default',
-    rendererOptions: { logger, collapseSubtasks: false, collapseErrors: true, showErrorMessage: false },
-    fallbackRenderer: 'simple',
-    fallbackRendererOptions: { logger },
-    fallbackRendererCondition: !tty,
-    // listr2 checks stdout for TTY; kit renders on stderr, so decide from stderr.
-    forceTTY: tty,
-    silentRendererCondition: flags.json || flags.quiet,
-    // listr2 would exit 127 on SIGINT; kit handles interrupts (cleanup.ts) and exits 130.
-    registerSignalListeners: false,
-  })
-  try {
-    await list.run()
-  } catch {
-    // collected in results
+  const runList = async (tasks: ListrTask[]) => {
+    if (!tasks.length) return
+    const list = new Listr(tasks, {
+      concurrent: opts.concurrent ?? false,
+      exitOnError: opts.bail ?? false,
+      renderer: 'default',
+      rendererOptions: { logger, collapseSubtasks: false, collapseErrors: true, showErrorMessage: false },
+      fallbackRenderer: 'simple',
+      fallbackRendererOptions: { logger },
+      fallbackRendererCondition: !tty,
+      // listr2 checks stdout for TTY; kit renders on stderr, so decide from stderr.
+      forceTTY: tty,
+      silentRendererCondition: flags.json || flags.quiet,
+      // listr2 would exit 127 on SIGINT; kit handles interrupts (cleanup.ts) and exits 130.
+      registerSignalListeners: false,
+    })
+    try {
+      await list.run()
+    } catch {
+      // collected in results
+    }
+  }
+
+  if (tty) await runList(flat.map(({ step, group }) => toTask(step, group)))
+  else {
+    // The line renderer logs a start line per task, so a skipped step is one plain line instead,
+    // in its place between the lists of steps that do run (up front when they run concurrently).
+    const say = (s: Step) => {
+      if (!flags.json && !flags.quiet) stream.write(`${pc.dim(`- ${s.title}  ${s.skip}`)}\n`)
+    }
+    const skips = flat.filter(({ step }) => step.skip !== undefined)
+    if (opts.concurrent) for (const { step } of skips) say(step)
+    let batch: ListrTask[] = []
+    for (const { step, group } of flat) {
+      if (step.skip === undefined) batch.push(toTask(step, group))
+      else if (!opts.concurrent) {
+        await runList(batch)
+        batch = []
+        say(step)
+      }
+    }
+    await runList(batch)
   }
 
   // Full output of failures, unless it already streamed.

@@ -39,8 +39,8 @@ describe('planInit', () => {
   test('fresh clone: env file, install, env sync, wrangler types where a wrangler config exists', () => {
     expect(titles(state(['.env.example', 'package.json', 'apps/api/wrangler.jsonc']))).toEqual([
       'env-file .env from .env.example',
-      'cmd bun install',
       'skip mise.toml',
+      'cmd bun install',
       'skip lefthook.yml',
       'cmd kit env sync',
       'cmd wrangler types (api)',
@@ -58,9 +58,11 @@ describe('planInit', () => {
     )
     expect(plan.filter((a) => a.kind === 'skip').map((a) => (a as { reason: string }).reason)).toEqual([
       'already exists',
-      'no package.json',
       '.mise.toml exists',
+      'mise is not installed; install it (https://mise.jdx.dev), then run `mise install`',
+      'no package.json',
       'lefthook.yml exists',
+      'not a git repository',
     ])
   })
 
@@ -83,9 +85,48 @@ describe('planInit', () => {
   test('outside a project: no env sync, no wrangler types', () => {
     expect(titles(state(['package.json'], { config: undefined }))).toEqual([
       'skip .env',
-      'cmd bun install',
       'skip mise.toml',
+      'cmd bun install',
       'skip lefthook.yml',
+    ])
+  })
+
+  test('a mise.toml or lefthook.yml, existing or scaffolded, gets its install; mise before the packages', () => {
+    const on = { which: () => true, git: true }
+    expect(
+      titles(state(['package.json', 'mise.toml'], { config: undefined, accepted: ['lefthook'], ...on })),
+    ).toEqual([
+      'skip .env',
+      'skip mise.toml',
+      'cmd mise install',
+      'cmd bun install',
+      'scaffold lefthook.yml',
+      'cmd lefthook install',
+    ])
+    const lefthook = (over: Partial<InitState>) =>
+      planInit(state(['lefthook.yml'], { config: undefined, ...over })).at(-1)
+    expect(lefthook(on)).toMatchObject({ cmd: ['lefthook', 'install'], cwd: '/r' })
+    expect(lefthook({ git: true, lefthookDep: true })).toMatchObject({
+      cmd: ['bun', 'x', 'lefthook', 'install'],
+    })
+    expect(lefthook({ which: () => true })).toMatchObject({ kind: 'skip', reason: 'not a git repository' })
+  })
+
+  test('a missing mise or lefthook skips its install with a warning', () => {
+    const plan = planInit(state(['mise.toml', 'lefthook.yml'], { config: undefined, git: true }))
+    expect(plan.filter((a) => a.kind === 'skip' && a.warn)).toEqual([
+      {
+        kind: 'skip',
+        title: 'mise install',
+        reason: 'mise is not installed; install it (https://mise.jdx.dev), then run `mise install`',
+        warn: true,
+      },
+      {
+        kind: 'skip',
+        title: 'lefthook install',
+        reason: 'lefthook is not installed; install it (https://lefthook.dev), then run `lefthook install`',
+        warn: true,
+      },
     ])
   })
 })

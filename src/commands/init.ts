@@ -9,12 +9,14 @@ import type { PackageManager } from '../lib/pm'
 
 /**
  * `kit init`, existing-repo mode (brewd `cli init` + WhaleSay `ws init`, generalized): `.env` from
- * `.env.example`, install, optional mise/lefthook scaffolds, `kit env sync`, `wrangler types`, then
+ * `.env.example`, the optional mise.toml scaffold and `mise install`, install, the optional
+ * lefthook.yml scaffold and `lefthook install`, `kit env sync`, `wrangler types`, then
  * the native side: `gradle.init` tasks (needs java, and an Android SDK when release.android is set)
  * or the Kotlin toolchain's `toolchain.init` (default: `./kotlin --version`, which downloads it),
  * and `bundle install` where a Gemfile is (the Gradle root, else the repo root), and with `--agents`
  * the guide for coding agents in AGENTS.md (src/lib/agents.ts; `--hooks` adds the Claude Code hook). A missing tool
- * skips its step with a hint instead of failing, so a JS-only machine still ends up set up.
+ * skips its step with a hint instead of failing, so a JS-only machine still ends up set up; a missing
+ * mise or lefthook is also warned about under the step list.
  * Idempotent: whatever is already there is skipped. Every step runs even after a failure, so one
  * pass surfaces every problem; the exit code is 1 if any failed.
  *
@@ -24,6 +26,12 @@ import type { PackageManager } from '../lib/pm'
  */
 
 export type Scaffold = 'mise' | 'lefthook'
+
+/** The tool behind each scaffold: what init runs once the config file is there, and where to get it. */
+const TOOL_INSTALL: Record<Scaffold, { cmd: string[]; url: string }> = {
+  mise: { cmd: ['mise', 'install'], url: 'https://mise.jdx.dev' },
+  lefthook: { cmd: ['lefthook', 'install'], url: 'https://lefthook.dev' },
+}
 
 export const SCAFFOLDS: Record<Scaffold, { file: string; alt: string[]; template: string }> = {
   mise: { file: 'mise.toml', alt: ['.mise.toml'], template: 'mise.toml' },
@@ -59,6 +67,10 @@ export interface InitState {
   exec: (cwd: string, bin: string, ...args: string[]) => string[]
   /** Whether a tool is on PATH. Default: nothing is. */
   which?: (bin: string) => boolean
+  /** The root is inside a git work tree (`lefthook install` needs one). */
+  git?: boolean
+  /** lefthook is a dependency in package.json, so it runs through the package manager. */
+  lefthookDep?: boolean
   /** Bundler env for kit's fastlane Gemfile. */
   bundleEnv?: () => Record<string, string>
   /** ANDROID_HOME / ANDROID_SDK_ROOT set, or sdk.dir in `<gradle root>/local.properties`. */
@@ -78,7 +90,8 @@ export type InitAction =
   | { kind: 'cmd'; title: string; cmd: string[]; cwd: string; env?: Record<string, string> }
   | { kind: 'completion'; title: string; shell: Shell; file: string; rc?: string }
   | { kind: 'agents'; title: string; hooks: boolean }
-  | { kind: 'skip'; title: string; reason: string }
+  /** `warn`: the step was wanted and could not run (a missing tool), so it is repeated as a warning. */
+  | { kind: 'skip'; title: string; reason: string; warn?: true }
 
 const WRANGLER_CONFIGS = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml']
 
@@ -88,6 +101,9 @@ export function planInit(s: InitState): InitAction[] {
   if (!s.exists('.env.example')) plan.push({ kind: 'skip', title: '.env', reason: 'no .env.example' })
   else if (s.exists('.env')) plan.push({ kind: 'skip', title: '.env', reason: 'already exists' })
   else plan.push({ kind: 'env-file', title: '.env from .env.example' })
+
+  // mise first: it provides the runtimes the installs below use.
+  plan.push(...planTool(s, 'mise'))
 
   if (s.exists('package.json')) {
     plan.push({ kind: 'cmd', title: `${s.pm} install`, cmd: [s.pm, 'install'], cwd: s.root })
@@ -104,14 +120,7 @@ export function planInit(s: InitState): InitAction[] {
     })
   }
 
-  for (const name of Object.keys(SCAFFOLDS) as Scaffold[]) {
-    const { file, alt } = SCAFFOLDS[name]
-    const title = file
-    const present = [file, ...alt].find((f) => s.exists(f))
-    if (present) plan.push({ kind: 'skip', title, reason: `${present} exists` })
-    else if (s.accepted.includes(name)) plan.push({ kind: 'scaffold', title, scaffold: name })
-    else plan.push({ kind: 'skip', title, reason: s.declinedReason ?? 'declined' })
-  }
+  plan.push(...planTool(s, 'lefthook'))
 
   if (s.config?.env) {
     plan.push({
@@ -146,6 +155,34 @@ export function planInit(s: InitState): InitAction[] {
         ? { kind: 'skip', title, reason: skip }
         : { kind: 'completion', title, shell, file, ...(rc ? { rc } : {}) },
     )
+  }
+  return plan
+}
+
+/** A scaffold (mise.toml, lefthook.yml), then the tool's own install when the file is or will be there. */
+function planTool(s: InitState, name: Scaffold): InitAction[] {
+  const { file, alt } = SCAFFOLDS[name]
+  const present = [file, ...alt].find((f) => s.exists(f))
+  if (!present && !s.accepted.includes(name)) {
+    return [{ kind: 'skip', title: file, reason: s.declinedReason ?? 'declined' }]
+  }
+  const plan: InitAction[] = [
+    present
+      ? { kind: 'skip', title: file, reason: `${present} exists` }
+      : { kind: 'scaffold', title: file, scaffold: name },
+  ]
+  const { cmd, url } = TOOL_INSTALL[name]
+  const title = cmd.join(' ')
+  const onPath = (s.which ?? (() => false))(name)
+  if (name === 'lefthook' && !s.git) {
+    plan.push({ kind: 'skip', title, reason: 'not a git repository' })
+  } else if (onPath) {
+    plan.push({ kind: 'cmd', title, cmd, cwd: s.root })
+  } else if (name === 'lefthook' && s.lefthookDep) {
+    plan.push({ kind: 'cmd', title, cmd: s.exec(s.root, 'lefthook', 'install'), cwd: s.root })
+  } else {
+    const reason = `${name} is not installed; install it (${url}), then run \`${title}\``
+    plan.push({ kind: 'skip', title, reason, warn: true })
   }
   return plan
 }
@@ -235,6 +272,18 @@ function hasAndroidSdk(root: string, config: KitConfig | undefined): boolean {
   return existsSync(props) && /^\s*sdk\.dir\s*=/m.test(readFileSync(props, 'utf8'))
 }
 
+/** lefthook listed in the root package.json: it is installed with the packages, not on PATH. */
+function dependsOnLefthook(root: string): boolean {
+  const file = join(root, 'package.json')
+  if (!existsSync(file)) return false
+  try {
+    const pkg = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, string> | undefined>
+    return 'lefthook' in { ...pkg.dependencies, ...pkg.devDependencies }
+  } catch {
+    return false
+  }
+}
+
 export function renderTemplate(text: string, vars: Record<string, string>): string {
   return text.replace(/\{\{(\w+)\}\}/g, (m, k: string) => vars[k] ?? m)
 }
@@ -274,7 +323,10 @@ export default defineCommand({
     const { ExitCode, KitError } = await import('../lib/errors')
     const { emitJson } = await import('../lib/log')
     const { detectPackageManager, pmExec } = await import('../lib/pm')
-    const { run, runCapture, runQuiet } = await import('../lib/proc')
+    const { interrupted } = await import('../lib/cleanup')
+    const { ProcError, runLines, runPiped } = await import('../lib/proc')
+    const { runSteps, summarize } = await import('../lib/steps')
+    type Step = Parameters<typeof runSteps>[0][number]
     const { confirm, text } = await import('../lib/prompt')
     const { isToolchainRepo, planScaffold, TEMPLATES } = await import('../lib/scaffold')
     type Template = (typeof TEMPLATES)[number]
@@ -478,6 +530,11 @@ export default defineCommand({
       self,
       exec: (cwd, bin, ...args) => pmExec(detectPackageManager(cwd, root), bin, ...args),
       which: (bin) => Bun.which(bin) !== null,
+      git:
+        Bun.which('git') !== null &&
+        (await runPiped(['git', 'rev-parse', '--is-inside-work-tree'], { cwd: root })).stdout.trim() ===
+          'true',
+      lefthookDep: dependsOnLefthook(root),
       androidSdk: hasAndroidSdk(root, config),
       platform: process.platform,
       bundleEnv,
@@ -511,7 +568,8 @@ export default defineCommand({
         else ctx.log.step(describe(a))
       }
       for (const a of plan) {
-        if (a.kind === 'skip') ctx.log.dim(`- ${a.title}  ${a.reason}`)
+        if (a.kind === 'skip' && a.warn) ctx.log.warn(`${a.title}  ${a.reason}`)
+        else if (a.kind === 'skip') ctx.log.dim(`- ${a.title}  ${a.reason}`)
         else if (a.kind === 'cmd')
           ctx.log.step(`${a.title}  ${pc.dim(`${where(a.cwd)} $ ${a.cmd.join(' ')}`)}`)
         else if (a.kind === 'completion') ctx.log.step(`${a.title}  ${pc.dim(a.rc ?? a.file)}`)
@@ -521,22 +579,17 @@ export default defineCommand({
       return
     }
 
+    // Every step is one row of the tree: a spinner while it runs, its command's tail under it.
     const toolchain = !!config?.toolchain || toolchainRepo
-    for (const a of plan) {
-      if (a.kind === 'skip') {
-        if (say) ctx.log.dim(`- ${a.title}  ${a.reason}`)
-        results.push({ title: a.title, ok: true, skipped: a.reason })
-        continue
-      }
-      if (say) ctx.log.step(a.title)
-      const stepStarted = performance.now()
-      let ok = true
+    const warnings: string[] = []
+    const notes: string[] = []
+    const apply = async (a: Exclude<InitAction, { kind: 'skip' }>, update: (line: string) => void) => {
       if (a.kind === 'env-file') {
         // Secrets go in here: owner-only from creation, never the example's (usually 0644) mode.
         const dotenv = join(root, '.env')
         writeFileSync(dotenv, readFileSync(join(root, '.env.example')), { mode: 0o600 })
         chmodSync(dotenv, 0o600)
-        if (say) ctx.log.dim('  fill in the values, then run `kit doctor`')
+        notes.push('.env: fill in the values, then run `kit doctor`')
       } else if (a.kind === 'scaffold') {
         const file = join(kitPackageRoot(), 'templates', scaffoldTemplate(a.scaffold, toolchain))
         const vars = { bun: Bun.version, kit: hookKit(installDir(root)) }
@@ -545,44 +598,71 @@ export default defineCommand({
           renderTemplate(readFileSync(file, 'utf8'), vars),
         )
       } else if (a.kind === 'agents') {
-        if (config) applyAgents(root, agentPlan(root, config, a.hooks || 'keep'))
-        else ok = false
+        if (!config) throw new Error(`no ${CONFIG_FILE}`)
+        applyAgents(root, agentPlan(root, config, a.hooks || 'keep'))
       } else if (a.kind === 'completion') {
         // A static script: no kit process (and no repo config) runs when a shell starts.
-        const script = await runCapture([...self, 'completion', a.shell], { cwd: homedir() })
-        ok = script.code === 0 && script.stdout.trim() !== ''
-        if (ok) {
-          mkdirSync(join(a.file, '..'), { recursive: true })
-          writeFileSync(a.file, script.stdout)
-          if (a.rc) {
-            const rc = existsSync(a.rc) ? readFileSync(a.rc, 'utf8') : ''
-            const lead = rc === '' || rc.endsWith('\n') ? '' : '\n'
-            appendFileSync(a.rc, `${lead}${rc === '' ? '' : '\n'}${rcSnippet(a.shell, a.file)}`)
-          }
+        const cmd = [...self, 'completion', a.shell]
+        const script = await runPiped(cmd, { cwd: homedir() })
+        if (script.code !== 0 || script.stdout.trim() === '') {
+          throw new ProcError(cmd, script.code, script.stderr)
         }
-        if (ok && say) ctx.log.dim('  open a new shell to use it')
-        if (!ok && say) ctx.log.error(`${a.title} failed`)
+        mkdirSync(join(a.file, '..'), { recursive: true })
+        writeFileSync(a.file, script.stdout)
+        if (a.rc) {
+          const rc = existsSync(a.rc) ? readFileSync(a.rc, 'utf8') : ''
+          const lead = rc === '' || rc.endsWith('\n') ? '' : '\n'
+          appendFileSync(a.rc, `${lead}${rc === '' ? '' : '\n'}${rcSnippet(a.shell, a.file)}`)
+        }
+        notes.push(`${a.title}: open a new shell to use it`)
       } else {
-        // --json keeps stdout for the one document, so child output is captured instead.
-        const code = ctx.flags.json
-          ? (await runQuiet(a.cmd, { cwd: a.cwd, env: a.env })).code
-          : await run(a.cmd, { cwd: a.cwd, env: a.env })
-        ok = code === 0
-        if (!ok && say) ctx.log.error(`${a.title} failed (exit ${code})`)
+        const { code, output } = await runLines(a.cmd, { cwd: a.cwd, env: a.env, onLine: update })
+        if (code !== 0) throw new ProcError(a.cmd, code, output)
       }
-      results.push({ title: a.title, ok, ms: Math.round(performance.now() - stepStarted) })
+    }
+    const steps: Step[] = plan.map((a) => {
+      if (a.kind === 'skip') {
+        results.push({ title: a.title, ok: true, skipped: a.reason })
+        if (a.warn) warnings.push(`${a.title} skipped: ${a.reason}`)
+        return { title: a.title, skip: a.reason, task: () => {} }
+      }
+      // Not ok until it has run: an interrupted init reports the steps it never reached.
+      const entry: (typeof results)[number] = { title: a.title, ok: false }
+      results.push(entry)
+      return {
+        title: a.title,
+        task: async (update) => {
+          const stepStarted = performance.now()
+          try {
+            await apply(a, update)
+            entry.ok = true
+          } finally {
+            entry.ms = Math.round(performance.now() - stepStarted)
+          }
+        },
+      }
+    })
+    const ran = await runSteps(steps, ctx.flags)
+    if (say) {
+      if (!ctx.flags.quiet) ctx.log.info('')
+      for (const w of warnings) ctx.log.warn(w)
+      for (const n of notes) ctx.log.dim(`  ${n}`)
     }
 
-    const failed = results.filter((r) => !r.ok).map((r) => r.title)
-    if (ctx.flags.json)
+    const failed = ran.some((r) => !r.ok) || interrupted()
+    if (ctx.flags.json) {
       emitJson({
-        ok: !failed.length,
+        ok: !failed,
         ...(template ? { template } : {}),
         steps: results,
         ms: Math.round(performance.now() - started),
       })
-    else if (failed.length) ctx.log.error(`init failed: ${failed.join(', ')}`)
-    else ctx.log.success('init complete')
-    if (failed.length) process.exitCode = 1
+      if (failed) process.exitCode = interrupted() ? 130 : 1
+    } else if (failed) {
+      process.exitCode = summarize('init', ran, started, 'fix the failed steps, then re-run `kit init`')
+    } else {
+      const secs = ((performance.now() - started) / 1000).toFixed(1)
+      ctx.log.success(`init complete ${pc.dim(`(${secs}s)`)}`)
+    }
   },
 })

@@ -3,7 +3,7 @@
 ## New repos
 
 `kit init` in a repo without a `kit.config.ts` can write the kit files first, then set the clone up as
-usual (`.env`, install, toolchain download, fastlane bundle). Run it with a global kit or `bunx @jordond/kit init`.
+usual (`.env`, `mise install`, install, `lefthook install`, toolchain download, fastlane bundle). Run it with a global kit or `bunx @jordond/kit init`.
 
 ```sh
 kit init --template toolchain          # in a Kotlin toolchain project (a `kotlin` wrapper + project.yaml)
@@ -26,6 +26,9 @@ kit init --template toolchain --dry-run
   CI tests the non-Apple platforms the modules declare (`--platform jvm --platform android …`).
 - `kit init --agents`, with or without a template, also writes the guide for coding agents into `AGENTS.md`
   and an `@AGENTS.md` import into `CLAUDE.md`; `--hooks` adds the Claude Code hook as well. See [Coding agents](agents.md).
+- A repo with a `mise.toml` gets `mise install` (before the package install), and one with a `lefthook.yml`
+  gets `lefthook install` when it is a git repository. Without mise or lefthook on `PATH` the step is
+  skipped and warned about; lefthook listed in `package.json` runs through the package manager instead.
 - Workflows pin kit by the commit of the running version's tag (`@<sha> # vX.Y.Z`).
 - A file that already exists is kept; `.gitignore` and the catalog only gain lines. `renovate.json` is
   skipped when the repo has a Renovate config anywhere (`.github/renovate.json`, `.renovaterc`, …).
