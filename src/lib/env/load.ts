@@ -1,5 +1,6 @@
 import type { KitConfig } from '../../config/schema'
 import { ExitCode, KitError } from '../errors'
+import { assertGithubKeysKnown } from './github-config'
 import { type EnvIssue, type EnvSchema, type EnvValues, formatIssues, loadEnvSchema } from './schema'
 
 /** What every `kit env` command starts from: the schema and `.env` validated against it. */
@@ -19,6 +20,11 @@ export async function loadEnv(
     throw new KitError('No env section in kit.config.ts', 'Add env: { schema, outputs, … }', ExitCode.config)
   }
   const schema = await loadEnvSchema(root, config)
+  if (config.env.schema)
+    assertGithubKeysKnown(
+      config,
+      schema.keys.map((k) => k.name),
+    )
   const { values, issues } = schema.validate(raw)
   return { schema, values, issues }
 }

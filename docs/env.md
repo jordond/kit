@@ -10,7 +10,68 @@ One `.env` per repo; `env.schema` (a zod object, usually `.kit/env.ts`) declares
 | `kit env push`                           | Every worker in `env.workerSecrets` (`wrangler secret put`) and `env.githubSecrets` (`gh secret set`); lists names, confirms (`--yes` skips), `--dry-run` only lists                                  |
 | `kit env push --workers`                 | Every worker, GitHub skipped. Exclusive with `--all`, `--target` and `--github`                                                                                                                       |
 | `kit env push --target <t>` / `--github` | One worker / GitHub only; both flags together push that worker and GitHub                                                                                                                             |
+| `kit env push --env <name>`              | GitHub only, and only that environment of `env.githubSecrets.environments` (repeatable; the repo level is skipped). Exclusive with `--workers` and `--all`                                            |
 | `kit env rotate <KEY...> [--push]`       | New generated value in `.env`, outputs re-rendered as `kit env sync` does, then prints where the key lives and the `kit env push …` to run; `--push` runs it                                          |
+
+## GitHub environments and bundles
+
+`env.githubSecrets` as a list sends every key to the repo level. The object form says which GitHub
+environment holds each secret:
+
+```ts
+const release = ['ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8_BASE64', 'SENTRY_AUTH_TOKEN', 'APP_DOTENV']
+
+githubSecrets: {
+  repo: ['DEPLOY_TOKEN'],
+  environments: {
+    release,
+    production: release,
+    preview: ['CLOUDFLARE_ACCOUNT_ID', { name: 'CLOUDFLARE_API_TOKEN', from: 'PREVIEW_CLOUDFLARE_API_TOKEN' }],
+  },
+  bundles: {
+    APP_DOTENV: { match: '^PVCR_(API_URL|SENTRY_DSN|REVENUECAT_IOS|REVENUECAT_ANDROID)=' },
+  },
+}
+```
+
+- A secret is a name (the `.env` key of the same name) or `{ name, from }`: the GitHub secret `name`
+  takes the value of the `.env` key `from`. Use it when one name holds a different value per
+  environment, like a preview deploy token.
+- A bundle is one secret built from several `.env` lines, written as `KEY=value` lines, each ending
+  in a newline, quoted the way kit writes `.env`. `pick` names keys; `match` is a regular expression
+  tested against each key the root `.env` file sets (and against `KEY=`, so a pattern written for a
+  `.env` line works); a variable that is only in the shell or the CI job never matches. Picked keys
+  come first, then matches in `.env` order; a key with no value is left out. List the bundle's
+  name under `repo` or an environment like any key. It is what `mobile-distribute.yml` reads as
+  [`APP_DOTENV`](releases.md).
+- `kit env push --github` runs `gh secret set NAME --env ENV` for each environment, value on stdin.
+  The listing before the confirm (and under `--dry-run`) shows `environment/NAME` for those, and
+  `--json` outcomes carry `environment`.
+- An environment must already exist. kit stops (exit 4, naming it) before it sets anything and never
+  creates one: whoever creates an environment sets its protection rules, so create it under the
+  repo's Settings → Environments. When `gh` cannot list the environments, nothing is sent to an
+  environment, with `--yes` too.
+- Config errors (exit 3): a field the object form does not have, a bundle with neither `pick` nor
+  `match`, a bundle that no scope lists, a name listed twice in one scope, and, with `env.schema`,
+  a key the schema does not declare (the release secrets kit defines are known; the list form's
+  plain names are not checked). A bundle that ends up with no line is an error when pushing.
+- `kit env check` and `kit doctor` (`github-secrets`) compare names per scope. A `repo` name must be
+  at the repo level (an org secret shared with the repo counts); an environment's name must be in
+  that environment, reported as `production/NAME` when it is not. A repo-level copy of a secret the
+  config places only in environments is flagged `stale repo copy; delete after verifying`. The list
+  form keeps the old rule: any scope counts.
+- When a workflow job calls `mobile-distribute.yml`, the secrets it passes (the release secrets and
+  `APP_DOTENV`) are expected where that job runs: the `environment` input, and `production` when
+  `track` is `prod`, `operation` is `rollout`, or either is an expression. A repo or org secret
+  reaches every job, so it satisfies those. `--json` lists `scopes`, `staleRepo` and
+  `missingEnvironments` under `github`.
+- `kit env rotate --push` treats GitHub as holding a key when a secret takes its value by name, by
+  `from`, or through a bundle. It pushes only the environments that hold the key (`--env <name>`);
+  when the repo level holds it too, it pushes every GitHub scope.
+- A workflow that passes a secret under another name (`APP_DOTENV: ${{ secrets.MYAPP_ENV }}`) is
+  checked under the name the repo holds, `MYAPP_ENV`.
+
+## Rotating
 
 `kit env rotate` only takes keys whose schema says how to make them:
 

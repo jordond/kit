@@ -290,20 +290,29 @@ env: {
 },
 ```
 
-| Field                   | Type                                      | Meaning                                                                           |
-| ----------------------- | ----------------------------------------- | --------------------------------------------------------------------------------- |
-| `schema`                | `string`                                  | Module exporting a zod object (default export or `schema`) that declares each key |
-| `outputs`               | `Record<path, { pick?, rename?, vars? }>` | Files `kit env sync` renders from `.env`, in `.dev.vars` format, mode 0600        |
-| `outputs.<path>.pick`   | `string[]`                                | Keys written under their own name                                                 |
-| `outputs.<path>.rename` | `Record<string, string>`                  | `{ OUTPUT_NAME: 'SOURCE_KEY' }`                                                   |
-| `outputs.<path>.vars`   | `Record<string, string>`                  | Static lines for local dev; never pushed anywhere                                 |
-| `workerSecrets`         | `Record<target, string[]>`                | Keys `kit env push` sends to that worker with `wrangler secret put`               |
-| `githubSecrets`         | `string[]`                                | Keys `kit env push` sends with `gh secret set`                                    |
+| Field                   | Type                                               | Meaning                                                                           |
+| ----------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `schema`                | `string`                                           | Module exporting a zod object (default export or `schema`) that declares each key |
+| `outputs`               | `Record<path, { pick?, rename?, vars? }>`          | Files `kit env sync` renders from `.env`, in `.dev.vars` format, mode 0600        |
+| `outputs.<path>.pick`   | `string[]`                                         | Keys written under their own name                                                 |
+| `outputs.<path>.rename` | `Record<string, string>`                           | `{ OUTPUT_NAME: 'SOURCE_KEY' }`                                                   |
+| `outputs.<path>.vars`   | `Record<string, string>`                           | Static lines for local dev; never pushed anywhere                                 |
+| `workerSecrets`         | `Record<target, string[]>`                         | Keys `kit env push` sends to that worker with `wrangler secret put`               |
+| `githubSecrets`         | `Secret[]` or `{ repo?, environments?, bundles? }` | Secrets `kit env push` sends with `gh secret set`; a list is the repo level       |
+
+`githubSecrets` in its object form ([GitHub environments and bundles](env.md#github-environments-and-bundles)):
+
+| Field                 | Type                                  | Meaning                                                                                              |
+| --------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `repo`                | `Secret[]`                            | Repo-level secrets                                                                                   |
+| `environments.<name>` | `Secret[]`                            | Secrets of that GitHub environment (`gh secret set NAME --env <name>`); it must exist                |
+| `bundles.<NAME>`      | `{ pick?: string[]; match?: string }` | One secret made of several `.env` lines (`KEY=value`, newline-terminated); list `NAME` in a scope    |
+| `Secret`              | `string` or `{ name, from }`          | A `.env` key sent under its own name, a bundle's name, or the secret `name` with the value of `from` |
 
 - An output with neither `pick` nor `rename` gets every schema key. Lines are written in `vars`, `pick`,
   `rename` order. A blank value is written as a commented `# KEY=`.
-- Without `schema`, the keys are those named in `outputs`, `workerSecrets` and `githubSecrets`: all
-  optional, all secret, no validation.
+- Without `schema`, the keys are those named in `outputs`, `workerSecrets` and `githubSecrets` (`from`
+  sources and bundle `pick`s included): all optional, all secret, no validation.
 - In the schema, a key is secret unless marked `.meta({ secret: false })`, and `kit env rotate` only
   takes keys with `.meta({ generate: 'hex' | 'base64url' | 'uuid' })`:
 

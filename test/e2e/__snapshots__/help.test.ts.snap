@@ -1281,6 +1281,7 @@ Examples
   kit env push --target edge
   kit env push --github           # GitHub Actions secrets only
   kit env push --target edge --github
+  kit env push --env production   # that GitHub environment only
   kit env push --yes              # everything, no prompt (CI)
   kit env push --dry-run
 
@@ -1295,6 +1296,7 @@ Options
       --bail             Stop at the first failure
   -t, --target <string>  Only this worker target (env.workerSecrets)
       --github           Push env.githubSecrets with gh
+      --env <string>     GitHub: only this environment of env.githubSecrets; repeatable
       --all              Every worker and GitHub; the default, kept for scripts
       --workers          Every worker in env.workerSecrets; GitHub skipped
 

@@ -180,7 +180,7 @@ describe('secret checks', () => {
 
   test('GitHub: release secrets are expected only when a workflow releases', async () => {
     const { expectedGithubSecrets, workflowsRelease } = await import('../../src/lib/env/github')
-    expect(expectedGithubSecrets(full, false)).toEqual({
+    expect(expectedGithubSecrets(full, false)).toMatchObject({
       required: ['CLOUDFLARE_API_TOKEN', 'ASC_KEY_ID'],
       optional: [],
     })

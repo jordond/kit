@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { KitConfig } from '../../config/schema'
 import { dotenvEncode, dotenvLine } from '../dotenv'
 import { registerSecret } from '../secrets'
+import { githubHolds, githubScopesHolding, hasGithubSecrets } from './github-config'
 import { GITHUB } from './push'
 import type { PushSelection } from './push-run'
 import type { EnvGenerate } from './schema'
@@ -54,12 +55,15 @@ export function rewriteKey(text: string, key: string, value: string): string {
   return `${head}${dotenvLine(key, value, 'env')}${eol}`
 }
 
-/** Remotes that hold `key`: worker targets from `env.workerSecrets`, then `github` from `env.githubSecrets`. */
+/**
+ * Remotes that hold `key`: worker targets from `env.workerSecrets`, then `github` when a secret in
+ * `env.githubSecrets` takes its value from the key (by name, `from`, or a bundle).
+ */
 export function destinationsFor(config: KitConfig, key: string): string[] {
   const workers = Object.entries(config.env?.workerSecrets ?? {})
     .filter(([, keys]) => keys.includes(key))
     .map(([target]) => target)
-  return config.env?.githubSecrets?.includes(key) ? [...workers, GITHUB] : workers
+  return githubHolds(config, key) ? [...workers, GITHUB] : workers
 }
 
 /**
@@ -68,14 +72,23 @@ export function destinationsFor(config: KitConfig, key: string): string[] {
  */
 export function pushSelections(config: KitConfig, keys: string[]): PushSelection[] {
   const held = new Set(keys.flatMap((k) => destinationsFor(config, k)))
-  const github = held.has(GITHUB)
+  // GitHub: only the environments that hold a key, unless the repo level holds one too (`--env`
+  // cannot name the repo level, so that case pushes every GitHub scope).
+  const scopes = keys.flatMap((k) => githubScopesHolding(config, k))
+  const environments = [...new Set(scopes.flatMap((s) => (s.environment ? [s.environment] : [])))]
+  const github: PushSelection | undefined = !held.has(GITHUB)
+    ? undefined
+    : scopes.every((s) => s.environment)
+      ? { environments }
+      : { github: true }
   const all = Object.keys(config.env?.workerSecrets ?? {})
   const workers = all.filter((t) => held.has(t))
-  if (!workers.length) return github ? [{ github: true }] : []
-  if (workers.length === 1) return [github ? { target: workers[0], github: true } : { target: workers[0] }]
+  if (!workers.length) return github ? [github] : []
+  if (workers.length === 1) return [{ target: workers[0], ...github }]
   if (workers.length === all.length) {
-    // Bare push also covers GitHub, so it only fits when GitHub holds a key or is not configured.
-    return [github || !config.env?.githubSecrets?.length ? {} : { workers: true }]
+    // Bare push also covers all of GitHub, so it only fits when GitHub as a whole is wanted or is not configured.
+    if (github?.github || (!github && !hasGithubSecrets(config))) return [{}]
+    return [{ workers: true }, ...(github ? [github] : [])]
   }
-  return [...workers.map((target) => ({ target })), ...(github ? [{ github: true }] : [])]
+  return [...workers.map((target) => ({ target })), ...(github ? [github] : [])]
 }

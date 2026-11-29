@@ -4,7 +4,17 @@ import { ensureWrangler, pinCloudflareAccount } from '../cloudflare'
 import { ExitCode, KitError } from '../errors'
 import type { Logger } from '../log'
 import { confirm } from '../prompt'
-import { executePush, githubDestination, type PlannedDestination, planPush, workerDestination } from './push'
+import { githubSecretsModel } from './github-config'
+import {
+  executePush,
+  GITHUB,
+  githubEnvironments,
+  githubScopeDestination,
+  keyLabel,
+  type PlannedDestination,
+  planPush,
+  workerDestination,
+} from './push'
 import type { EnvValues } from './schema'
 
 /**
@@ -21,6 +31,8 @@ export interface PushSelection {
   target?: string
   /** GitHub Actions secrets. Alone: GitHub only. With `target`: both. */
   github?: boolean
+  /** Only these GitHub environments (implies `github`; the repo level is skipped). */
+  environments?: string[]
   /** Every worker, GitHub skipped. */
   workers?: boolean
   /** Every worker and GitHub: the same as an empty selection. */
@@ -31,7 +43,7 @@ export interface PushReport {
   ok: boolean
   dryRun: boolean
   /** `output` is the redacted child output of a failed put. */
-  outcomes: { destination: string; key: string; status: string; output?: string }[]
+  outcomes: { destination: string; environment?: string; key: string; status: string; output?: string }[]
 }
 
 type PushCtx = { flags: Flags; log: Logger }
@@ -45,6 +57,27 @@ export interface PushPreflight {
   listFailed: string[]
 }
 
+/** `github (production)` for an environment's plan, else the destination's name. */
+const remoteLabel = (p: PlannedDestination): string =>
+  p.destination.environment ? `${p.destination.name} (${p.destination.environment})` : p.destination.name
+
+/** `edge, github (release, production)`: each remote once, GitHub with the environments it covers. */
+function remotes(plans: PlannedDestination[]): string {
+  const names = [...new Set(plans.map((p) => p.destination.name))]
+  return names
+    .map((name) => {
+      if (name !== GITHUB) return name
+      const scopes = plans.filter((p) => p.destination.name === GITHUB)
+      const environments = scopes.flatMap((p) =>
+        p.destination.environment ? [p.destination.environment] : [],
+      )
+      if (!environments.length) return name
+      const repo = scopes.some((p) => !p.destination.environment)
+      return `${name} (${[...(repo ? ['repo'] : []), ...environments].join(', ')})`
+    })
+    .join(', ')
+}
+
 /** Usage error (exit 2) for flags that contradict each other. */
 export function assertSelection(sel: PushSelection): void {
   const clash = (a: string, b: string, hint: string): never => {
@@ -55,6 +88,10 @@ export function assertSelection(sel: PushSelection): void {
   if (sel.workers && sel.target) clash('workers', 'target', 'kit env push --workers')
   if (sel.workers && sel.github)
     clash('workers', 'github', 'Bare `kit env push` covers every worker and GitHub')
+  if (sel.environments?.length) {
+    if (sel.workers) clash('workers', 'env', '--env narrows the GitHub push')
+    if (sel.all) clash('all', 'env', 'kit env push --env <name>')
+  }
 }
 
 /** The `kit env push …` command line for a selection. */
@@ -63,6 +100,7 @@ export function pushCommand(sel: PushSelection): string {
   if (sel.target) parts.push('--target', sel.target)
   if (sel.workers) parts.push('--workers')
   if (sel.github) parts.push('--github')
+  for (const e of sel.environments ?? []) parts.push('--env', e)
   return parts.join(' ')
 }
 
@@ -88,26 +126,41 @@ export async function preflightPush(
   assertSelection(sel)
   // No flags (or --all): every worker and GitHub (when env.githubSecrets is set).
   // --target: that worker. --github alone: GitHub only. Both: that worker and GitHub.
-  // --workers: every worker, GitHub skipped.
-  const everything = sel.all || (!sel.target && !sel.github && !sel.workers)
+  // --workers: every worker, GitHub skipped. --env: GitHub, those environments only.
+  const only = sel.environments ?? []
+  const github = sel.github || only.length > 0
+  const everything = sel.all || (!sel.target && !github && !sel.workers)
   const workerNames = sel.target
     ? [sel.target]
     : everything || sel.workers
       ? Object.keys(config.env?.workerSecrets ?? {})
       : []
   const destinations = workerNames.map((t) => workerDestination(root, config, t))
-  if (everything && config.env?.githubSecrets?.length) {
-    destinations.push(githubDestination(root, config.env.githubSecrets))
-  } else if (sel.github && !everything) {
-    const keys = config.env?.githubSecrets ?? []
-    if (!keys.length) {
+  if (everything || github) {
+    const { scopes } = githubSecretsModel(config)
+    if (github && !scopes.length) {
       throw new KitError(
         'No env.githubSecrets configured',
         'Add env.githubSecrets in kit.config.ts',
         ExitCode.usage,
       )
     }
-    destinations.push(githubDestination(root, keys))
+    const configured = scopes.flatMap((s) => (s.environment ? [s.environment] : []))
+    const unknown = only.filter((e) => !configured.includes(e))
+    if (unknown.length) {
+      throw new KitError(
+        `No env.githubSecrets.environments.${unknown[0]}`,
+        configured.length
+          ? `Environments with secrets: ${configured.join(', ')}`
+          : 'Add env.githubSecrets.environments in kit.config.ts',
+        ExitCode.usage,
+      )
+    }
+    const environments = githubEnvironments(root)
+    for (const scope of scopes) {
+      if (only.length && !(scope.environment && only.includes(scope.environment))) continue
+      destinations.push(githubScopeDestination(root, scope, environments))
+    }
   }
   if (!destinations.length) {
     throw new KitError(
@@ -131,13 +184,16 @@ export async function preflightPush(
   // A remote kit could not list (bad wrangler or gh auth) is a failure, even if nothing else is left to push.
   const listFailed = plans
     .filter((p) => p.items.some((i) => i.status === 'list-failed'))
-    .map((p) => p.destination.name)
+    .map((p) => remoteLabel(p))
 
   if (!ctx.flags.json) {
+    let header: string | undefined
     for (const p of plans) {
-      ctx.log.info(p.destination.name)
-      if (p.listError) ctx.log.warn(`could not list existing secrets: ${p.listError}`)
-      for (const i of p.items) ctx.log.dim(`  ${i.key}  ${i.status}`)
+      // GitHub's scopes share one header; an environment's keys read `environment/KEY`.
+      if (p.destination.name !== header) ctx.log.info(p.destination.name)
+      header = p.destination.name
+      if (p.listError) ctx.log.warn(`could not list existing secrets on ${remoteLabel(p)}: ${p.listError}`)
+      for (const i of p.items) ctx.log.dim(`  ${keyLabel(p.destination, i.key)}  ${i.status}`)
     }
     if (listFailed.length && !opts.strict)
       ctx.log.warn('Skipping remotes kit could not list; re-run with --yes to push anyway')
@@ -165,7 +221,12 @@ export async function executePreflight(
       ok: !listFailed.length,
       dryRun: ctx.flags.dryRun,
       outcomes: plans.flatMap((p) =>
-        p.items.map((i) => ({ destination: p.destination.name, key: i.key, status: i.status })),
+        p.items.map((i) => ({
+          destination: p.destination.name,
+          ...(p.destination.environment ? { environment: p.destination.environment } : {}),
+          key: i.key,
+          status: i.status,
+        })),
       ),
     }
   }
@@ -176,7 +237,8 @@ export async function executePreflight(
   const failed = outcomes.find((o) => o.status === 'failed')
   if (failed) {
     if (!ctx.flags.json) {
-      ctx.log.error(`push ${failed.key} → ${failed.destination} failed`)
+      const label = failed.environment ? `${failed.environment}/${failed.key}` : failed.key
+      ctx.log.error(`push ${label} → ${failed.destination} failed`)
       if (failed.output?.trim()) process.stderr.write(`${failed.output.trim()}\n`)
     }
     return { ok: false, dryRun: ctx.flags.dryRun, outcomes }
@@ -198,7 +260,7 @@ export async function runPush(
 ): Promise<PushReport> {
   const pre = await preflightPush(ctx, root, config, values, sel)
   if (!ctx.flags.dryRun && pre.count) {
-    const where = pre.plans.map((p) => p.destination.name).join(', ')
+    const where = remotes(pre.plans)
     if (!(await confirm(ctx.flags, `Push ${pre.count} secret(s) to ${where}?`))) {
       throw new KitError('Cancelled', undefined, ExitCode.interrupted)
     }

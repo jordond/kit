@@ -6,6 +6,11 @@ export default defineCommand({
   args: {
     target: { type: 'string', short: 't', description: 'Only this worker target (env.workerSecrets)' },
     github: { type: 'boolean', description: 'Push env.githubSecrets with gh' },
+    env: {
+      type: 'string',
+      multiple: true,
+      description: 'GitHub: only this environment of env.githubSecrets; repeatable',
+    },
     all: { type: 'boolean', description: 'Every worker and GitHub; the default, kept for scripts' },
     workers: { type: 'boolean', description: 'Every worker in env.workerSecrets; GitHub skipped' },
   },
@@ -15,6 +20,7 @@ export default defineCommand({
     'kit env push --target edge',
     'kit env push --github           # GitHub Actions secrets only',
     'kit env push --target edge --github',
+    'kit env push --env production   # that GitHub environment only',
     'kit env push --yes              # everything, no prompt (CI)',
     'kit env push --dry-run',
   ].join('\n'),
@@ -30,6 +36,7 @@ export default defineCommand({
       github: ctx.args.github,
       all: ctx.args.all,
       workers: ctx.args.workers,
+      environments: ctx.args.env,
     }
     assertSelection(selection)
     const state = await loadEnv(root, config)
@@ -44,6 +51,7 @@ export default defineCommand({
     }
 
     const report = await runPush(ctx, root, config, state.values, selection)
+    // Outcomes carry `environment` for a GitHub environment's secret.
     if (ctx.flags.json) emitJson({ dryRun: report.dryRun, ok: report.ok, outcomes: report.outcomes })
     if (!report.ok) process.exitCode = ExitCode.failed
   },

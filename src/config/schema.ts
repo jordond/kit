@@ -90,6 +90,83 @@ const workspace = z
   })
   .strict()
 
+/** A GitHub secret: its name (the `.env` key of the same name), or `{ name, from }` to take another key's value. */
+const githubSecret = z.union([
+  z.string().min(1),
+  z.object({ name: z.string().min(1), from: z.string().min(1) }).strict(),
+])
+
+/** One secret built from several `.env` lines, written as `KEY=value` lines. */
+const githubBundle = z
+  .object({
+    /** Keys taken by name. */
+    pick: z.array(z.string().min(1)).optional(),
+    /** Regex tested against each `.env` key (and `KEY=`, so a pattern written for a line works). */
+    match: z.string().min(1).optional(),
+  })
+  .strict()
+
+/**
+ * Where `kit env push --github` sends secrets. A list is the repo level; the object form adds
+ * environments and bundles.
+ */
+const githubSecrets = z
+  .union([
+    z.array(githubSecret),
+    z
+      .object({
+        repo: z.array(githubSecret).optional(),
+        environments: z.record(z.string().min(1), z.array(githubSecret)).optional(),
+        bundles: z.record(z.string().min(1), githubBundle).optional(),
+      })
+      .strict(),
+  ])
+  .superRefine((g, ctx) => {
+    const issue = (path: PropertyKey[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+    const form = Array.isArray(g) ? { repo: g } : g
+    const bundles = form.bundles ?? {}
+    for (const [name, b] of Object.entries(bundles)) {
+      if (!b.pick?.length && !b.match) issue(['bundles', name], 'A bundle needs `pick` or `match`')
+      if (b.match) {
+        try {
+          new RegExp(b.match)
+        } catch {
+          issue(['bundles', name, 'match'], `Not a regular expression: ${b.match}`)
+        }
+      }
+      for (const [i, key] of (b.pick ?? []).entries()) {
+        if (Object.hasOwn(bundles, key)) issue(['bundles', name, 'pick', i], `${key} is a bundle, not a key`)
+      }
+    }
+    const used = new Set<string>()
+    const scope = (path: PropertyKey[], entries: z.infer<typeof githubSecret>[] | undefined) => {
+      const seen = new Set<string>()
+      for (const [i, e] of (entries ?? []).entries()) {
+        const name = typeof e === 'string' ? e : e.name
+        if (seen.has(name) && !Array.isArray(g)) issue([...path, i], `${name} is listed twice`)
+        seen.add(name)
+        used.add(name)
+        if (typeof e === 'string') continue
+        if (Object.hasOwn(bundles, e.name)) issue([...path, i], `${e.name} is a bundle; it takes no \`from\``)
+        if (Object.hasOwn(bundles, e.from)) issue([...path, i, 'from'], `${e.from} is a bundle, not a key`)
+      }
+    }
+    scope(Array.isArray(g) ? [] : ['repo'], form.repo)
+    for (const [env, entries] of Object.entries(form.environments ?? {}))
+      scope(['environments', env], entries)
+    const environments = new Set<string>()
+    for (const env of Object.keys(form.environments ?? {})) {
+      // GitHub compares environment names without case.
+      if (environments.has(env.toLowerCase()))
+        issue(['environments', env], `${env} is listed twice (names differ only by case)`)
+      environments.add(env.toLowerCase())
+    }
+    for (const name of Object.keys(bundles)) {
+      if (!used.has(name))
+        issue(['bundles', name], `Bundle ${name} is not listed under repo or an environment`)
+    }
+  })
+
 export const configSchema = z
   .object({
     name: z.string().min(1),
@@ -134,7 +211,7 @@ export const configSchema = z
           )
           .optional(),
         workerSecrets: z.record(z.string(), z.array(z.string())).optional(),
-        githubSecrets: z.array(z.string()).optional(),
+        githubSecrets: githubSecrets.optional(),
       })
       .strict()
       .optional(),

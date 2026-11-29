@@ -128,7 +128,7 @@ export default defineCommand({
     if (!dryRun) {
       // One confirm for the whole run: nothing is asked once .env has changed.
       const question = preflight
-        ? `Rotate ${names.join(', ')} and push ${preflight.count} secret(s) to ${preflight.plans.map((p) => p.destination.name).join(', ')}? The current value stops working.`
+        ? `Rotate ${names.join(', ')} and push ${preflight.count} secret(s) to ${[...new Set(preflight.plans.map((p) => p.destination.name))].join(', ')}? The current value stops working.`
         : `Rotate ${names.join(', ')}? The current value stops working once the new one is pushed.`
       if (!(await confirm(ctx.flags, question))) {
         throw new KitError('Cancelled', undefined, ExitCode.interrupted)

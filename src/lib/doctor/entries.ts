@@ -12,6 +12,7 @@ import { findMaestro } from '../maestro/bin'
 import { detectPackageManager, hasBin, installRoot, pmExec } from '../pm'
 import { runQuiet } from '../proc'
 import { globalInstaller, newerThan, readUpdateState, updateCheckOff } from '../self-update'
+import { checkGithubSecrets } from '../env/github'
 import { fillEnv } from '../env/init'
 import { iapSecretNames } from '../iap/creds'
 import { storeTargets } from '../iap/model'
@@ -42,6 +43,7 @@ import {
   checkMise,
   checkPathKit,
   checkIapCredentials,
+  checkGithubSecretNames,
   checkReleaseSecrets,
   checkRuby,
   checkSimulator,
@@ -380,6 +382,10 @@ export function doctorEntries(
         checkReleaseSecrets(releaseSecrets(config), process.env, onGitHubActions(), (m) =>
           renameHints(m, (old) => !!process.env[old]),
         ),
+    },
+    {
+      id: 'github-secrets',
+      run: async () => (config ? checkGithubSecretNames(await checkGithubSecrets(root, config)) : undefined),
     },
     {
       id: 'iap-credentials',
