@@ -84,6 +84,71 @@ describe('env.githubSecrets config', () => {
     expect(implicitSchema(config).keys.map((k) => k.name)).toEqual(['PREVIEW_TOKEN', 'PLAIN', 'A', 'B'])
   })
 
+  test('@release stands for the release secrets of the configured platforms, in place', () => {
+    const ios = { bundleIds: ['a.b'], project: 'p', scheme: 's', output: 'o' }
+    const names = (c: KitConfig) =>
+      githubSecretsModel(c).scopes.map((s) => [s.environment, s.secrets.map((x) => x.name)])
+    const g = {
+      environments: { release: ['@release', 'APP_DOTENV'], production: ['FIRST', '@release'] },
+      bundles: { APP_DOTENV: { pick: ['A'] } },
+    }
+    const IOS = [
+      'ASC_KEY_ID',
+      'ASC_ISSUER_ID',
+      'ASC_KEY_P8_BASE64',
+      'MATCH_PASSWORD',
+      'MATCH_GIT_URL',
+      'MATCH_GIT_BASIC_AUTHORIZATION',
+    ]
+    expect(names(parse(g, { release: { ios } }))).toEqual([
+      ['release', [...IOS, 'APP_DOTENV']],
+      ['production', ['FIRST', ...IOS]],
+    ])
+    // Sentry and Android join when the config gains them; MATCH_GIT_BASIC_AUTHORIZATION (CI only) stays last.
+    const both = parse(['@release'], {
+      release: {
+        ios: { ...ios, sentry: { org: 'o', project: 'p' } },
+        android: { packageName: 'a', module: ':android' },
+      },
+    })
+    const all = names(both)[0]![1] as string[]
+    expect(all).toContain('PLAY_SERVICE_ACCOUNT_BASE64')
+    expect(all).toContain('SENTRY_AUTH_TOKEN')
+    expect(all.at(-1)).toBe('MATCH_GIT_BASIC_AUTHORIZATION')
+    expect(new Set(all).size).toBe(all.length)
+    // A name the list gives outright keeps its own entry and its place.
+    const own = parse(
+      { repo: [{ name: 'MATCH_PASSWORD', from: 'CI_MATCH_PASSWORD' }, '@release'] },
+      { release: { ios } },
+    )
+    expect(githubSecretsModel(own).scopes[0]?.secrets[0]).toEqual({
+      name: 'MATCH_PASSWORD',
+      from: 'CI_MATCH_PASSWORD',
+    })
+    expect(
+      githubSecretsModel(own).scopes[0]?.secrets.filter((x) => x.name === 'MATCH_PASSWORD'),
+    ).toHaveLength(1)
+    expect(githubSourceKeys(own)).not.toContain('@release')
+    // With a schema, the names it stands for are known.
+    own.env!.schema = '.kit/env.ts'
+    expect(() => assertGithubKeysKnown(own, ['CI_MATCH_PASSWORD'])).not.toThrow()
+    expect(expectedGithubSecrets(parse(g, { release: { ios } }), false).placed[0]).toEqual({
+      environment: 'release',
+      names: [...IOS, 'APP_DOTENV'],
+    })
+  })
+
+  test('@release: no platform, a typo and misuse are config errors', () => {
+    expect(issues(['@release'])).toEqual([
+      'env.githubSecrets: @release needs release.ios or release.android: it stands for their release secrets',
+    ])
+    expect(issues({ repo: ['@relase'] })[0]).toContain('Unknown token @relase')
+    expect(issues([{ name: '@release', from: 'A' }])[0]).toContain('Unknown token @release')
+    expect(issues({ repo: ['@x'], bundles: { '@x': { pick: ['A'] } } }).join()).toContain(
+      'cannot start with @',
+    )
+  })
+
   test('config errors', () => {
     expect(issues(object)).toEqual([])
     expect(issues({ repos: ['A'] }).length).toBeGreaterThan(0)

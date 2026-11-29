@@ -94,12 +94,12 @@ The app's own build values (an api address, a crash-report DSN, store keys) are 
 `release.preflight` module can stop a release when one is missing.
 
 Build `APP_DOTENV` from `.env` with a bundle, and put it in the environments the release jobs run in;
-`kit env push --github` then sets it with the release secrets:
+`kit env push --github` then sets it with the release secrets (`'@release'` stands for them):
 
 ```ts
 env: {
   githubSecrets: {
-    environments: { release: [...releaseSecrets, 'APP_DOTENV'], production: [...releaseSecrets, 'APP_DOTENV'] },
+    environments: { release: ['@release', 'APP_DOTENV'], production: ['@release', 'APP_DOTENV'] },
     bundles: { APP_DOTENV: { match: '^MYAPP_(API_URL|SENTRY_DSN)=' } },
   },
 }

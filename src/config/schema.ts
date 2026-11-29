@@ -90,9 +90,13 @@ const workspace = z
   })
   .strict()
 
+/** Stands for the release secrets kit derives from `release` (ios, android, sentry), wherever a GitHub secret name goes. */
+export const RELEASE_SECRETS_TOKEN = '@release'
+
 /** A GitHub secret: its name (the `.env` key of the same name), or `{ name, from }` to take another key's value. */
 const githubSecret = z.union([
-  z.string().min(1),
+  // Typed so an editor offers the token; any other string is a secret name.
+  z.string().min(1) as unknown as z.ZodType<typeof RELEASE_SECRETS_TOKEN | (string & {})>,
   z.object({ name: z.string().min(1), from: z.string().min(1) }).strict(),
 ])
 
@@ -126,6 +130,7 @@ const githubSecrets = z
     const form = Array.isArray(g) ? { repo: g } : g
     const bundles = form.bundles ?? {}
     for (const [name, b] of Object.entries(bundles)) {
+      if (name.startsWith('@')) issue(['bundles', name], 'A bundle name cannot start with @')
       if (!b.pick?.length && !b.match) issue(['bundles', name], 'A bundle needs `pick` or `match`')
       if (b.match) {
         try {
@@ -143,6 +148,13 @@ const githubSecrets = z
       const seen = new Set<string>()
       for (const [i, e] of (entries ?? []).entries()) {
         const name = typeof e === 'string' ? e : e.name
+        // GitHub names have no `@`: one that starts with it is a token, and only one exists.
+        if (name.startsWith('@') && (typeof e !== 'string' || name !== RELEASE_SECRETS_TOKEN)) {
+          issue(
+            [...path, i],
+            `Unknown token ${name}; the only one is ${RELEASE_SECRETS_TOKEN}, written as a plain name`,
+          )
+        }
         if (seen.has(name) && !Array.isArray(g)) issue([...path, i], `${name} is listed twice`)
         seen.add(name)
         used.add(name)
@@ -666,6 +678,20 @@ export const configSchema = z
   })
   .strict()
   .superRefine((c, ctx) => {
+    const g = c.env?.githubSecrets
+    const listed = !g
+      ? []
+      : Array.isArray(g)
+        ? g
+        : [...(g.repo ?? []), ...Object.values(g.environments ?? {}).flat()]
+    // Without a platform the token would stand for nothing, and a push would quietly send less.
+    if (listed.includes(RELEASE_SECRETS_TOKEN) && !c.release?.ios && !c.release?.android) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['env', 'githubSecrets'],
+        message: `${RELEASE_SECRETS_TOKEN} needs release.ios or release.android: it stands for their release secrets`,
+      })
+    }
     if (c.iap?.apple && !c.iap.apple.bundleId && !c.release?.ios) {
       ctx.addIssue({
         code: 'custom',

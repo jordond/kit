@@ -1,7 +1,7 @@
-import type { KitConfig } from '../../config/schema'
+import { type KitConfig, RELEASE_SECRETS_TOKEN } from '../../config/schema'
 import { dotenvLine } from '../dotenv'
 import { ExitCode, KitError } from '../errors'
-import { ANDROID_SECRETS, IOS_SECRETS, SENTRY_SECRET } from '../release/creds'
+import { ANDROID_SECRETS, IOS_SECRETS, releaseSecrets, SENTRY_SECRET } from '../release/creds'
 import type { EnvValues } from './schema'
 
 /**
@@ -10,6 +10,8 @@ import type { EnvValues } from './schema'
  *
  * A secret is a GitHub name plus where its value comes from: the `.env` key of the same name,
  * another key (`{ name, from }`), or a bundle (several `.env` lines written as `KEY=value` lines).
+ * `@release` in a list stands for the release secrets of the configured platforms, in its place; a
+ * name the same list gives outright keeps its own entry.
  */
 
 export interface GithubBundle {
@@ -51,11 +53,24 @@ export function githubSecretsModel(config: KitConfig | undefined): GithubSecrets
     if (Object.hasOwn(bundles, name)) return { name, bundle: bundles[name] }
     return { name, from: typeof e === 'string' ? e : e.from }
   }
+  const release = releaseSecrets(config)
+  const expand = (entries: Entry[]): GithubSecret[] => {
+    const own = new Set(entries.map((e) => (typeof e === 'string' ? e : e.name)))
+    const out: GithubSecret[] = []
+    for (const e of entries) {
+      const add =
+        e === RELEASE_SECRETS_TOKEN
+          ? [...release.required, ...release.ci].filter((n) => !own.has(n)).map((n) => ({ name: n, from: n }))
+          : [secret(e)]
+      for (const s of add) if (!out.some((x) => x.name === s.name)) out.push(s)
+    }
+    return out
+  }
   const scopes: GithubScope[] = [
-    { secrets: (form.repo ?? []).map(secret) },
+    { secrets: expand(form.repo ?? []) },
     ...Object.entries(form.environments ?? {}).map(([environment, entries]) => ({
       environment,
-      secrets: entries.map(secret),
+      secrets: expand(entries),
     })),
   ].filter((s) => s.secrets.length)
   return { legacy, scopes, bundles }

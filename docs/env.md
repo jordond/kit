@@ -19,7 +19,7 @@ One `.env` per repo; `env.schema` (a zod object, usually `.kit/env.ts`) declares
 environment holds each secret:
 
 ```ts
-const release = ['ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8_BASE64', 'SENTRY_AUTH_TOKEN', 'APP_DOTENV']
+const release = ['@release', 'APP_DOTENV'] // '@release': the release secrets of the configured platforms
 
 githubSecrets: {
   repo: ['DEPLOY_TOKEN'],
@@ -37,6 +37,13 @@ githubSecrets: {
 - A secret is a name (the `.env` key of the same name) or `{ name, from }`: the GitHub secret `name`
   takes the value of the `.env` key `from`. Use it when one name holds a different value per
   environment, like a preview deploy token.
+- `'@release'` in a list stands for the release secrets kit derives from `release`: the iOS and
+  Android names of the configured platforms, `SENTRY_AUTH_TOKEN` when a platform sets `sentry`, and
+  `MATCH_GIT_BASIC_AUTHORIZATION` for iOS. It expands in place, so the example's `release` const can
+  be `['@release', 'APP_DOTENV']`. A name the same list gives outright (`{ name, from }`) keeps its
+  own entry. Adding a platform or `sentry` later adds its names to every scope that lists the token
+  on the next push. It is a config error without `release.ios` or `release.android`, and any other
+  name starting with `@` is rejected.
 - A bundle is one secret built from several `.env` lines, written as `KEY=value` lines, each ending
   in a newline, quoted the way kit writes `.env`. `pick` names keys; `match` is a regular expression
   tested against each key the root `.env` file sets (and against `KEY=`, so a pattern written for a
