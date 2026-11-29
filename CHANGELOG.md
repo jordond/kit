@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.0 (2026-11-29)
+
+### Features
+
+- **env:** `env.githubSecrets` takes `{ repo, environments, bundles }`; a list stays the repo level. A secret is a name or `{ name, from }`, a bundle builds one secret from several `.env` lines (`APP_DOTENV`), and `'@release'` stands for the release secrets of the configured platforms. `kit env push --github` runs `gh secret set NAME --env ENV` per environment and `--env <name>` narrows it. An environment must exist: kit stops naming it and never creates one. `kit release setup --github` puts each secret where the config places it.
+- **env:** `kit env check` and a new `kit doctor` check (`github-secrets`) compare names per scope, flag a repo-level copy of an environment-only secret, and expect what a `mobile-distribute.yml` caller passes in the environments that job runs in.
+- **cloudflare:** `cloudflare.accountId: 'from-env'` reads `CLOUDFLARE_ACCOUNT_ID` from the repo's `.env` and the shell. A command that reaches the account exits 3 when no id is set or the two disagree. A repo command marks itself with `remote`.
+- **db:** `kit db restore --remote` shows the command and has you type the database's name. `--yes` does not skip it, and without a terminal it exits 2.
+- **kit-target:** a built-in `kit` target over `.kit/`: `kit check kit` runs `vp lint`, `vp fmt --check` and `tsc --noEmit`, and `kit test kit` runs `bun test`, with no tsconfig, Vite+ config, scripts or `targets` entry in the repo. kit exports `@jordond/kit/tsconfig.json` (a repo's `.kit/tsconfig.json` is one line extending it), `@jordond/kit/vite` (the lint and format preset) and `@jordond/kit/zod` (the zod kit parses the config with). `typescript`, `vite-plus` and `@types/bun` are optional peers the repo installs; a verb whose tool is missing is skipped. `kit doctor` notes a `.kit/tsconfig.json` or `vite.config.ts` that only repeats the defaults and a zod `paths` pin; `--fix` rewrites a repeating tsconfig.
+- **commands:** `@jordond/kit` exports the helpers repos kept in `.kit/commands/_lib`: `requireProject`, `requireTools`, `runCapture` and `runOrThrow` with `{ separate: true }`, `kitArgv` and `confirmTyped`.
+- **init:** `kit init` runs `mise install` before the package install in a repo with a `mise.toml`, and `lefthook install` in a git repository with a `lefthook.yml`. A missing tool skips its step with a warning. Steps render as a tree with a spinner each.
+
 ## 0.17.0 (2026-11-29)
 
 ### Features
