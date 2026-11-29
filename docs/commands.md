@@ -135,3 +135,80 @@ exits 3 when no id is set or the shell and `.env` disagree, and otherwise every 
 the id. `--help` never refuses, and a built-in reached through `ctx.builtin` is checked as its own
 command. With any other `accountId`, `remote` changes nothing. See
 [CONFIG.md](CONFIG.md#accountid-from-env).
+
+## Checking the commands
+
+The code under `.kit/` (`commands/`, `preflights/`, `test/` and `kit.config.ts`) is a target named `kit`,
+with no entry in `targets` and no config files of its own:
+
+```sh
+kit check kit      # vp lint, vp fmt --check, tsc --noEmit
+kit format kit     # vp fmt
+kit test kit       # bun test, when .kit/ has a test file
+kit check          # every target, this one included
+```
+
+| Verb        | Runs in `.kit/`             | Settings                                                             |
+| ----------- | --------------------------- | -------------------------------------------------------------------- |
+| `typecheck` | `tsc --noEmit`              | `.kit/tsconfig.json`, else kit's base (`@jordond/kit/tsconfig.json`) |
+| `lint`      | `vp lint`, `vp fmt --check` | `.kit/vite.config.ts`, else kit's preset (`@jordond/kit/vite`)       |
+| `format`    | `vp fmt`                    | the same                                                             |
+| `test`      | `bun test`                  | only when `commands/`, `preflights/` or `test/` holds a test file    |
+
+The target exists when `.kit/` has a `commands/`, `preflights/` or `test/` directory. A target the repo
+declares as `kit`, or any target whose `dir` is `.kit`, replaces it. With `--affected` it owns the files
+under `.kit/` except `kit.config.ts`, `package.json` and the lockfile, which still affect every target.
+
+The tools are the repo's: `typescript` and `vite-plus` (a Node program) in the install dir, plus
+`@types/bun` for the base's `types`.
+
+```sh
+cd .kit && bun add -d typescript vite-plus @types/bun
+```
+
+A verb whose tool is not installed is skipped; `kit check kit` and `kit doctor` name the install.
+
+### tsconfig
+
+`kit init` writes `.kit/tsconfig.json` as one line, which is also what an editor reads:
+
+```json
+{ "extends": "@jordond/kit/tsconfig.json" }
+```
+
+The base is ES2022, `moduleResolution: Bundler`, `strict`, `noUncheckedIndexedAccess`,
+`verbatimModuleSyntax`, `types: ["bun"]` and `noEmit`, and includes `commands`, `preflights`, `test` and
+`kit.config.ts` next to the file that extends it. Add `compilerOptions` or `include` after `extends` to
+change it. With no `.kit/tsconfig.json`, `kit check kit` uses the base on the same files.
+
+### Lint and format
+
+The preset is Vite+ lint with `typeAware` and `typeCheck`, and `vp fmt` with single quotes, no
+semicolons, trailing commas and 120 columns. To change it, write `.kit/vite.config.ts` and spread the
+preset:
+
+```ts
+// .kit/vite.config.ts
+import kit from '@jordond/kit/vite'
+import { defineConfig } from 'vite-plus'
+
+export default defineConfig({
+  ...kit,
+  lint: { ...kit.lint, rules: { 'no-console': 'off' } },
+})
+```
+
+`kit doctor` warns about a `.kit/tsconfig.json` or `.kit/vite.config.ts` that only repeats these defaults.
+
+## zod
+
+`@jordond/kit/zod` is the zod kit parses `kit.config.ts` with. Import it in commands and preflights
+instead of `zod`, so the repo's schemas and kit's are one copy:
+
+```ts
+import { z } from '@jordond/kit/zod'
+
+const Args = z.object({ name: z.string() })
+```
+
+A tsconfig `paths` entry that pins `zod` to `./node_modules/zod` is no longer needed.

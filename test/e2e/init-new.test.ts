@@ -99,6 +99,7 @@ describe('kit init in a Kotlin toolchain project', () => {
     expect(doc.files.map((a) => `${a.kind} ${a.path}`)).toEqual([
       'write .kit/package.json',
       'write .kit/kit.config.ts',
+      'write .kit/tsconfig.json',
       'write .editorconfig',
       'write .env.example',
       'write .github/workflows/ci.yml',
@@ -144,8 +145,14 @@ describe('kit init in a Kotlin toolchain project', () => {
       name: 'demo',
       private: true,
       type: 'module',
-      devDependencies: { '@jordond/kit': `^${pkg.version}`, zod: pkg.peerDependencies.zod },
+      devDependencies: {
+        '@jordond/kit': `^${pkg.version}`,
+        '@types/bun': pkg.devDependencies['@types/bun'],
+        zod: pkg.peerDependencies.zod,
+      },
     })
+    // One line: the compiler options are kit's.
+    expect(read('.kit/tsconfig.json')).toBe('{ "extends": "@jordond/kit/tsconfig.json" }\n')
     const config = read('.kit/kit.config.ts')
     expect(config).toContain("name: 'Demo'")
     expect(config).toContain("dev: './kotlin run -m desktopApp'")

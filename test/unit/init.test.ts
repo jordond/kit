@@ -47,6 +47,15 @@ describe('planInit', () => {
     ])
   })
 
+  test('.kit/ code without a tsconfig gets the one-line one; an existing file is kept', () => {
+    for (const file of ['.kit/kit.config.ts', '.kit/commands', '.kit/preflights', '.kit/test']) {
+      expect(titles(state([file]))).toContain('kit-tsconfig .kit/tsconfig.json')
+      expect(titles(state([file, '.kit/tsconfig.json'])).join()).not.toContain('tsconfig')
+    }
+    // kit in the root with nothing under .kit/: no file.
+    expect(titles(state(['package.json'])).join()).not.toContain('tsconfig')
+  })
+
   test('env sync runs as a child kit with KIT_ROOT', () => {
     const sync = planInit(state([])).find((a) => a.title === 'kit env sync')
     expect(sync).toMatchObject({ cmd: ['kit', 'env', 'sync'], cwd: '/r', env: { KIT_ROOT: '/r' } })

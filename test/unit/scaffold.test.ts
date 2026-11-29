@@ -191,6 +191,9 @@ describe('file edits', () => {
       type: 'module',
       devDependencies: { '@jordond/kit': '^1.2.3', zod: '^4.0.0' },
     })
+    expect(
+      JSON.parse(kitPackageJson('My App', '1.2.3', '^4.0.0', { '@types/bun': '^1.4.0' })).devDependencies,
+    ).toEqual({ '@jordond/kit': '^1.2.3', '@types/bun': '^1.4.0', zod: '^4.0.0' })
   })
 })
 
@@ -222,6 +225,7 @@ describe('planScaffold', () => {
     expect(summary(plan)).toEqual([
       'write .kit/package.json',
       'write .kit/kit.config.ts',
+      'write .kit/tsconfig.json',
       'write .env.example',
       'write .github/workflows/ci.yml',
       'write fastlane/Fastfile',
@@ -238,6 +242,24 @@ describe('planScaffold', () => {
     )
   })
 
+  test('toolchain: .kit/tsconfig.json is one line, and .kit/package.json names the Bun types it needs', () => {
+    const plan = planScaffold(input({ bunTypes: '^1.4.0' }))
+    expect(content(plan, '.kit/tsconfig.json')).toBe('{ "extends": "@jordond/kit/tsconfig.json" }\n')
+    expect(JSON.parse(content(plan, '.kit/package.json')!).devDependencies).toEqual({
+      '@jordond/kit': '^1.2.3',
+      '@types/bun': '^1.4.0',
+      zod: '^4.0.0',
+    })
+    // A tsconfig the repo already has is its own.
+    const files = { ...disk, '.kit/tsconfig.json': '{}' }
+    const kept = planScaffold(input({ read: reader(files), list: lister(files) }))
+    expect(summary(kept)).toContain('skip .kit/tsconfig.json')
+    // The gradle template installs kit in the root: no .kit/ files, no Bun types.
+    const gradle = planScaffold(input({ template: 'gradle', bunTypes: '^1.4.0', read: () => undefined }))
+    expect(summary(gradle).filter((l) => l.includes('.kit/'))).toEqual([])
+    expect(JSON.parse(content(gradle, 'package.json')!).devDependencies).not.toHaveProperty('@types/bun')
+  })
+
   test('existing files are never overwritten', () => {
     const files = {
       ...disk,
@@ -249,6 +271,7 @@ describe('planScaffold', () => {
     expect(summary(planScaffold(input({ read: reader(files), list: lister(files) })))).toEqual([
       'edit .kit/package.json',
       'write .kit/kit.config.ts',
+      'write .kit/tsconfig.json',
       'skip .env.example',
       'write .github/workflows/ci.yml',
       'write fastlane/Fastfile',

@@ -83,7 +83,12 @@ async function resolveAffected(
 
 /** Shared body of lint/format/typecheck/check/test/build: plan, run as a tree, summarize, exit code. */
 export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
-  const { root, config } = requireProject(ctx)
+  const project = requireProject(ctx)
+  const { root } = project
+  const { KIT_TARGET, isKitTarget, kitToolsInstall, missingKitTools, withKitTarget } =
+    await import('../lib/kit-target')
+  // The repo's own kit code (`.kit/commands`, preflights, tests) is a target without being declared.
+  const config = withKitTarget(root, project.config)
   if (config.cloudflare?.accountId) {
     // Verbs mostly don't touch wrangler: a missing account id is a warning here, fatal in deploy.
     try {
@@ -95,6 +100,15 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
   }
   const started = performance.now()
   const names = v.targets ?? ctx.positionals
+  const kitTarget = config.targets[KIT_TARGET]
+  if (names.includes(KIT_TARGET) && kitTarget && isKitTarget(kitTarget) && !ctx.flags.json) {
+    // Named, so say why a verb has nothing to run: unnamed runs leave that to `kit doctor`.
+    const missing = missingKitTools(root)
+    if (missing.length) {
+      log.warn(`${KIT_TARGET}: ${missing.join(' and ')} not installed; the verbs that need them are skipped`)
+      log.dim(`  › ${kitToolsInstall(root, missing)}`)
+    }
+  }
   const affected = await resolveAffected(ctx, root, config, v.verbs, names)
   /** `affected` and `base` in every `--json` document of an `--affected` run. */
   const selection = affected

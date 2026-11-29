@@ -31,8 +31,8 @@ compare: every target runs, with a warning, and `--json` adds `reason: "head-is-
 `--base HEAD~1` or the previous release tag there. With an explicit `--base`, no difference means
 nothing runs. When `kit.config.ts` sits below the git root, a change outside it counts as unclaimed.
 
-A changed file that no target claims (the root lockfile, `kit.config.ts`, CI workflows) affects every
-target, and the workspace commands run whenever anything changed. Nothing changed exits 0. Unlike
+A changed file that no target claims (the root lockfile, `kit.config.ts`, `.kit/package.json`, CI
+workflows) affects every target, and the workspace commands run whenever anything changed. Nothing changed exits 0. Unlike
 `--staged`, tools get no file list: `--affected` only picks targets, and the two can't be combined.
 `--staged` picks targets by the same `dir` and `paths` rule, but a staged file no target claims selects
 none (the workspace commands still get it), so pre-commit hooks stay fast.

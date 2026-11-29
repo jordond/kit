@@ -149,6 +149,12 @@ targets: {
 | `lint`, `format`, `typecheck`, `test`, `build`, `dev` | command                                                                         | Overrides the kind's default for that verb                                                                                                                                |
 | `deploy`                                              | command, or `{ run?, before? }`                                                 | Overrides the deploy command; `before` lists kit commands run first                                                                                                       |
 
+**The `kit` target.** A repo with code under `.kit/` (`commands/`, `preflights/` or `test/`) has a
+built-in target named `kit`: `kit check kit` runs `vp lint`, `vp fmt --check` and `tsc --noEmit` there, and
+`kit test kit` runs `bun test`, with kit's own tsconfig and Vite+ preset unless `.kit/` has a
+`tsconfig.json` or `vite.config.ts`. Declaring a target named `kit`, or one whose `dir` is `.kit`, replaces
+it with the declared commands. See [Checking the commands](commands.md#checking-the-commands).
+
 **A command** is a string, a list of strings run in order, or `false`:
 
 - A string runs through `sh -c` in the target's `dir`. Arguments after `--` on the command line are
