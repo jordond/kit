@@ -24,6 +24,8 @@ name: mobile-distribute
 # included, to keep the rule simple). kit skips its typed "prod" confirmation on GitHub Actions
 # because this environment's reviewers answer it, so call kit for these only through this workflow
 # or from a job that sets `environment: production` itself.
+# `APP_DOTENV` (optional) is the app's own build values as dotenv lines. It is written to `.env`
+# before kit runs, so the build reads them as a local `kit release` reads them from the repo's `.env`.
 # The setup is inlined rather than using kit's composite action: a reusable workflow cannot
 # reference its own repo's action at its own SHA.
 
@@ -128,6 +130,9 @@ on:
       PLAY_SERVICE_ACCOUNT_BASE64:
         required: false
       SENTRY_AUTH_TOKEN:
+        required: false
+      APP_DOTENV:
+        description: The app's build values as dotenv lines, written to .env before kit runs
         required: false
 
 permissions:
@@ -246,6 +251,16 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: App build values
+        env:
+          APP_DOTENV: ${{ secrets.APP_DOTENV }}
+        run: |
+          # Written, never echoed or evaluated. Bun loads .env into kit's environment, and kit passes it to the build.
+          if [ -n "$APP_DOTENV" ]; then
+            umask 077
+            printf '%s\n' "$APP_DOTENV" > .env
+          fi
 
       - name: kit ${{ inputs.operation }}
         env:

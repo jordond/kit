@@ -86,6 +86,11 @@ Secrets (canonical names, from `.env` or the CI job): `ASC_KEY_ID`, `ASC_ISSUER_
 it stops before the build.
 Files are decoded into a 0600 temp dir removed on exit; values are redacted from output.
 
+The app's own build values (an api address, a crash-report DSN, store keys) are not kit secrets. Locally they sit in
+`.env` beside the release secrets; Bun loads it into kit's environment and kit passes it to the build. On CI, give
+`mobile-distribute.yml` the `APP_DOTENV` secret: the same lines, written to `.env` before kit runs. A
+`release.preflight` module can stop a release when one is missing.
+
 ## Release secrets setup
 
 `kit release setup android` and `kit release setup ios` put a platform's release secrets into `.env`
@@ -299,6 +304,7 @@ jobs:
       MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
       MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      APP_DOTENV: ${{ secrets.APP_DOTENV }} # optional: the app's own build values
 ```
 
 The same workflow promotes and changes rollouts through `operation` (default `release`):
