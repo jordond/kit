@@ -10,6 +10,7 @@ import {
   checkEmulator,
   checkEnvFile,
   checkJava,
+  checkKitDir,
   checkMaestro,
   checkMaestroJava,
   checkMise,
@@ -348,5 +349,59 @@ describe('maestro', () => {
       detail: 'not found',
     })
     expect(checkMaestroJava(undefined, checkJava(undefined, true))).toBeUndefined()
+  })
+})
+
+describe('.kit code', () => {
+  const fix = { description: 'rewrite .kit/tsconfig.json', action: { edit: () => undefined } }
+  const facts = (over: Partial<Parameters<typeof checkKitDir>[0]> = {}) => ({
+    builtin: true,
+    missing: [],
+    install: 'cd .kit && bun add -d typescript vite-plus @types/bun',
+    tsconfigRepeats: false,
+    zodPin: false,
+    fix,
+    ...over,
+  })
+
+  test('ok names who checks it', () => {
+    expect(checkKitDir(facts())).toEqual({
+      id: 'kit-dir',
+      label: '.kit code',
+      status: 'ok',
+      detail: 'checked by the built-in `kit` target',
+    })
+    expect(checkKitDir(facts({ builtin: false })).detail).toBe('checked by a target of the repo')
+  })
+
+  test('a tsconfig that repeats the defaults warns, and --fix rewrites it', () => {
+    const c = checkKitDir(facts({ tsconfigRepeats: true }))
+    expect(c.status).toBe('warn')
+    expect(c.detail).toBe(".kit/tsconfig.json only repeats kit's defaults")
+    expect(c.hint).toContain('{ "extends": "@jordond/kit/tsconfig.json" }')
+    expect(c.fix).toBe(fix)
+  })
+
+  test('a zod pin names the re-export, and is not rewritten: the imports change with it', () => {
+    const c = checkKitDir(facts({ tsconfigRepeats: true, zodPin: true }))
+    expect(c.detail).toContain('pins zod')
+    expect(c.hint).toContain("'@jordond/kit/zod'")
+    expect(c.fix).toBeUndefined()
+  })
+
+  test('a vite.config.ts that repeats the preset can go', () => {
+    const c = checkKitDir(facts({ viteRepeats: '.kit/vite.config.ts' }))
+    expect(c.status).toBe('warn')
+    expect(c.detail).toBe(".kit/vite.config.ts only repeats kit's preset")
+    expect(c.hint).toContain('Delete .kit/vite.config.ts')
+    expect(c.fix).toBeUndefined()
+  })
+
+  test('missing tools warn only when the built-in target would use them', () => {
+    const c = checkKitDir(facts({ missing: ['typescript', 'vite-plus'] }))
+    expect(c.status).toBe('warn')
+    expect(c.detail).toBe('typescript and vite-plus not installed: `kit check` skips .kit/')
+    expect(c.hint).toBe('Run `cd .kit && bun add -d typescript vite-plus @types/bun`')
+    expect(checkKitDir(facts({ builtin: false, missing: ['vite-plus'] })).status).toBe('ok')
   })
 })

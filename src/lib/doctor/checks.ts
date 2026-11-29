@@ -437,6 +437,68 @@ export function checkLefthook(
   return { id: 'lefthook', label, status: 'ok', detail: 'pre-commit hook installed' }
 }
 
+export interface KitDirFacts {
+  /** The built-in `kit` target checks `.kit/` (the repo declares no target for it). */
+  builtin: boolean
+  /** Tool packages the built-in target needs and the repo lacks, and the install that adds them. */
+  missing: string[]
+  install: string
+  /** `.kit/tsconfig.json` sets nothing beyond `@jordond/kit/tsconfig.json`. */
+  tsconfigRepeats: boolean
+  /** `.kit/tsconfig.json` pins zod through `paths`. */
+  zodPin: boolean
+  /** The `.kit/vite.config.*` that is kit's preset and nothing else. */
+  viteRepeats?: string
+  /** Rewrites `.kit/tsconfig.json` as the one line that extends kit's base. */
+  fix: Fix
+}
+
+/**
+ * The repo's kit code under `.kit/`. Warnings only: a tsconfig.json or vite.config.ts that repeats
+ * what kit ships (the file can go), a zod pin `@jordond/kit/zod` replaces, and tools the built-in
+ * `kit` target needs that are not installed (its verbs are skipped until they are).
+ */
+export function checkKitDir(f: KitDirFacts): Check {
+  const base = { id: 'kit-dir', label: '.kit code' }
+  const issues: { detail: string; hint: string }[] = []
+  if (f.tsconfigRepeats) {
+    issues.push({
+      detail: ".kit/tsconfig.json only repeats kit's defaults",
+      hint: 'Replace it with `{ "extends": "@jordond/kit/tsconfig.json" }`',
+    })
+  }
+  if (f.zodPin) {
+    issues.push({
+      detail: '.kit/tsconfig.json pins zod through `paths`',
+      hint: "Import zod from '@jordond/kit/zod' and drop the `paths` entry",
+    })
+  }
+  if (f.viteRepeats) {
+    issues.push({
+      detail: `${f.viteRepeats} only repeats kit's preset`,
+      hint: `Delete ${f.viteRepeats}: kit passes \`@jordond/kit/vite\` to vp without it`,
+    })
+  }
+  if (f.builtin && f.missing.length) {
+    issues.push({
+      detail: `${f.missing.join(' and ')} not installed: \`kit check\` skips .kit/`,
+      hint: `Run \`${f.install}\``,
+    })
+  }
+  if (!issues.length) {
+    const detail = f.builtin ? 'checked by the built-in `kit` target' : 'checked by a target of the repo'
+    return { ...base, status: 'ok', detail }
+  }
+  return {
+    ...base,
+    status: 'warn',
+    detail: issues.map((i) => i.detail).join('; '),
+    hint: issues.map((i) => i.hint).join('. '),
+    // The pin goes with a change to the imports: only a plain repeat is rewritten.
+    ...(f.tsconfigRepeats && !f.zodPin ? { fix: f.fix } : {}),
+  }
+}
+
 /** A project file kit reads (mise.toml, package.json) that does not parse: a failure, not a crash. */
 export function checkUnreadable(id: string, label: string, file: string, error: unknown): Check {
   const why = error instanceof Error ? error.message.split('\n')[0] : String(error)

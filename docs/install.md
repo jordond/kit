@@ -69,6 +69,27 @@ both places. The launcher, `kit init`, `kit doctor`, `kit upgrade`, the setup ac
 `pnpm add` for its Kotlin/Wasm test browser in a build folder with no `package.json`, and pnpm installs
 into the nearest one above it.
 
+### What `.kit/` holds
+
+| File                                | Needed                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| `package.json`, lockfile            | The kit pin. `typescript`, `vite-plus` and `@types/bun` too, when the repo has commands |
+| `kit.config.ts`                     | The config (or `kit.config.ts` in the root)                                             |
+| `tsconfig.json`                     | One line, `{ "extends": "@jordond/kit/tsconfig.json" }`; `kit init` writes it           |
+| `commands/`, `preflights/`, `test/` | The repo's own commands, release preflights and their tests                             |
+
+Nothing else: no `vite.config.ts`, no lint, format or typecheck scripts, and no target in `kit.config.ts`.
+`kit check kit` and `kit test kit` check that code with the settings kit ships; a `tsconfig.json` or
+`vite.config.ts` the repo keeps in `.kit/` is used instead. kit's `package.json` exports them:
+
+| Import                       | Is                                                              |
+| ---------------------------- | --------------------------------------------------------------- |
+| `@jordond/kit/tsconfig.json` | The base tsconfig for `.kit/`                                   |
+| `@jordond/kit/vite`          | The Vite+ lint and format preset                                |
+| `@jordond/kit/zod`           | The zod kit parses the config with, for commands and preflights |
+
+See [Checking the commands](commands.md#checking-the-commands).
+
 ## Keeping kit up to date
 
 A repo pins kit twice: the `@jordond/kit` range in `package.json` (or `.kit/package.json`) and the

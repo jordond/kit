@@ -3,6 +3,7 @@ import { join, relative, resolve } from 'node:path'
 import type { CommandValue, Kind, KitConfig, TargetConfig, Verb } from '../config/schema'
 import { ExitCode, KitError } from './errors'
 import { ignoredPaths } from './git'
+import { isKitTarget, kitTargetCommands, kitTargetOwns } from './kit-target'
 import { MAESTRO_GROUP, maestroLintGroup } from './maestro/lint'
 import {
   detectPackageManager,
@@ -379,6 +380,11 @@ export function targetCommands(
   const t = config.targets[name]
   if (!t) throw new KitError(`Unknown target "${name}"`, undefined, ExitCode.usage)
   const c: Ctx = { root, config, opts }
+  // The built-in `kit` target has no config behind it: its commands come from what `.kit/` holds.
+  if (isKitTarget(t)) {
+    const builtin = kitTargetCommands(root, verb, opts.extra)
+    return builtin.length ? builtin : undefined
+  }
   // A module or platform is a question for the build tool: an override command can't take it.
   const scoped = isScoped(opts) && NATIVE_KINDS.includes(t.kind) && (verb === 'build' || verb === 'test')
   const value = scoped ? undefined : targetValue(t, verb)
@@ -433,8 +439,10 @@ function matchesPaths(root: string, paths: string[], file: string): boolean {
  * Whether the target claims `file`: under its `dir` or matched by a positive `paths` entry. A file
  * it claims and then excludes with a `!entry` does not affect it, but is not unowned either.
  */
-function claims(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>, file: string): boolean {
+function claims(root: string, t: TargetConfig, file: string): boolean {
   if (file.startsWith('../')) return false
+  // The built-in `kit` target leaves the config and the kit pin unclaimed: they affect every target.
+  if (isKitTarget(t)) return kitTargetOwns(file)
   return under(relative(root, resolve(root, t.dir)), file) || included(root, t.paths ?? [], file)
 }
 

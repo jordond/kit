@@ -1,4 +1,5 @@
 import { basename, join } from 'node:path'
+import { KIT_TSCONFIG_FILE } from './kit-target'
 import { expandProjectModules, projectModules } from './module'
 import { getTomlValue, parseToml } from './toml'
 import { ANDROID_VERSION_NAME, getYamlScalar } from './toolchain'
@@ -189,13 +190,21 @@ export function toolchainConfig(name: string, facts: ToolchainFacts): string {
   return lines.join('\n')
 }
 
-/** The package.json that pins kit: `.kit/package.json` (toolchain) or the root one (gradle). */
-export function kitPackageJson(name: string, kitVersion: string, zod: string): string {
+/**
+ * The package.json that pins kit: `.kit/package.json` (toolchain) or the root one (gradle). `extra`
+ * adds dev dependencies: the toolchain's `.kit/` gets the Bun types its tsconfig names.
+ */
+export function kitPackageJson(
+  name: string,
+  kitVersion: string,
+  zod: string,
+  extra: Record<string, string> = {},
+): string {
   const pkg = {
     name: name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-') || 'app',
     private: true,
     type: 'module',
-    devDependencies: { '@jordond/kit': `^${kitVersion}`, zod },
+    devDependencies: { '@jordond/kit': `^${kitVersion}`, ...extra, zod },
   }
   return `${JSON.stringify(pkg, null, 2)}\n`
 }
@@ -267,6 +276,8 @@ export interface ScaffoldInput {
   kitRef: string
   /** zod range for the peer dependency. */
   zod: string
+  /** `@types/bun` range: `.kit/tsconfig.json` extends kit's base, which names the Bun types. */
+  bunTypes?: string
   /** Template files by repo-relative destination, unrendered. */
   files: Record<string, string>
   read: ReadFile
@@ -303,7 +314,13 @@ export function planScaffold(input: ScaffoldInput): FileAction[] {
   }
   const manifest = toolchain ? '.kit/package.json' : 'package.json'
   const wanted: [string, string][] = [
-    ...(facts ? ([['.kit/kit.config.ts', toolchainConfig(name, facts)]] as [string, string][]) : []),
+    ...(facts
+      ? ([
+          ['.kit/kit.config.ts', toolchainConfig(name, facts)],
+          // One line: the compiler options are kit's (`@jordond/kit/tsconfig.json`).
+          ['.kit/tsconfig.json', KIT_TSCONFIG_FILE],
+        ] as [string, string][])
+      : []),
     ...Object.entries(input.files)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([path, text]) => [path, fill(text, vars)] as [string, string]),
@@ -311,7 +328,12 @@ export function planScaffold(input: ScaffoldInput): FileAction[] {
   const plan: FileAction[] = []
   const existing = read(manifest)
   if (existing === undefined) {
-    plan.push({ kind: 'write', path: manifest, content: kitPackageJson(name, input.kitVersion, input.zod) })
+    const extra: Record<string, string> = toolchain && input.bunTypes ? { '@types/bun': input.bunTypes } : {}
+    plan.push({
+      kind: 'write',
+      path: manifest,
+      content: kitPackageJson(name, input.kitVersion, input.zod, extra),
+    })
   } else {
     const content = withKitDependency(existing, input.kitVersion, input.zod)
     plan.push(
