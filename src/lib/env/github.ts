@@ -94,7 +94,7 @@ export interface GithubSecretsCheck {
   scopes: GithubScopeCheck[]
 }
 
-/** `${{ … }}`. Inside a flow mapping (`with: { track: ${{ inputs.track }} }`) a YAML parser keeps only the `$`. */
+/** A GitHub expression, as `plainExpressions` leaves it (`$inputs.track`) or as written. */
 const isExpression = (v: unknown): boolean => typeof v === 'string' && v.trimStart().startsWith('$')
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
@@ -110,6 +110,14 @@ function callEnvironments(inputs: Record<string, unknown>): (string | undefined)
   return out
 }
 
+/**
+ * `${{ inputs.track }}` → `$inputs.track`. An expression inside a flow mapping
+ * (`with: { track: ${{ inputs.track }} }`) is not YAML: parsers disagree on it, and some drop the
+ * file. A plain `$…` scalar parses everywhere and still reads as an expression here.
+ */
+const plainExpressions = (yaml: string): string =>
+  yaml.replace(/\$\{\{(.*?)\}\}/g, (_, inner: string) => `$${inner.replace(/[^A-Za-z0-9_.-]+/g, '')}`)
+
 /** `${{ secrets.NAME }}` → `NAME`; undefined when the value is anything else. */
 const secretSource = (v: unknown): string | undefined =>
   typeof v === 'string' ? /\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)/.exec(v)?.[1] : undefined
@@ -121,7 +129,7 @@ export function distributeCalls(root: string): DistributeCall[] {
     if (!/mobile-distribute\.ya?ml/.test(body)) continue
     let doc: unknown
     try {
-      doc = Bun.YAML.parse(body)
+      doc = Bun.YAML.parse(plainExpressions(body))
     } catch {
       continue
     }
