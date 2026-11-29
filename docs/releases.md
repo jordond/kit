@@ -328,3 +328,17 @@ The job runs in the `production` environment for a release or promote to `prod` 
 rollout, so its required reviewers approve whatever widens production. That is the gate kit relies on
 when it skips the typed `prod` confirmation on GitHub Actions: run `kit release promote --to prod` and
 `kit release rollout` in CI through this workflow, or from a job that sets `environment: production`.
+
+Every other run (internal, alpha and beta releases, a promote to beta) has no environment unless the
+caller names one with `environment`. Name one to keep the release secrets out of repo-level secrets:
+
+```yaml
+with:
+  platform: ios
+  track: ${{ inputs.track }}
+  environment: release
+```
+
+Secrets in an environment reach only the job that runs in it, and they win over a secret of the same
+name passed through `secrets:`. A caller job that uses a reusable workflow can't read an environment's
+secrets itself, so once every secret is in `release` and `production`, the caller passes none.
