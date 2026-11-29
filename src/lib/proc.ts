@@ -1,4 +1,5 @@
 import { onCleanup, trackChild } from './cleanup'
+import { ExitCode, KitError } from './errors'
 
 /**
  * The one spawn wrapper (ported from brewd `lib/proc.ts`).
@@ -96,8 +97,29 @@ export function exitOf(proc: Pick<Bun.Subprocess, 'exitCode' | 'signalCode'>): s
   return undefined
 }
 
-/** Like `run`, but throws on a non-zero exit. */
-export async function runOrThrow(cmd: readonly string[], opts: RunOptions = {}): Promise<void> {
+/**
+ * Like `run`, but throws a {@link ProcError} on a non-zero exit.
+ *
+ * With `separate: true` nothing is printed: stdout and stderr are captured apart and returned, and
+ * the error carries the command line, the exit code and what the child wrote to stderr.
+ */
+export async function runOrThrow(
+  cmd: readonly string[],
+  opts: RunOptions & { separate: true },
+): Promise<{ stdout: string; stderr: string }>
+export async function runOrThrow(
+  cmd: readonly string[],
+  opts?: RunOptions & { separate?: false },
+): Promise<void>
+export async function runOrThrow(
+  cmd: readonly string[],
+  opts: RunOptions & { separate?: boolean } = {},
+): Promise<{ stdout: string; stderr: string } | void> {
+  if (opts.separate) {
+    const { code, stdout, stderr } = await runPiped(cmd, opts)
+    if (code !== 0) throw new ProcError(cmd, code, stdout, stderr)
+    return { stdout, stderr }
+  }
   const code = await run(cmd, opts)
   if (code !== 0) throw new ProcError(cmd, code)
 }
@@ -129,12 +151,34 @@ export async function runPiped(
   return { code: await proc.exited, stdout, stderr }
 }
 
-/** Capture stdout for post-processing; stderr passes through. */
+/**
+ * Capture stdout for post-processing; stderr passes through. With `separate: true` stderr is
+ * captured too and returned apart from stdout, so a caller can parse one and report the other.
+ */
 export async function runCapture(
   cmd: readonly string[],
-  opts: RunOptions & { stdin?: 'inherit' | 'ignore' } = {},
-): Promise<{ code: number; stdout: string }> {
-  const proc = spawn(cmd, opts, { stdin: opts.stdin ?? 'ignore', stdout: 'pipe', stderr: 'inherit' })
+  opts: RunOptions & { stdin?: 'inherit' | 'ignore'; separate: true },
+): Promise<{ code: number; stdout: string; stderr: string }>
+export async function runCapture(
+  cmd: readonly string[],
+  opts?: RunOptions & { stdin?: 'inherit' | 'ignore'; separate?: false },
+): Promise<{ code: number; stdout: string }>
+export async function runCapture(
+  cmd: readonly string[],
+  opts: RunOptions & { stdin?: 'inherit' | 'ignore'; separate?: boolean } = {},
+): Promise<{ code: number; stdout: string; stderr?: string }> {
+  const proc = spawn(cmd, opts, {
+    stdin: opts.stdin ?? 'ignore',
+    stdout: 'pipe',
+    stderr: opts.separate ? 'pipe' : 'inherit',
+  })
+  if (opts.separate) {
+    const [stdout, stderr] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr as ReadableStream<Uint8Array>).text(),
+    ])
+    return { code: await proc.exited, stdout, stderr }
+  }
   const stdout = await new Response(proc.stdout).text()
   return { code: await proc.exited, stdout }
 }
@@ -203,15 +247,35 @@ export function restoreTty(): void {
   if (process.stderr.isTTY) process.stderr.write('\x1b[<u\x1b[?25h')
 }
 
+/**
+ * A child that exited non-zero. `stderr` is set when the two outputs were captured apart
+ * (`runOrThrow(cmd, { separate: true })`): `output` is then stdout alone, and the message ends with
+ * what the child wrote to stderr (or to stdout, when stderr is empty).
+ */
 export class ProcError extends Error {
   constructor(
     readonly cmd: readonly string[],
     readonly code: number,
     readonly output?: string,
+    readonly stderr?: string,
   ) {
-    super(`${cmd.join(' ')} exited with ${code}`)
+    const said = stderr === undefined ? '' : stderr.trim() || (output ?? '').trim()
+    super(`${cmd.join(' ')} exited with ${code}${said ? `: ${said}` : ''}`)
     this.name = 'ProcError'
   }
+}
+
+/**
+ * The command line that runs this same kit with `argv`: how a repo command uses a built-in with the
+ * built-in's own flags (`kitArgv('shots', 'pages', page, '--out', dir, '--quiet')`), which
+ * `ctx.builtin` cannot set. The child parses its flags and loads the config and `.env` itself, and
+ * its exit code is the built-in's. Run it from the repo root (`{ cwd: ctx.root }`).
+ */
+export function kitArgv(...argv: string[]): string[] {
+  const self = process.argv[1]
+  if (!self) throw new KitError('Cannot find the running kit to start it again', undefined, ExitCode.failed)
+  // `--no-env-file`: kit reads `.env` itself; Bun's own loading would expand `$` in values.
+  return [process.execPath, '--no-env-file', self, ...argv]
 }
 
 /** `sh -c` for a config command string, with extra args passed as "$@". */

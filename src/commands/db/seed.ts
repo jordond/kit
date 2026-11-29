@@ -4,6 +4,7 @@ import { dbArgs, remoteArg } from '../../lib/cloudflare'
 export default defineCommand({
   description: "Run a D1 database's seed file (cloudflare.d1.<db>.seed; local by default)",
   group: 'Infra',
+  remote: (ctx) => !!ctx.args.remote,
   args: { ...dbArgs, ...remoteArg },
   examples: 'kit db seed\nkit db seed --db analytics --remote',
   async run(ctx) {

@@ -55,6 +55,9 @@ export interface BuiltinOptions {
   rest?: string[]
 }
 
+/** Declared as a method so a command with its own `args` still fits `KitCommand<Args>`, as `run` does. */
+export type RemoteCheck<A extends Args = Args> = { check(ctx: KitContext<A>): boolean }['check']
+
 export interface KitCommand<A extends Args = Args> {
   description: string
   args?: A
@@ -62,6 +65,14 @@ export interface KitCommand<A extends Args = Args> {
   group?: Group
   /** Env vars that must be set; checked before run (exit 3). */
   requiresEnv?: string[]
+  /**
+   * The command reaches the Cloudflare account (deploys, tails, writes a deployed store): `true`, or
+   * a check of the parsed invocation (`(ctx) => !!ctx.args.remote`). With
+   * `cloudflare.accountId: 'from-env'` kit then refuses to run it (exit 3) unless
+   * CLOUDFLARE_ACCOUNT_ID names one account, and pins that id for every child. A repo command sets
+   * it the same way. `--help` never refuses.
+   */
+  remote?: boolean | RemoteCheck<A>
   /** Repo commands only: replace the built-in with the same path. */
   override?: boolean
   /** Every token after the command path reaches `run` as `rest`, untouched (`kit gradle --help`); kit parses no flags. */
@@ -79,6 +90,26 @@ export interface Runtime {
   config: KitConfig | undefined
 }
 
+/**
+ * The gate in front of every command's `run` (dispatch, passthrough and `ctx.builtin` alike). With
+ * `cloudflare.accountId: 'from-env'`, a command whose `remote` holds for this invocation gets the
+ * account pinned, or is refused (exit 3) when no one account is named. Any other setting, a local
+ * command, and a passthrough asked for help all go straight through.
+ */
+export async function guardRemote(
+  cmd: KitCommand<Args>,
+  ctx: KitContext,
+  path: readonly string[],
+): Promise<void> {
+  if (!cmd.remote || !ctx.root || ctx.config?.cloudflare?.accountId !== 'from-env') return
+  // kit's own `--help` never reaches `run`; a passthrough's goes to the tool, which only prints.
+  if (cmd.passthrough && ctx.rest.some((arg) => arg === '--help' || arg === '-h')) return
+  if (cmd.remote !== true && !cmd.remote(ctx)) return
+  const { ACCOUNT_VARIABLE, requireEnvAccount } = await import('../lib/cloudflare')
+  const { addChildEnv } = await import('../lib/proc')
+  addChildEnv({ [ACCOUNT_VARIABLE]: requireEnvAccount(ctx.root, `kit ${path.join(' ')}`) })
+}
+
 /** Complete a context with `builtin`. */
 export function withBuiltin(base: Omit<KitContext, 'builtin'>): KitContext {
   return {
@@ -89,15 +120,15 @@ export function withBuiltin(base: Omit<KitContext, 'builtin'>): KitContext {
       const entry = builtins.find((b) => b.path.join(' ') === want.join(' '))
       if (!entry) throw new KitError(`No built-in \`kit ${want.join(' ')}\``, 'Run `kit --help` to list them')
       const cmd = (await entry.load()).default
-      await cmd.run(
-        withBuiltin({
-          ...base,
-          args: (options.args ?? base.args) as ArgValues<Args>,
-          positionals: options.positionals ?? base.positionals,
-          rest: options.rest ?? base.rest,
-          mute: options.mute ?? base.mute,
-        }),
-      )
+      const ctx = withBuiltin({
+        ...base,
+        args: (options.args ?? base.args) as ArgValues<Args>,
+        positionals: options.positionals ?? base.positionals,
+        rest: options.rest ?? base.rest,
+        mute: options.mute ?? base.mute,
+      })
+      await guardRemote(cmd, ctx, want)
+      await cmd.run(ctx)
     },
   }
 }
@@ -176,17 +207,17 @@ export function toGunshi(name: string, cmd: KitCommand<Args>, rt: Runtime): KitG
           ExitCode.config,
         )
       }
-      await cmd.run(
-        withBuiltin({
-          root: rt.root,
-          config: rt.config,
-          args: ctx.values as ArgValues<Args>,
-          positionals: stripPath(ctx.positionals, ctx.commandPath),
-          rest: ctx.rest,
-          flags: computeFlags(ctx.values),
-          log,
-        }),
-      )
+      const kitCtx = withBuiltin({
+        root: rt.root,
+        config: rt.config,
+        args: ctx.values as ArgValues<Args>,
+        positionals: stripPath(ctx.positionals, ctx.commandPath),
+        rest: ctx.rest,
+        flags: computeFlags(ctx.values),
+        log,
+      })
+      await guardRemote(cmd, kitCtx, ctx.commandPath?.length ? ctx.commandPath : [name])
+      await cmd.run(kitCtx)
     },
   } as KitGunshiCommand
 }

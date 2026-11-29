@@ -3,6 +3,8 @@ import { defineCommand } from '../../cli/command'
 export default defineCommand({
   description: 'Roll a worker service back to an earlier version (wrangler rollback); tags stay put',
   group: 'Release',
+  // `--dry-run` included: the next step is the real one, against the same account.
+  remote: true,
   args: {
     to: {
       type: 'string',

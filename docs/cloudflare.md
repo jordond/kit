@@ -37,7 +37,12 @@ For worker targets: kind `worker`, and a target of any other kind with a wrangle
   data. `kit init` adds `backups/` to `.gitignore`.
 - `kit db reset` and a local restore stop (exit 1, "layout not recognised") rather than report a
   reset that deleted nothing, when wrangler's local state is not where kit expects it.
-- `kit db` commands take `--db`; `--remote` writes (`restore`, `seed`) confirm first, and
+- `kit db` commands take `--db`; a `--remote` write confirms first (`--yes` answers), and
   `kit db reset --remote` is a usage error.
+- `kit db restore --remote` asks for more than a yes: it shows the command and has you type the
+  database's name. `--yes` does not skip it, and without a terminal it exits 2 (CI cannot restore
+  into a deployed database). Ctrl-C exits 130, any other answer exits 1, nothing written.
+- With `cloudflare.accountId: 'from-env'`, a command that reaches the account exits 3 unless
+  `CLOUDFLARE_ACCOUNT_ID` names one account; see [CONFIG.md](CONFIG.md#cloudflare).
 - `kit logs` has no `--json` document (exit 2): for JSON lines use `kit logs <target> -- --format json`.
 - `--dry-run` runs nothing in any of them.

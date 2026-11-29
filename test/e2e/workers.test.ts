@@ -693,7 +693,7 @@ describe('db backup / restore / seed / reset', () => {
       expect(doc.error).toContain('Local D1 layout not recognised')
     })
 
-    test('remote: an empty database is restored after a confirm', async () => {
+    test('remote: an empty database is restored only once its name is typed; --yes does not skip it', async () => {
       const TABLES = `${EXEC} --remote --command SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name --json`
       writeFileSync(
         join(fx.dir, '.tables.json'),
@@ -701,8 +701,11 @@ describe('db backup / restore / seed / reset', () => {
       )
       expect((await fx.kit(['db', 'restore', 'dump.sql', '--db', 'db', '--remote'])).code).toBe(2)
       expect(summary()).toEqual([TABLES])
-      expect((await fx.kit(['db', 'restore', 'dump.sql', '--db', 'db', '--remote', '--yes'])).code).toBe(0)
-      expect(summary().slice(1)).toEqual([TABLES, `${EXEC} --remote --file <root>/dump.sql`])
+      // No terminal here, so no one can type it: the emptiness check runs, the restore never does.
+      const r = await fx.kit(['db', 'restore', 'dump.sql', '--db', 'db', '--remote', '--yes'])
+      expect(r.code).toBe(2)
+      expect(r.stderr).toContain('A person has to type "infra-db", and no flag skips it')
+      expect(summary().slice(1)).toEqual([TABLES])
       // The local database is not touched by a remote restore.
       expect(readFileSync(mine()[0]!, 'utf8')).toBe('old')
     })

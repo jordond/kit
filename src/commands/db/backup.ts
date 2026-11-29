@@ -4,6 +4,7 @@ import { dbArgs, remoteArg } from '../../lib/cloudflare'
 export default defineCommand({
   description: 'Export a D1 database to a .sql file (local by default)',
   group: 'Infra',
+  remote: (ctx) => !!ctx.args.remote,
   args: {
     ...dbArgs,
     ...remoteArg,

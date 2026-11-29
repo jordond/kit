@@ -346,15 +346,46 @@ cloudflare: {
 },
 ```
 
-| Field              | Type      | Meaning                                                                                                                                                      |
-| ------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `accountId`        | `string`  | Pinned as `CLOUDFLARE_ACCOUNT_ID` for every wrangler command. A literal id, or `'from-wrangler'` to read `account_id` from a worker target's wrangler config |
-| `d1.<key>.name`    | `string`  | The D1 database name                                                                                                                                         |
-| `d1.<key>.target`  | `string`  | The worker target that binds it; must be a key of `targets`                                                                                                  |
-| `d1.<key>.default` | `boolean` | Used when `kit db` gets no `--db` and several are configured. At most one                                                                                    |
-| `d1.<key>.seed`    | `string`  | SQL file `kit db seed` runs                                                                                                                                  |
+| Field              | Type      | Meaning                                                                                                                                                                            |
+| ------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`        | `string`  | Pinned as `CLOUDFLARE_ACCOUNT_ID` for every wrangler command. A literal id, `'from-wrangler'` to read `account_id` from a worker target's wrangler config, or `'from-env'` (below) |
+| `d1.<key>.name`    | `string`  | The D1 database name                                                                                                                                                               |
+| `d1.<key>.target`  | `string`  | The worker target that binds it; must be a key of `targets`                                                                                                                        |
+| `d1.<key>.default` | `boolean` | Used when `kit db` gets no `--db` and several are configured. At most one                                                                                                          |
+| `d1.<key>.seed`    | `string`  | SQL file `kit db seed` runs                                                                                                                                                        |
 
 `<key>` is what `--db` takes.
+
+### `accountId: 'from-env'`
+
+For a repo that keeps the account id out of git. kit reads `CLOUDFLARE_ACCOUNT_ID` from the repo's
+`.env` and from the shell, and pins it as the other two forms do.
+
+kit fills the environment from `.env` only where the shell left a variable unset, so an id exported
+for another project would win, and wrangler would act on that account. A command that reaches the
+account therefore refuses (exit 3, nothing run) when:
+
+- no id is set: neither `.env` nor the shell has a non-blank `CLOUDFLARE_ACCOUNT_ID`;
+- the shell and `.env` name different ids.
+
+The message names the command and the sources, never the ids. One source alone, or two that agree,
+is the account.
+
+| Reaches the account                                          | Stays local                                   |
+| ------------------------------------------------------------ | --------------------------------------------- |
+| `kit deploy`                                                 | `kit deploy --dry-run`                        |
+| `kit logs`, `kit wrangler`                                   | their `--help`, wrangler's own included       |
+| `kit release rollback`, `--dry-run` included                 | the other `kit release` commands (the stores) |
+| `kit env push` with a worker to push to                      | `kit env push --github` / `--env` alone       |
+| `kit env rotate --push`                                      | `kit env rotate`                              |
+| `kit db backup\|exec\|list\|migrate\|restore\|seed --remote` | the same without `--remote`, `kit db reset`   |
+
+Everything else (`kit dev`, `build`, `test`, `--help` of any command) never refuses. A local command
+pins the id when there is one and runs unpinned when there is none or the two disagree.
+
+A command is on the left because its definition says so (`remote`), and a repo command marks itself
+the same way: see [commands.md](commands.md#reaching-the-cloudflare-account). A literal id and
+`'from-wrangler'` behave as before: no command refuses for them.
 
 ## `app`
 

@@ -4,10 +4,11 @@ import { dbArgs, remoteArg } from '../../lib/cloudflare'
 export default defineCommand({
   description: 'Restore a D1 database from a .sql backup (local: replaces it; remote: must be empty)',
   group: 'Infra',
+  remote: (ctx) => !!ctx.args.remote,
   args: { ...dbArgs, ...remoteArg },
   examples: [
     'kit db restore backups/my-db-20260102T030405Z.sql   # deletes the local database first',
-    'kit db restore prod.sql --remote                    # only into an empty database; asks first',
+    'kit db restore prod.sql --remote                    # only into an empty database; type its name to go on',
   ].join('\n'),
   async run(ctx) {
     const { accessSync, constants, existsSync } = await import('node:fs')
@@ -70,7 +71,9 @@ export default defineCommand({
           )
         }
       }
-      await runD1(ctx, action, { mutates: true })
+      // A whole dump into a deployed database is a person's call: the database's name is typed, and
+      // --yes does not stand in for it.
+      await runD1(ctx, action, { mutates: true, confirm: 'typed' })
       return
     }
 

@@ -3,6 +3,13 @@ import { defineCommand } from '../../cli/command'
 export default defineCommand({
   description: 'Push secrets to Cloudflare workers (wrangler) and GitHub Actions (gh)',
   group: 'Infra',
+  // Worker secrets go through wrangler. `--github` or `--env` alone pushes with gh only.
+  remote: (ctx) => {
+    const { target, workers, all, github, env } = ctx.args
+    if (target) return true
+    const githubOnly = (github || !!env?.length) && !all && !workers
+    return !githubOnly && Object.keys(ctx.config?.env?.workerSecrets ?? {}).length > 0
+  },
   args: {
     target: { type: 'string', short: 't', description: 'Only this worker target (env.workerSecrets)' },
     github: { type: 'boolean', description: 'Push env.githubSecrets with gh' },

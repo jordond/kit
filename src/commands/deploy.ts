@@ -64,6 +64,8 @@ interface DeployResult {
 export default defineCommand({
   description: 'Deploy one or more targets, in order (deploy.before first)',
   group: 'Develop',
+  // A dry run only prints its plan.
+  remote: (ctx) => !ctx.flags.dryRun,
   args: {
     env: { type: 'string', short: 'e', description: 'Environment, for targets that declare envs' },
     preview: {
@@ -84,7 +86,7 @@ export default defineCommand({
   async run(ctx) {
     const { requireProject } = await import('../cli/command')
     const { selectTargets, targetCommands } = await import('../lib/targets')
-    const { run, runToStderr } = await import('../lib/proc')
+    const { kitArgv, run, runToStderr } = await import('../lib/proc')
     const { emitJson } = await import('../lib/log')
     const { root, config } = requireProject(ctx)
     const names = ctx.positionals.length ? selectTargets(config, ctx.positionals).targets.map(([n]) => n) : []
@@ -110,7 +112,6 @@ export default defineCommand({
       return
     }
     const envs = envsFor(config, names, ctx.args.env)
-    const self = [process.execPath, '--no-env-file', process.argv[1]!]
     const seen = new Set<string>()
     const deploys = names.map((name) => {
       const env = envs.get(name)
@@ -132,7 +133,7 @@ export default defineCommand({
         })
         .map((args) => ({
           title: `kit ${args.join(' ')}`,
-          cmd: [...self, ...args, ...(ctx.flags.yes ? ['--yes'] : [])],
+          cmd: kitArgv(...args, ...(ctx.flags.yes ? ['--yes'] : [])),
         }))
       return { name, env, before, cmds }
     })
