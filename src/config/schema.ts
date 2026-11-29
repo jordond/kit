@@ -240,6 +240,11 @@ export const configSchema = z
     targets: z.record(z.string(), target).default({}),
     cloudflare: z
       .object({
+        /**
+         * Pinned as CLOUDFLARE_ACCOUNT_ID for wrangler. A literal id; `'from-wrangler'` reads a worker
+         * target's wrangler config; `'from-env'` reads CLOUDFLARE_ACCOUNT_ID from `.env` and the
+         * shell, and commands that reach the account refuse without one id.
+         */
         accountId: z.string().optional(),
         d1: z
           .record(

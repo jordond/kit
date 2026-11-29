@@ -4,6 +4,7 @@ import { dbArgs, remoteArg } from '../../lib/cloudflare'
 export default defineCommand({
   description: 'Run SQL against a D1 database (local by default)',
   group: 'Infra',
+  remote: (ctx) => !!ctx.args.remote,
   args: {
     ...dbArgs,
     ...remoteArg,

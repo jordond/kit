@@ -1,12 +1,15 @@
 import type { KitConfigInput } from './config/schema'
 
-export type { BuiltinOptions, Flags, Group, KitCommand, KitContext } from './cli/command'
-export { defineCommand } from './cli/command'
+export type { BuiltinOptions, Flags, Group, KitCommand, KitContext, RemoteCheck } from './cli/command'
+export { defineCommand, requireProject } from './cli/command'
 export type { KitConfig, KitConfigInput } from './config/schema'
 export { onCleanup } from './lib/cleanup'
 export { ExitCode, KitError } from './lib/errors'
+export { confirmTyped, type TypedConfirmation, type TypedPrompt } from './lib/prompt'
+export { requireTools, type Tool } from './lib/tools'
 export {
   addChildEnv,
+  kitArgv,
   ProcError,
   run,
   runCapture,

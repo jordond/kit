@@ -4,6 +4,7 @@ import { dbArgs, remoteArg } from '../../lib/cloudflare'
 export default defineCommand({
   description: 'Apply pending D1 migrations (local by default)',
   group: 'Infra',
+  remote: (ctx) => !!ctx.args.remote,
   args: { ...dbArgs, ...remoteArg },
   examples: [
     'kit db migrate                 # the only database, or the default: true one',

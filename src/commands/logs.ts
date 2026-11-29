@@ -3,6 +3,7 @@ import { defineCommand } from '../cli/command'
 export default defineCommand({
   description: "Tail a deployed worker's logs (wrangler tail; Ctrl-C stops)",
   group: 'Infra',
+  remote: true,
   args: {
     env: { type: 'string', short: 'e', description: 'Environment, for targets that declare envs' },
   },

@@ -2,9 +2,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { KitContext } from '../cli/command'
 import type { KitConfig } from '../config/schema'
+import { dotenvValue } from './dotenv'
 import { ExitCode, KitError } from './errors'
 import { detectPackageManager, hasBin, installRoot, pmExec } from './pm'
-import { addChildEnv } from './proc'
+import { addChildEnv, type Env } from './proc'
 import { type PipeResult, pipeSecret } from './secrets'
 
 /**
@@ -16,7 +17,13 @@ import { type PipeResult, pipeSecret } from './secrets'
  * commands at the wrong account (a d1 execute against someone else's database). The pin rides on
  * every spawn via `addChildEnv`: Bun.spawn snapshots the env kit started with, so mutating
  * `process.env` would reach no child.
+ *
+ * `cloudflare.accountId: 'from-env'` takes the id from CLOUDFLARE_ACCOUNT_ID instead, for a repo
+ * that keeps it out of git. The same leftover-export risk applies, so a command marked `remote`
+ * refuses when the shell and `.env` name different accounts, or neither names one.
  */
+
+export const ACCOUNT_VARIABLE = 'CLOUDFLARE_ACCOUNT_ID'
 
 export const WRANGLER_FILES = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'] as const
 
@@ -88,10 +95,68 @@ export function accountTarget(config: KitConfig): string | undefined {
   return Object.entries(config.targets).find(([, t]) => t.kind === 'worker')?.[0]
 }
 
-/** `cloudflare.accountId` resolved: a literal id, or read from wrangler config. Undefined when unset. */
+/**
+ * The value of `CLOUDFLARE_ACCOUNT_ID` in dotenv `text`, read as kit reads `.env`: the first line
+ * that sets it. Undefined when no line does, or the value is blank.
+ */
+export function dotenvAccountId(text: string): string | undefined {
+  for (const line of text.split('\n')) {
+    const m = /^\s*(?:export\s+)?CLOUDFLARE_ACCOUNT_ID\s*=\s*(.*?)\s*$/.exec(line)
+    if (m) return dotenvValue(m[1] ?? '', 'env').trim() || undefined
+  }
+  return undefined
+}
+
+/** The account `'from-env'` names, or why it names none: nothing sets it, or the two sources disagree. */
+export type EnvAccount =
+  | { id: string; problem?: undefined }
+  | { id?: undefined; problem: 'unset' | 'differs' }
+
+/**
+ * `CLOUDFLARE_ACCOUNT_ID` from `<root>/.env` and from `env`. kit fills the process env from `.env`
+ * only where the shell left a key unset, so the two differ exactly when the shell exported another
+ * id: then neither is trusted.
+ */
+export function envAccount(root: string, env: Env = process.env): EnvAccount {
+  const file = join(root, '.env')
+  const fromFile = existsSync(file) ? dotenvAccountId(readFileSync(file, 'utf8')) : undefined
+  const fromShell = env[ACCOUNT_VARIABLE]?.trim() || undefined
+  if (fromFile && fromShell && fromFile !== fromShell) return { problem: 'differs' }
+  const id = fromFile ?? fromShell
+  return id ? { id } : { problem: 'unset' }
+}
+
+/**
+ * The `'from-env'` account for `command` (`kit deploy`), which reaches it; exit 3 when there is none.
+ * The messages name the sources, never the ids.
+ */
+export function requireEnvAccount(root: string, command: string, env: Env = process.env): string {
+  const account = envAccount(root, env)
+  if (account.id) return account.id
+  if (account.problem === 'differs') {
+    throw new KitError(
+      `${command} reaches the Cloudflare account, and ${ACCOUNT_VARIABLE} in the shell differs from the one in .env`,
+      `Unset it in the shell (unset ${ACCOUNT_VARIABLE}), or make .env and the shell agree`,
+      ExitCode.config,
+    )
+  }
+  throw new KitError(
+    `${command} reaches the Cloudflare account, and ${ACCOUNT_VARIABLE} is not set`,
+    `Put the account id in .env as ${ACCOUNT_VARIABLE}=, or export it in the shell`,
+    ExitCode.config,
+  )
+}
+
+/**
+ * `cloudflare.accountId` resolved: a literal id, read from wrangler config (`'from-wrangler'`), or
+ * from CLOUDFLARE_ACCOUNT_ID (`'from-env'`). Undefined when unset, and for `'from-env'` when no
+ * source names an id or they disagree: a local command runs unpinned, a remote one never gets here
+ * (`guardRemote` refuses first).
+ */
 export function resolveAccountId(root: string, config: KitConfig): string | undefined {
   const configured = config.cloudflare?.accountId
   if (!configured) return undefined
+  if (configured === 'from-env') return envAccount(root).id
   if (configured !== 'from-wrangler') return configured
   const name = accountTarget(config)
   const target = name ? config.targets[name] : undefined
@@ -340,15 +405,15 @@ export type D1Outcome = 'ok' | 'failed' | 'dry-run'
  * `exec`, where wrangler's `--json` result is the document.
  *
  * `confirm` defaults to `mutates`: a backup writes a local file (so --dry-run skips it) but changes
- * nothing remote. `json` adds fields to the document kit writes (`file` for a backup).
+ * nothing remote. `'typed'` asks for the database's name (`confirmTyped`), which `--yes` never skips. `json` adds fields to the document kit writes (`file` for a backup).
  */
 export async function runD1(
   ctx: Pick<KitContext, 'root' | 'config' | 'flags' | 'log'> & { args: { db?: string } },
   action: D1Action,
-  opts: { mutates: boolean; confirm?: boolean; json?: Record<string, unknown> },
+  opts: { mutates: boolean; confirm?: boolean | 'typed'; json?: Record<string, unknown> },
 ): Promise<D1Outcome> {
   const { requireProject } = await import('../cli/command')
-  const { confirm } = await import('./prompt')
+  const { confirm, confirmTyped } = await import('./prompt')
   const { emitJson } = await import('./log')
   const { run, runQuiet, runToStderr } = await import('./proc')
   const { root, config } = requireProject(ctx)
@@ -366,11 +431,14 @@ export async function runD1(
   }
   await ensureWrangler(ctx, root, config, [db.target])
   pinCloudflareAccount(root, config)
-  if (
-    (opts.confirm ?? opts.mutates) &&
-    remote &&
-    !(await confirm(ctx.flags, `Run against remote ${db.name}?`))
-  ) {
+  const ask = opts.confirm ?? opts.mutates
+  if (ask === 'typed' && remote) {
+    await confirmTyped({
+      target: [`Remote ${db.name}, the deployed database, is written by:`, `  ${shown}`],
+      word: db.name,
+      interactive: ctx.flags.interactive,
+    })
+  } else if (ask && remote && !(await confirm(ctx.flags, `Run against remote ${db.name}?`))) {
     throw new KitError('Cancelled', undefined, ExitCode.interrupted)
   }
   if (!ctx.flags.json) ctx.log.dim(shown)

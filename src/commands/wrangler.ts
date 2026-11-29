@@ -4,6 +4,8 @@ export default defineCommand({
   description: "Run wrangler in a worker target's directory (arguments pass through)",
   group: 'Develop',
   passthrough: true,
+  // A raw escape hatch: kit cannot tell which wrangler commands stay local.
+  remote: true,
   examples: 'kit wrangler api whoami\nkit wrangler api d1 list\nkit wrangler api deploy --dry-run',
   async run(ctx) {
     const { join } = await import('node:path')

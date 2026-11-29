@@ -4,6 +4,7 @@ import type { PushPreflight } from '../../lib/env/push-run'
 export default defineCommand({
   description: 'Generate a new value for keys the env schema marks `generate`, then sync',
   group: 'Infra',
+  remote: (ctx) => !!ctx.args.push,
   args: {
     push: { type: 'boolean', description: 'Push to the remotes that hold the key (as `kit env push`)' },
   },
