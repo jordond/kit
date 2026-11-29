@@ -602,6 +602,54 @@ export function checkToolchain(
 }
 
 /**
+ * GitHub Actions secrets by name, in the scope CI reads them (`kit env check` has the same rule).
+ * Only warns: it needs `gh` and a login, and a missing secret fails the job that reads it, not this
+ * machine. Nothing expected: no line.
+ */
+export function checkGithubSecretNames(r: {
+  status: 'ok' | 'missing' | 'skipped'
+  reason?: string
+  expected: string[]
+  missing: string[]
+  stale: string[]
+  staleRepo: string[]
+  missingEnvironments: string[]
+}): Check | undefined {
+  const base = { id: 'github-secrets', label: 'GitHub secrets' }
+  if (r.status === 'skipped') {
+    return r.expected.length ? { ...base, status: 'skip', detail: r.reason } : undefined
+  }
+  if (r.missing.length) {
+    const absent = r.missingEnvironments
+    return {
+      ...base,
+      status: 'warn',
+      detail: `missing ${r.missing.join(', ')}`,
+      hint: absent.length
+        ? `Create the environment${absent.length > 1 ? 's' : ''} ${absent.join(', ')} in the repo's Settings, then \`kit env push --github\``
+        : 'Run `kit env push --github` (from .env), or `gh secret set`',
+    }
+  }
+  if (r.staleRepo.length) {
+    return {
+      ...base,
+      status: 'warn',
+      detail: `stale repo copy; delete after verifying: ${r.staleRepo.join(', ')}`,
+      hint: 'The config places these in environments only: `gh secret delete <NAME>`',
+    }
+  }
+  if (r.stale.length) {
+    return {
+      ...base,
+      status: 'warn',
+      detail: `old names still set: ${r.stale.join(', ')}`,
+      hint: 'Delete them once CI uses the canonical names',
+    }
+  }
+  return { ...base, status: 'ok', detail: `${r.expected.length} set` }
+}
+
+/**
  * Release secrets for the configured platforms (PLAN §9.5), by name only. Missing ones only warn,
  * on GitHub Actions too: most jobs (lint, PRs, forks, the other platform) get no signing secrets,
  * and `kit release` itself stops on a missing one. The CI-only names are checked on Actions.

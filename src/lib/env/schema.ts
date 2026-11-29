@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import type { KitConfig } from '../../config/schema'
 import { ExitCode, KitError } from '../errors'
 import { redact, registerSecret } from '../secrets'
+import { githubSourceKeys } from './github-config'
 
 /**
  * The env schema (PLAN §11): `env.schema` in kit.config.ts points at a module whose default export
@@ -200,13 +201,13 @@ export function implicitSchema(config: KitConfig): EnvSchema {
   }
 }
 
-/** Source keys named anywhere in `env`: output picks and renames, worker and GitHub secrets. */
+/** Source keys named anywhere in `env`: output picks and renames, worker and GitHub secrets (bundle picks too). */
 export function referencedKeys(config: KitConfig): string[] {
   const env = config.env ?? {}
   return [
     ...Object.values(env.outputs ?? {}).flatMap((o) => [...(o.pick ?? []), ...Object.values(o.rename ?? {})]),
     ...Object.values(env.workerSecrets ?? {}).flat(),
-    ...(env.githubSecrets ?? []),
+    ...githubSourceKeys(config),
   ]
 }
 

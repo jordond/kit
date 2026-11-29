@@ -65,6 +65,9 @@ describe('env sync / check', () => {
         missing: [],
         optionalMissing: [],
         stale: ['FIREBASE_ANDROID_APP_ID'],
+        staleRepo: [],
+        missingEnvironments: [],
+        scopes: [{ expected: ['DEPLOY_TOKEN'], missing: [] }],
       },
     })
   })

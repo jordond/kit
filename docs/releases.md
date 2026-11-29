@@ -71,9 +71,11 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
   show). `kit version bump` rewrites it in the same commit, and `kit release ios` / `kit doctor` fail
   if it ever differs from the TOML.
 - Secrets: `kit doctor` warns about missing release secrets for each configured platform (`kit release`
-  itself stops on them). `kit env check` fails when GitHub lacks a name from `env.githubSecrets`, or a
-  release secret when a workflow releases; repo, environment and org secrets count. It flags old names
-  (`APPLE_*`, `FIREBASE_*`) to delete.
+  itself stops on them). `kit env check` (and `kit doctor`, as a warning) fails when GitHub lacks a name
+  from `env.githubSecrets`, or a release secret when a workflow releases. Secrets a job passes to
+  `mobile-distribute.yml` are checked in the environments that job runs in (its `environment` input,
+  and `production` for prod and rollouts); see [Env](env.md#github-environments-and-bundles). It flags
+  old names (`APPLE_*`, `FIREBASE_*`) to delete.
 - Confirmation: `internal` none; `alpha`/`beta` a prompt (`--yes` skips); `prod` asks you to type `prod`
   locally (`--yes` doesn't skip) and in CI relies on the `production` environment's reviewers.
 - `--dry-run` runs preflight and the build, never uploads or tags.
@@ -91,6 +93,21 @@ The app's own build values (an api address, a crash-report DSN, store keys) are 
 `mobile-distribute.yml` the `APP_DOTENV` secret: the same lines, written to `.env` before kit runs. A
 `release.preflight` module can stop a release when one is missing.
 
+Build `APP_DOTENV` from `.env` with a bundle, and put it in the environments the release jobs run in;
+`kit env push --github` then sets it with the release secrets (`'@release'` stands for them):
+
+```ts
+env: {
+  githubSecrets: {
+    environments: { release: ['@release', 'APP_DOTENV'], production: ['@release', 'APP_DOTENV'] },
+    bundles: { APP_DOTENV: { match: '^MYAPP_(API_URL|SENTRY_DSN)=' } },
+  },
+}
+```
+
+When a workflow passes `APP_DOTENV` to `mobile-distribute.yml`, `kit env check` and `kit doctor` expect
+it in those environments.
+
 ## Release secrets setup
 
 `kit release setup android` and `kit release setup ios` put a platform's release secrets into `.env`
@@ -98,6 +115,11 @@ and, with `--github`, into GitHub Actions secrets (`gh secret set`, values on st
 that; with neither flag kit asks in a terminal (`--yes` answers yes) and skips elsewhere. It does not ask
 when GitHub already has every secret by name and the run changes no value. Both can be
 run again: values `.env` already holds are kept, so `kit release setup ios --github` only pushes them.
+
+On GitHub a secret goes where `env.githubSecrets` puts it: every environment (or the repo level) that
+lists it, `'@release'` included, with `gh secret set NAME --env ENV`. A secret the config does not
+place goes to the repo level. An environment that does not exist stops the run before `.env` or a
+keystore is written; kit never creates one (see [Env](env.md#github-environments-and-bundles)).
 `--dry-run` shows the plan and writes nothing.
 
 ### Android

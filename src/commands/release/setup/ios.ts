@@ -172,6 +172,7 @@ export default defineCommand({
     const write = names.filter((k) => stored[k] !== next[k])
     const decision = await setup.decideGithub(ctx.flags, ctx.args.github, 'the iOS release secrets', {
       root,
+      config,
       names,
       changed: write.length > 0,
     })
@@ -199,7 +200,7 @@ export default defineCommand({
 
     setup.writeEnvSecrets(root, Object.fromEntries(write.map((k) => [k, next[k]!])))
     const push = github
-      ? await setup.pushGithub(root, Object.fromEntries(names.map((k) => [k, next[k]!])))
+      ? await setup.pushGithub(root, Object.fromEntries(names.map((k) => [k, next[k]!])), config)
       : { pushed: [] }
 
     if (ctx.flags.json) {
@@ -230,6 +231,6 @@ export default defineCommand({
       if (!github) ctx.log.dim(setup.githubSkipped(decision))
       ctx.log.dim('next: `kit release certs --add` creates the certificates and profiles this app is missing')
     }
-    setup.assertPushed(push, names)
+    setup.assertPushed(push)
   },
 })

@@ -10,8 +10,9 @@ export default defineCommand({
     },
   },
   examples: 'kit env check\nkit env check --schema-only\nkit env check --json',
-  // GitHub: names in env.githubSecrets, plus the release secrets for configured platforms when a
-  // workflow releases; repo, environment and org secrets count (names only). Skipped with
+  // GitHub: names in env.githubSecrets in the scope the config gives them (repo, or an environment),
+  // plus what a workflow that releases needs: the release secrets for configured platforms and
+  // APP_DOTENV, in the environments its mobile-distribute.yml jobs run in. Names only. Skipped with
   // --schema-only, on GitHub Actions, without gh, or when gh can't list (not logged in).
   async run(ctx) {
     const { requireProject } = await import('../../cli/command')
@@ -51,6 +52,14 @@ export default defineCommand({
           'kit env push --github (from .env), or gh secret set',
         )
       } else if (github.status === 'skipped') ctx.log.dim(`- GitHub secrets: skipped (${github.reason})`)
+      for (const e of github.missingEnvironments)
+        ctx.log.warn(
+          `GitHub environment "${e}" does not exist: create it under the repo's Settings → Environments (kit does not create environments)`,
+        )
+      if (github.staleRepo.length)
+        ctx.log.warn(
+          `GitHub secrets: stale repo copy; delete after verifying: ${github.staleRepo.join(', ')} (the config places them in environments only)`,
+        )
       if (github.optionalMissing.length)
         ctx.log.warn(`GitHub secrets: optional ${github.optionalMissing.join(', ')} unset`)
       if (github.stale.length)

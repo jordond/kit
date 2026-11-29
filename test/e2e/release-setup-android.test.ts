@@ -72,6 +72,54 @@ describe.skipIf(!hasKeytool)('release setup android (gradle, keytool)', () => {
     expect(r.stderr).toContain('set GitHub Actions secrets: ANDROID_KEYSTORE_BASE64')
   })
 
+  /** The fixture's config with `env.githubSecrets` placing the release secrets in environments. */
+  const withEnvironments = (githubSecrets: string) =>
+    writeFileSync(
+      join(fx.dir, 'kit.config.ts'),
+      read('kit.config.ts').replace(
+        "name: 'App',",
+        `name: 'App',\n  env: { githubSecrets: ${githubSecrets} },`,
+      ),
+    )
+  const environmentsGh = (names: string[]) =>
+    `case "$*" in *repos/*/environments*) echo '{"environments":${JSON.stringify(names.map((name) => ({ name })))}}'; exit 0 ;; esac\n${recordingGh()}`
+
+  test('--github puts each secret in the environments env.githubSecrets names, not the repo level', async () => {
+    fx = fixture('release', ['gh'])
+    withEnvironments(
+      `{ environments: { release: ['@release'], production: ['@release', { name: 'UPLOAD_ALIAS', from: 'ANDROID_KEYSTORE_ALIAS' }] } }`,
+    )
+    fx.script('gh', environmentsGh(['release', 'production']))
+    const r = await fx.kit(['release', 'setup', 'android', '--out', 'k.jks', '--alias', 'upload', '--github'])
+    expect(r.code).toBe(0)
+    expect(fx.calls().map((c) => c.argv.join(' '))).toEqual([
+      'secret set ANDROID_KEYSTORE_BASE64 --env release',
+      'secret set ANDROID_KEYSTORE_ALIAS --env release',
+      'secret set ANDROID_KEYSTORE_PASSWORD --env release',
+      'secret set ANDROID_KEYSTORE_BASE64 --env production',
+      'secret set ANDROID_KEYSTORE_ALIAS --env production',
+      // A second secret that takes the same key's value, under its own name.
+      'secret set UPLOAD_ALIAS --env production',
+      'secret set ANDROID_KEYSTORE_PASSWORD --env production',
+    ])
+    expect(read('.stdin.log')).toContain('UPLOAD_ALIAS=upload\n')
+    expect(r.stderr).toContain('set GitHub Actions secrets: release/ANDROID_KEYSTORE_BASE64')
+    const password = envValue('ANDROID_KEYSTORE_PASSWORD')
+    for (const c of fx.calls()) expect(c.argv.join(' ')).not.toContain(password)
+  })
+
+  test('--github with a missing environment stops before anything is written', async () => {
+    fx = fixture('release', ['gh'])
+    withEnvironments(`{ environments: { release: ['@release'], production: ['@release'] } }`)
+    fx.script('gh', environmentsGh(['production']))
+    const r = await fx.kit(['release', 'setup', 'android', '--out', 'k.jks', '--github'])
+    expect(r.code).toBe(4)
+    expect(r.stderr).toContain('GitHub environment "release" does not exist')
+    expect(existsSync(join(fx.dir, 'k.jks'))).toBe(false)
+    expect(existsSync(join(fx.dir, '.env')) ? read('.env') : '').not.toContain('ANDROID_KEYSTORE')
+    expect(fx.calls().some((c) => c.argv[1] === 'set')).toBe(false)
+  })
+
   test('a gh failure keeps the keystore and .env, and exits non-zero', async () => {
     fx = fixture('release', ['gh'])
     fx.fail('gh', 1, 'HTTP 403: Resource not accessible')

@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Flags } from '../../cli/command'
+import type { KitConfig } from '../../config/schema'
+import { githubSecretsModel, sameEnvironment, secretLabel } from '../env/github-config'
 import { setKey } from '../env/init'
-import { githubDestination } from '../env/push'
+import { type Destination, githubEnvironments, githubScopeDestination, missingEnvironment } from '../env/push'
 import { parseDotenv, writeAtomic } from '../env/render'
 import { ExitCode, KitError } from '../errors'
 import { runPiped } from '../proc'
@@ -13,7 +15,65 @@ import { ascToken } from '../stores/asc-token'
 /**
  * Shared by `kit release setup android|ios`: read and write release secrets in the root `.env`, set
  * them as GitHub Actions secrets, and check the iOS ones against their services before they are stored.
+ *
+ * On GitHub a secret goes where `env.githubSecrets` puts it: every scope (the repo level, an
+ * environment) with a secret that takes its value from the key, under that secret's name. A key the
+ * config does not place goes to the repo level under its own name.
  */
+
+/** One `gh secret set`: the `.env` key whose value is sent, the secret's name, and its environment. */
+export interface GithubTarget {
+  key: string
+  name: string
+  environment?: string
+}
+
+export function githubTargets(config: KitConfig | undefined, keys: string[]): GithubTarget[] {
+  const { scopes } = githubSecretsModel(config)
+  return keys.flatMap((key) => {
+    const placed = scopes.flatMap((s) =>
+      s.secrets
+        .filter((x) => x.from === key)
+        .map((x) => ({ key, name: x.name, ...(s.environment ? { environment: s.environment } : {}) })),
+    )
+    return placed.length ? placed : [{ key, name: key }]
+  })
+}
+
+const targetLabel = (t: GithubTarget): string => secretLabel(t.environment, t.name)
+
+/** The targets by scope, repo level first, each with the destination that lists and sets it. */
+function targetScopes(
+  root: string,
+  targets: GithubTarget[],
+): { dest: Destination; targets: GithubTarget[] }[] {
+  const environments = githubEnvironments(root)
+  const names = [...new Set(targets.map((t) => t.environment))].sort((a, b) => Number(!!a) - Number(!!b))
+  return names.map((environment) => {
+    const mine = targets.filter((t) => t.environment === environment)
+    const secrets = mine.map((t) => ({ name: t.name, from: t.key }))
+    return { dest: githubScopeDestination(root, { environment, secrets }, environments), targets: mine }
+  })
+}
+
+/**
+ * Every environment the targets name must exist, and kit must be able to tell: it never creates one,
+ * and `gh secret set --env` is not run against an environment it could not confirm.
+ */
+async function assertEnvironments(root: string, targets: GithubTarget[]): Promise<void> {
+  const wanted = [...new Set(targets.flatMap((t) => (t.environment ? [t.environment] : [])))]
+  if (!wanted.length) return
+  const known = await githubEnvironments(root)()
+  if (!known.ok) {
+    throw new KitError(
+      `Could not list the repo's GitHub environments: ${known.error ?? 'unknown error'}`,
+      'env.githubSecrets places these secrets in environments; fix the gh login, or pass --no-github',
+      ExitCode.precondition,
+    )
+  }
+  const absent = wanted.find((e) => !known.names.some((n) => sameEnvironment(n, e)))
+  if (absent) throw missingEnvironment(absent)
+}
 
 /** `.env` text, or '' when there is none. */
 export function readDotenv(root: string): string {
@@ -47,6 +107,8 @@ export interface GithubDecision {
 /** The secrets a run leaves in `.env`, and whether it writes a new value for any of them. */
 export interface SecretState {
   root: string
+  /** Where `env.githubSecrets` places each name; without it everything is repo level. */
+  config?: KitConfig
   names: string[]
   changed: boolean
 }
@@ -72,14 +134,24 @@ export async function decideGithub(
   if (github && !Bun.which('gh')) {
     throw new KitError('gh not found', 'Install the GitHub CLI, or pass --no-github', ExitCode.config)
   }
+  // Before anything is written: a missing environment must not leave `.env` ahead of GitHub.
+  if (github) await assertEnvironments(state.root, githubTargets(state.config, state.names))
   return { github, present: false }
 }
 
 /** False when gh is missing or cannot list the secrets: the question is then asked as before. */
 async function githubHasAll(state: SecretState): Promise<boolean> {
   if (state.changed || !state.names.length || !Bun.which('gh')) return false
-  const listed = await githubDestination(state.root, state.names).list()
-  return listed.ok && state.names.every((k) => listed.names.includes(k))
+  try {
+    for (const { dest, targets } of targetScopes(state.root, githubTargets(state.config, state.names))) {
+      const listed = await dest.list()
+      if (!listed.ok || !targets.every((t) => listed.names.includes(t.name))) return false
+    }
+    return true
+  } catch {
+    // A missing environment: not all there. The push path reports it.
+    return false
+  }
 }
 
 /** The closing line about GitHub when a run set no secrets there. */
@@ -89,35 +161,50 @@ export const githubSkipped = (d: GithubDecision): string =>
     : 'GitHub Actions secrets not set (--github sets them)'
 
 export interface GithubPush {
+  /** What was set: `NAME`, or `environment/NAME`. */
   pushed: string[]
-  /** First line of gh's failure; the names after it were not tried. */
+  /** What was not tried after a failure, the failed one first. */
+  rest?: string[]
+  /** First line of gh's failure. */
   error?: string
 }
 
-/** `gh secret set` for each value, on stdin; stops at the first failure. */
-export async function pushGithub(root: string, values: Record<string, string>): Promise<GithubPush> {
-  const dest = githubDestination(root, Object.keys(values))
+/** `gh secret set` for each value, on stdin, in the scope the config gives it; stops at the first failure. */
+export async function pushGithub(
+  root: string,
+  values: Record<string, string>,
+  config?: KitConfig,
+): Promise<GithubPush> {
+  const targets = githubTargets(config, Object.keys(values))
   const pushed: string[] = []
-  for (const key of dest.keys) {
-    const r = await dest.put(key, values[key]!)
-    if (r.code !== 0) {
-      return {
-        pushed,
-        error: r.output.trim().split('\n')[0] || `gh secret set ${key} failed (exit ${r.code})`,
+  const rest = () => targets.map(targetLabel).filter((l) => !pushed.includes(l))
+  try {
+    await assertEnvironments(root, targets)
+  } catch (e) {
+    return { pushed, rest: rest(), error: e instanceof Error ? e.message : String(e) }
+  }
+  for (const { dest, targets: mine } of targetScopes(root, targets)) {
+    for (const t of mine) {
+      const r = await dest.put(t.name, values[t.key]!)
+      if (r.code !== 0) {
+        return {
+          pushed,
+          rest: rest(),
+          error: r.output.trim().split('\n')[0] || `gh secret set ${targetLabel(t)} failed (exit ${r.code})`,
+        }
       }
+      pushed.push(targetLabel(t))
     }
-    pushed.push(key)
   }
   return { pushed }
 }
 
 /** Throws after everything else was reported: `.env` is written, GitHub is not complete. */
-export function assertPushed(push: GithubPush, names: string[]): void {
+export function assertPushed(push: GithubPush): void {
   if (!push.error) return
-  const rest = names.filter((k) => !push.pushed.includes(k))
   throw new KitError(
     `GitHub Actions secrets not fully set: ${push.error}`,
-    `.env is written. Set the rest by hand: ${rest.join(', ')}`,
+    `.env is written. Set the rest by hand: ${(push.rest ?? []).join(', ')}`,
   )
 }
 

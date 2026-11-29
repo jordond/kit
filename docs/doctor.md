@@ -7,6 +7,11 @@ a repo with `mise.toml` warns when mise isn't installed or a pinned version diff
 When the config has an `iap` block, `kit doctor` warns for each configured store whose credentials are
 missing (`iap-credentials`): `kit iap sync` skips such a store. See [In-app products](iap.md#credentials).
 
+When `env.githubSecrets` is set or a workflow releases with kit, `kit doctor` warns (`github-secrets`)
+about GitHub Actions secrets that are missing where CI reads them, by name: `production/NAME` for an
+environment's secret. It needs `gh` and a login, and is skipped without them or on GitHub Actions.
+`kit env check` applies the same rule and fails on it; see [Env](env.md#github-environments-and-bundles).
+
 When the config has a `shots` block, `kit doctor` also checks for Chrome, which `kit shots export` and `kit shots pages` use to render store artwork. It warns if Chrome or Chromium is missing or older than 112; install Google Chrome or set `KIT_CHROME` to a Chrome or Chromium binary.
 
 ```sh
