@@ -68,6 +68,7 @@ export default defineCommand({
     const held = setup.dotenvValues(root)
     const decision = await setup.decideGithub(ctx.flags, ctx.args.github, 'the Android release secrets', {
       root,
+      config,
       names: ANDROID_SECRETS.filter((k) => k in held || write.includes(k)),
       changed: write.length > 0,
     })
@@ -111,7 +112,7 @@ export default defineCommand({
     const stored = setup.dotenvValues(root)
     const names = ANDROID_SECRETS.filter((k) => k in stored)
     const push = github
-      ? await setup.pushGithub(root, Object.fromEntries(names.map((k) => [k, stored[k]!])))
+      ? await setup.pushGithub(root, Object.fromEntries(names.map((k) => [k, stored[k]!])), config)
       : { pushed: [] }
     const playMissing = !('PLAY_SERVICE_ACCOUNT_BASE64' in stored)
 
@@ -151,6 +152,6 @@ export default defineCommand({
       }
       if (!github) ctx.log.dim(setup.githubSkipped(decision))
     }
-    setup.assertPushed(push, names)
+    setup.assertPushed(push)
   },
 })

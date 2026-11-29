@@ -115,6 +115,11 @@ and, with `--github`, into GitHub Actions secrets (`gh secret set`, values on st
 that; with neither flag kit asks in a terminal (`--yes` answers yes) and skips elsewhere. It does not ask
 when GitHub already has every secret by name and the run changes no value. Both can be
 run again: values `.env` already holds are kept, so `kit release setup ios --github` only pushes them.
+
+On GitHub a secret goes where `env.githubSecrets` puts it: every environment (or the repo level) that
+lists it, `'@release'` included, with `gh secret set NAME --env ENV`. A secret the config does not
+place goes to the repo level. An environment that does not exist stops the run before `.env` or a
+keystore is written; kit never creates one (see [Env](env.md#github-environments-and-bundles)).
 `--dry-run` shows the plan and writes nothing.
 
 ### Android
