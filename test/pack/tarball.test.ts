@@ -68,7 +68,11 @@ describe.skipIf(!enabled)('packed tarball', () => {
           name: 'kit-pack-app',
           private: true,
           type: 'module',
-          devDependencies: { '@jordond/kit': join(out, tarball), zod: pkg.devDependencies.zod },
+          devDependencies: {
+            '@jordond/kit': join(out, tarball),
+            '@types/bun': pkg.devDependencies['@types/bun'],
+            zod: pkg.devDependencies.zod,
+          },
         },
         null,
         2,
@@ -100,6 +104,8 @@ describe.skipIf(!enabled)('packed tarball', () => {
     const installed = join(app, 'node_modules/@jordond/kit')
     const files = readdirSync(installed)
     expect(files).toContain('bin')
+    // The base tsconfig a repo's `.kit/tsconfig.json` extends.
+    expect(readdirSync(join(installed, 'config'))).toEqual(['tsconfig.json'])
     expect(files).toContain('dist')
     expect(files).toContain('fastlane')
     expect(readdirSync(join(installed, 'dist'))).toContain('cli.js')
@@ -109,6 +115,46 @@ describe.skipIf(!enabled)('packed tarball', () => {
     expect(readdirSync(join(installed, 'dist/shots-editor'))).toContain('index.html')
     // zod is a peer: kit's bundle must use the app's copy, never a nested one.
     expect(readdirSync(installed)).not.toContain('node_modules')
+  })
+
+  test('the tarball exports the zod kit uses and the Vite+ preset', async () => {
+    const script = [
+      "const kit = await import('@jordond/kit/zod')",
+      "const own = await import('zod')",
+      "const vite = await import('@jordond/kit/vite')",
+      'console.log(kit.z === own.z, vite.default.fmt.printWidth, vite.default.lint.options.typeAware)',
+    ].join('\n')
+    const r = await ok(['bun', '-e', script], app)
+    expect(r.stdout.trim()).toBe('true 120 true')
+  })
+
+  test('a one-line .kit/tsconfig.json extends the shipped base and checks the repo commands', async () => {
+    mkdirSync(join(app, '.kit/commands'), { recursive: true })
+    writeFileSync(join(app, '.kit/tsconfig.json'), '{ "extends": "@jordond/kit/tsconfig.json" }\n')
+    const command = (body: string) =>
+      [
+        "import { defineCommand } from '@jordond/kit'",
+        "import { z } from '@jordond/kit/zod'",
+        '',
+        "export default defineCommand({ description: 'Hello', run() {",
+        body,
+        '} })',
+        '',
+      ].join('\n')
+    const tsc = () => sh([join(KIT, 'node_modules/.bin/tsc'), '-p', '.kit/tsconfig.json'], app)
+    writeFileSync(
+      join(app, '.kit/commands/hello.ts'),
+      command("  process.stdout.write(z.string().parse(Bun.env.USER ?? 'you'))"),
+    )
+    const clean = await tsc()
+    expect(`${clean.stdout}${clean.stderr}`).toBe('')
+    expect(clean.code).toBe(0)
+    // The base is strict, and its include reaches the files beside the config that extends it.
+    writeFileSync(join(app, '.kit/commands/hello.ts'), command('  const n: number = Bun.env.USER\n  void n'))
+    const broken = await tsc()
+    expect(broken.stdout).toContain('commands/hello.ts')
+    expect(broken.stdout).toContain('TS2322')
+    rmSync(join(app, '.kit'), { recursive: true })
   })
 
   test('the tarball ships every template file, dotfiles included', () => {

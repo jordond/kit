@@ -23,7 +23,7 @@ export function installDir(root: string, exists: (path: string) => boolean = exi
 let selfRegistered = false
 
 /**
- * Make `import … from '@jordond/kit'` resolve to this running kit from any file (kit.config.ts,
+ * Make `import … from '@jordond/kit'` (and `@jordond/kit/zod`) resolve to this running kit from any file (kit.config.ts,
  * `.kit/commands`, preflights). With the `.kit` install dir a root kit.config.ts has no
  * node_modules above it; and it keeps one kit instance either way.
  */
@@ -34,6 +34,8 @@ export function registerSelf(): void {
     name: 'kit-self',
     setup(build) {
       build.module('@jordond/kit', async () => ({ exports: await import('../index'), loader: 'object' }))
+      // The zod kit parses the config with, so a command's schemas and kit's are one copy.
+      build.module('@jordond/kit/zod', async () => ({ exports: await import('../zod'), loader: 'object' }))
     },
   })
 }

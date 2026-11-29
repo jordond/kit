@@ -5,6 +5,7 @@ import { defineCommand } from '../cli/command'
 import { KIT_DIR } from '../config/load'
 import type { KitConfig } from '../config/schema'
 import type { CompletionState, Shell } from '../lib/completion'
+import { KIT_CODE_DIRS, KIT_TSCONFIG_FILE } from '../lib/kit-target'
 import type { PackageManager } from '../lib/pm'
 
 /**
@@ -26,6 +27,9 @@ import type { PackageManager } from '../lib/pm'
  */
 
 export type Scaffold = 'mise' | 'lefthook'
+
+const CONFIG_FILE_NAME = 'kit.config.ts'
+const KIT_TSCONFIG_PATH = join(KIT_DIR, 'tsconfig.json')
 
 /** The tool behind each scaffold: what init runs once the config file is there, and where to get it. */
 const TOOL_INSTALL: Record<Scaffold, { cmd: string[]; url: string }> = {
@@ -87,6 +91,8 @@ export interface InitState {
 export type InitAction =
   | { kind: 'env-file'; title: string }
   | { kind: 'scaffold'; title: string; scaffold: Scaffold }
+  /** `.kit/tsconfig.json`: one line extending kit's base. */
+  | { kind: 'kit-tsconfig'; title: string }
   | { kind: 'cmd'; title: string; cmd: string[]; cwd: string; env?: Record<string, string> }
   | { kind: 'completion'; title: string; shell: Shell; file: string; rc?: string }
   | { kind: 'agents'; title: string; hooks: boolean }
@@ -101,6 +107,10 @@ export function planInit(s: InitState): InitAction[] {
   if (!s.exists('.env.example')) plan.push({ kind: 'skip', title: '.env', reason: 'no .env.example' })
   else if (s.exists('.env')) plan.push({ kind: 'skip', title: '.env', reason: 'already exists' })
   else plan.push({ kind: 'env-file', title: '.env from .env.example' })
+
+  // The repo's kit code gets kit's compiler options: editors and `kit check kit` read this file.
+  const kitCode = [CONFIG_FILE_NAME, ...KIT_CODE_DIRS].some((f) => s.exists(join(KIT_DIR, f)))
+  if (kitCode && !s.exists(KIT_TSCONFIG_PATH)) plan.push({ kind: 'kit-tsconfig', title: KIT_TSCONFIG_PATH })
 
   // mise first: it provides the runtimes the installs below use.
   plan.push(...planTool(s, 'mise'))
@@ -409,6 +419,7 @@ export default defineCommand({
         kitVersion: pkg.version,
         kitRef: usesRef(pkg.version, sha),
         zod: pkg.peerDependencies.zod,
+        bunTypes: pkg.devDependencies['@types/bun'],
         files,
         read: (p) => (onDisk(p) ? readFileSync(join(root, p), 'utf8') : undefined),
         list: (d) =>
@@ -573,7 +584,7 @@ export default defineCommand({
         else if (a.kind === 'cmd')
           ctx.log.step(`${a.title}  ${pc.dim(`${where(a.cwd)} $ ${a.cmd.join(' ')}`)}`)
         else if (a.kind === 'completion') ctx.log.step(`${a.title}  ${pc.dim(a.rc ?? a.file)}`)
-        else if (a.kind === 'agents') ctx.log.step(`write ${a.title}`)
+        else if (a.kind === 'agents' || a.kind === 'kit-tsconfig') ctx.log.step(`write ${a.title}`)
         else ctx.log.step(a.kind === 'scaffold' ? `write ${a.title}` : `create ${a.title}`)
       }
       return
@@ -597,6 +608,8 @@ export default defineCommand({
           join(root, SCAFFOLDS[a.scaffold].file),
           renderTemplate(readFileSync(file, 'utf8'), vars),
         )
+      } else if (a.kind === 'kit-tsconfig') {
+        writeFileSync(join(root, KIT_TSCONFIG_PATH), KIT_TSCONFIG_FILE)
       } else if (a.kind === 'agents') {
         if (!config) throw new Error(`no ${CONFIG_FILE}`)
         applyAgents(root, agentPlan(root, config, a.hooks || 'keep'))

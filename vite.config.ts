@@ -71,7 +71,7 @@ export default defineConfig({
   },
   pack: [
     {
-      entry: ['src/cli.ts', 'src/index.ts'],
+      entry: ['src/cli.ts', 'src/index.ts', 'src/zod.ts', 'src/vite.ts'],
       format: 'esm',
       platform: 'node',
       // Keep `.js`: bin/kit and `exports` point at dist/cli.js and dist/index.js.

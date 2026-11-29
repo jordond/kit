@@ -4,6 +4,12 @@
 a repo with `mise.toml` warns when mise isn't installed or a pinned version differs, and a repo with
 `lefthook.yml` warns when lefthook isn't installed or `lefthook install` hasn't been run in the clone.
 
+A repo with code under `.kit/` gets a `.kit code` check, warnings only: a `.kit/tsconfig.json` that sets
+nothing beyond `@jordond/kit/tsconfig.json`, a `paths` entry that pins zod (import `@jordond/kit/zod`
+instead), a `.kit/vite.config.ts` that is only kit's preset (delete it), and `typescript` or `vite-plus`
+missing from the install dir, which makes `kit check` skip that code. See
+[Checking the commands](commands.md#checking-the-commands).
+
 When the config has an `iap` block, `kit doctor` warns for each configured store whose credentials are
 missing (`iap-credentials`): `kit iap sync` skips such a store. See [In-app products](iap.md#credentials).
 
@@ -25,15 +31,16 @@ the state after the fixes. A fix is "fixed" only when its check passes afterward
 and left the check failing (tools `mise install` put somewhere this shell does not look yet) is
 reported as applied, with the next step.
 
-| Check                                   | Fix                                                                                                                           |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.md` kit block out of date       | `kit agents sync`; a repo without the block is not checked (see [Coding agents](agents.md))                                   |
-| lefthook hook not installed             | `lefthook install`                                                                                                            |
-| mise tool missing or drifted            | `mise install`                                                                                                                |
-| wrangler not installed                  | the worker's install: the package manager of the nearest lockfile above the worker dir, run where that lockfile is            |
-| iOS / Android version drift             | writes the TOML version to the xcconfig's `MARKETING_VERSION` / the module.yaml's `versionName`                               |
-| Kotlin toolchain wrapper not executable | `chmod +x`                                                                                                                    |
-| workflow pins behind the npm pin        | moves them to that release's tag commit, as `kit upgrade` does; skipped with a note when the tag cannot be resolved (offline) |
+| Check                                     | Fix                                                                                                                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.md` kit block out of date         | `kit agents sync`; a repo without the block is not checked (see [Coding agents](agents.md))                                   |
+| `.kit/tsconfig.json` repeats the defaults | rewrites it as `{ "extends": "@jordond/kit/tsconfig.json" }`; not when it pins zod, since the imports change with that        |
+| lefthook hook not installed               | `lefthook install`                                                                                                            |
+| mise tool missing or drifted              | `mise install`                                                                                                                |
+| wrangler not installed                    | the worker's install: the package manager of the nearest lockfile above the worker dir, run where that lockfile is            |
+| iOS / Android version drift               | writes the TOML version to the xcconfig's `MARKETING_VERSION` / the module.yaml's `versionName`                               |
+| Kotlin toolchain wrapper not executable   | `chmod +x`                                                                                                                    |
+| workflow pins behind the npm pin          | moves them to that release's tag commit, as `kit upgrade` does; skipped with a note when the tag cannot be resolved (offline) |
 
 Xcode, the JDK, the Android SDK, logins, `.env` values and secrets are never fixed: those checks keep
 their hint. Plain `kit doctor` ends with `N fixable with kit doctor --fix` when there is something to

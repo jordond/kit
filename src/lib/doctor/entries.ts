@@ -1,11 +1,36 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { installDir } from '../../config/load'
 import type { KitConfig } from '../../config/schema'
 import { AGENTS_FILE, agentGuide, agentPlan, applyAgents, currentBlock, guideFacts } from '../agents'
 import { findChrome } from '../chrome'
 import { compareVersions, kitCopyAt, pathKit } from '../kit-copy'
 import { latestVersion } from '../kitref'
+import {
+  baseTsconfig,
+  hasKitCode,
+  isKitTarget,
+  KIT_TARGET,
+  KIT_TSCONFIG_FILE,
+  kitToolsInstall,
+  missingKitTools,
+  parseTsconfig,
+  pinsZod,
+  repoTsconfig,
+  repoViteConfig,
+  tsconfigRepeatsBase,
+  viteConfigRepeatsPreset,
+  withKitTarget,
+} from '../kit-target'
 import { androidSdkDir, findSdkTool, hostAbi, installedSystemImages, SDK_TOOLS } from '../devices'
 import { preferredSystemImage, systemImagePackage } from '../devices/pick'
 import { findMaestro } from '../maestro/bin'
@@ -35,6 +60,7 @@ import {
   checkIosVersion,
   checkXcconfigOwnership,
   checkJava,
+  checkKitDir,
   checkKtlint,
   checkAgentGuide,
   checkLefthook,
@@ -211,6 +237,40 @@ export function doctorEntries(
     }
   }
 
+  const kitCode = async (): Promise<Check | undefined> => {
+    const tsconfigFile = repoTsconfig(root)
+    const viteFile = repoViteConfig(root)
+    if (!hasKitCode(root) && !tsconfigFile && !viteFile) return undefined
+    const target = config ? withKitTarget(root, config).targets[KIT_TARGET] : undefined
+    const tsconfig = tsconfigFile ? parseTsconfig(read(tsconfigFile) ?? '') : undefined
+    let viteRepeats = false
+    if (viteFile) {
+      try {
+        // The file as `vp` loads it; one that does not load here (vite-plus not installed) is the repo's.
+        const mod = (await import(pathToFileURL(join(root, viteFile)).href)) as { default?: unknown }
+        viteRepeats = viteConfigRepeatsPreset(mod.default, await import('../../vite'))
+      } catch {}
+    }
+    const missing = missingKitTools(root)
+    return checkKitDir({
+      builtin: !!target && isKitTarget(target),
+      missing,
+      install: kitToolsInstall(root, missing),
+      tsconfigRepeats: !!tsconfig && tsconfigRepeatsBase(tsconfig, baseTsconfig()),
+      zodPin: !!tsconfig && pinsZod(tsconfig),
+      viteRepeats: viteRepeats ? viteFile : undefined,
+      fix: {
+        description: `rewrite ${tsconfigFile ?? '.kit/tsconfig.json'} to extend @jordond/kit/tsconfig.json`,
+        action: {
+          edit: () => {
+            if (tsconfigFile) writeFileSync(join(root, tsconfigFile), KIT_TSCONFIG_FILE)
+            return undefined
+          },
+        },
+      },
+    })
+  }
+
   const entries: Entry[] = [
     { id: 'bun', run: () => checkBun(Bun.version) },
     {
@@ -320,6 +380,7 @@ export function doctorEntries(
     { id: 'ktlint', run: async () => (ktlintUsed ? checkKtlint(await ktlint(), true) : undefined) },
     { id: 'mise', run: mise },
     { id: 'lefthook', run: lefthook },
+    { id: 'kit-dir', run: kitCode },
     {
       id: 'env',
       run: () =>
