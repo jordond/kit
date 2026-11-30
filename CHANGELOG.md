@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.3 (2026-11-29)
+
+### Fixes
+
+- **release:** `kit release ios` writes the shared scheme named by `release.ios.scheme` when its `.xcscheme` file is missing and the project has a target of that name. A Kotlin toolchain project git-ignores the file (the toolchain writes it on each iOS build), so a fresh checkout had none: fastlane then looked for a scheme named after the project and the build failed with `Couldn't find specified scheme 'app'`. The file is the toolchain's default scheme, and one that exists is never rewritten. With no file and no such target the release stops in the new `scheme` preflight (`--skip scheme`), naming the scheme and the file. `kit fastlane` writes a missing scheme too.
+- **doctor:** a new `ios-scheme` check fails when `release.ios.scheme` is neither a shared scheme on disk nor one kit can write.
+
 ## 0.18.2 (2026-11-29)
 
 ### Fixes
