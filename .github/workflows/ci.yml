@@ -51,8 +51,8 @@ jobs:
       - name: Packed tarball test
         run: bun run test:pack
 
-  # Renovate's own validator on the shared preset and the `kit init` templates. CI only: `bun test`
-  # checks the rules kit relies on (test/unit/renovate.test.ts) without the network.
+  # Renovate's own validator on the shared preset, kit's own config and the `kit init` templates. CI
+  # only: `bun test` checks the rules kit relies on (test/unit/renovate.test.ts) without the network.
   renovate:
     name: Validate the Renovate preset
     runs-on: ubuntu-latest
@@ -66,5 +66,6 @@ jobs:
         run: >-
           npx --yes --package renovate@44.235.0 -- renovate-config-validator --strict
           renovate/default.json
+          .github/renovate.json
           templates/gradle/renovate.json
           templates/toolchain/renovate.json

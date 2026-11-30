@@ -70,12 +70,13 @@ describe('renovate/default.json', () => {
     })
   })
 
-  test('CI validates the preset and both templates with a pinned Renovate', () => {
+  test('CI validates the preset, the repo config and both templates with a pinned Renovate', () => {
     const ci = readFileSync(join(KIT, '.github/workflows/ci.yml'), 'utf8')
     const job = ci.slice(ci.indexOf('\n  renovate:'))
     expect(job).toMatch(/renovate@\d+\.\d+\.\d+ -- renovate-config-validator --strict/)
     for (const file of [
       'renovate/default.json',
+      '.github/renovate.json',
       'templates/gradle/renovate.json',
       'templates/toolchain/renovate.json',
     ])
