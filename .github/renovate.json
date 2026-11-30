@@ -1,0 +1,58 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate for the kit repo itself. Consumer repos extend renovate/default.json instead.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "packageRules": [
+    {
+      "description": "Automerge minor and patch updates of stable (1.0 and up) versions once CI is green.",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchCurrentVersion": "!/^v?0\\./",
+      "automerge": true
+    },
+    {
+      "description": "On 0.x a minor is a breaking release, so only patches automerge.",
+      "matchUpdateTypes": ["patch"],
+      "matchCurrentVersion": "/^v?0\\./",
+      "automerge": true
+    },
+    {
+      "description": "One PR for the GitHub Actions pins, majors apart. A moved major tag (a digest update) automerges like a minor.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "github actions",
+      "automerge": true
+    },
+    {
+      "description": "gunshi and its plugins are pinned to the same version.",
+      "matchPackageNames": ["gunshi", "@gunshi/**"],
+      "groupName": "gunshi"
+    },
+    {
+      "description": "vite-plus, the vite override that aliases its core, and the vitest it is built against.",
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/**", "vite", "vitest"],
+      "groupName": "vite-plus"
+    },
+    {
+      "description": "React and its types (the editor).",
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "react"
+    },
+    {
+      "description": "The shared fastlane bundle: fastlane and its plugins.",
+      "matchManagers": ["bundler"],
+      "groupName": "fastlane"
+    },
+    {
+      "description": "Versions `kit init` and `kit add` write into new repos.",
+      "matchFileNames": ["templates/**"],
+      "groupName": "templates"
+    },
+    {
+      "description": "compileOnly floors: kit compiles against the lowest AGP, Kotlin, Compose and Spotless in use so it never forces an upgrade. Raise them by hand.",
+      "matchFileNames": ["gradle/plugins/build.gradle.kts"],
+      "enabled": false
+    }
+  ]
+}
