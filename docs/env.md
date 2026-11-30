@@ -72,6 +72,12 @@ githubSecrets: {
   `track` is `prod`, `operation` is `rollout`, or either is an expression. A repo or org secret
   reaches every job, so it satisfies those. `--json` lists `scopes`, `staleRepo` and
   `missingEnvironments` under `github`.
+- The caller has to name each release secret under `secrets:` even when its value is kept only in an
+  environment: the job gets an environment's secret only under a name the caller passes (see
+  [Releases](releases.md#ci)). A job that can run a release (`operation` unset, `release` or an
+  expression) and leaves out a release secret of its `platform` fails the check, with or without `gh`:
+  `GitHub secrets not passed to mobile-distribute.yml: …`. `--json` lists them as `unpassed` under
+  `github`.
 - `kit env rotate --push` treats GitHub as holding a key when a secret takes its value by name, by
   `from`, or through a bundle. It pushes only the environments that hold the key (`--env <name>`);
   when the repo level holds it too, it pushes every GitHub scope.

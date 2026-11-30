@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { KitConfig } from '../../config/schema'
 import { runPiped } from '../proc'
-import { LEGACY, onGitHubActions, RETIRED, releaseSecrets } from '../release/creds'
+import { LEGACY, onGitHubActions, platformReleaseSecrets, RETIRED, releaseSecrets } from '../release/creds'
 import { githubSecretsModel, secretLabel } from './github-config'
 import { githubDestination, githubEnvironments } from './push'
 
@@ -19,6 +19,11 @@ import { githubDestination, githubEnvironments } from './push'
  * - Anything else may sit in any scope: the list form of `env.githubSecrets`, and the release
  *   secrets (PLAN §9.5) of a repo whose workflow runs `kit release` itself. A repo that releases
  *   only from a laptop needs none of them on GitHub.
+ *
+ * Where a secret is kept does not change what the caller writes: mobile-distribute.yml's job gets a
+ * secret, an environment's included, only when the calling job names it under `secrets:` (or passes
+ * `secrets: inherit`). The caller's own value is empty for a secret kept in an environment; the
+ * environment's value replaces it in the job. A release secret the caller leaves out is `unpassed`.
  */
 
 /** The secret mobile-distribute.yml writes to `.env` before kit runs. */
@@ -34,6 +39,8 @@ export interface DistributeCall {
    * secret the job can see under its own name.
    */
   secrets: Record<string, string> | 'inherit'
+  /** Platforms a build-and-upload run can be for; none when `operation` is promote or rollout. */
+  releases: ('ios' | 'android')[]
 }
 
 export interface WorkflowInfo {
@@ -91,6 +98,11 @@ export interface GithubSecretsCheck {
   staleRepo: string[]
   /** Expected environments the repo does not have. */
   missingEnvironments: string[]
+  /**
+   * Release secrets a mobile-distribute.yml caller does not name under `secrets:`. The job gets them
+   * empty wherever they are kept, an environment included.
+   */
+  unpassed: string[]
   scopes: GithubScopeCheck[]
 }
 
@@ -108,6 +120,16 @@ function callEnvironments(inputs: Record<string, unknown>): (string | undefined)
   // An `environment` computed at run time cannot be checked here.
   if (!prodOnly && !isExpression(environment)) out.push(text(environment) || undefined)
   return out
+}
+
+/** The platforms a call can build and upload for, from its `with:` inputs. */
+function callReleases(inputs: Record<string, unknown>): ('ios' | 'android')[] {
+  const { operation, platform } = inputs
+  // promote and rollout read fewer secrets; only a release (the default) reads them all.
+  if (text(operation) && !isExpression(operation) && text(operation).toLowerCase() !== 'release') return []
+  const p = text(platform).toLowerCase()
+  if (p === 'ios' || p === 'android') return [p]
+  return isExpression(platform) ? ['ios', 'android'] : []
 }
 
 /**
@@ -147,7 +169,7 @@ export function distributeCalls(root: string): DistributeCall[] {
                 Object.entries(j.secrets).map(([input, v]) => [input, secretSource(v) ?? input]),
               )
             : {}
-      calls.push({ environments: callEnvironments(inputs), secrets })
+      calls.push({ environments: callEnvironments(inputs), secrets, releases: callReleases(inputs) })
     }
   }
   return calls
@@ -171,6 +193,24 @@ export function workflowsRelease(root: string): boolean {
 
 export function workflowInfo(root: string): WorkflowInfo {
   return { releases: workflowsRelease(root), calls: distributeCalls(root) }
+}
+
+/**
+ * Release secrets a mobile-distribute.yml caller needs for the platforms it can release and does not
+ * name under `secrets:`. Decided from the workflow files alone: no scope a secret is kept in makes up
+ * for a name the caller leaves out.
+ */
+export function unpassedSecrets(config: KitConfig, calls: DistributeCall[]): string[] {
+  const out: string[] = []
+  for (const call of calls) {
+    if (call.secrets === 'inherit') continue
+    for (const platform of call.releases) {
+      for (const n of platformReleaseSecrets(config, platform)) {
+        if (!Object.hasOwn(call.secrets, n) && !out.includes(n)) out.push(n)
+      }
+    }
+  }
+  return out
 }
 
 /** `true`: a workflow releases, with nothing known about where its jobs run. */
@@ -217,7 +257,7 @@ export function expectedGithubSecrets(
 export function compareGithubSecrets(
   expected: GithubExpected,
   present: GithubPresent | string[],
-): Omit<GithubSecretsCheck, 'reason'> {
+): Omit<GithubSecretsCheck, 'reason' | 'unpassed'> {
   const p: GithubPresent = Array.isArray(present) ? { repo: present } : present
   const repo = new Set(p.repo)
   const org = new Set(p.org ?? [])
@@ -299,7 +339,11 @@ const nameList = (v: unknown): string[] =>
 const names = (v: unknown, key: string): string[] =>
   v && typeof v === 'object' && !Array.isArray(v) ? nameList((v as Record<string, unknown>)[key]) : []
 
-export function skippedGithub(reason: string, expected: string[] = []): GithubSecretsCheck {
+export function skippedGithub(
+  reason: string,
+  expected: string[] = [],
+  unpassed: string[] = [],
+): GithubSecretsCheck {
   return {
     status: 'skipped',
     reason,
@@ -309,13 +353,18 @@ export function skippedGithub(reason: string, expected: string[] = []): GithubSe
     stale: [],
     staleRepo: [],
     missingEnvironments: [],
+    unpassed,
     scopes: [],
   }
 }
 
 export async function checkGithubSecrets(root: string, config: KitConfig): Promise<GithubSecretsCheck> {
-  const expected = expectedGithubSecrets(config, workflowInfo(root))
-  const skipped = (reason: string) => skippedGithub(reason, expected.required)
+  const info = workflowInfo(root)
+  const expected = expectedGithubSecrets(config, info)
+  // Read from the workflow files, so it is reported when gh can say nothing too.
+  const unpassed = unpassedSecrets(config, info.calls)
+  const skipped = (reason: string) => skippedGithub(reason, expected.required, unpassed)
+  const compare = (present: GithubPresent) => ({ ...compareGithubSecrets(expected, present), unpassed })
   if (!expected.required.length && !expected.optional.length) return skipped('no GitHub secrets expected')
   // A job's token can't list repo secrets, and the job's env already shows what it was given.
   if (onGitHubActions()) return skipped('running on GitHub Actions')
@@ -326,7 +375,7 @@ export async function checkGithubSecrets(root: string, config: KitConfig): Promi
   // The repo list alone settles it when no name belongs to an environment and none is absent.
   const scoped = [...expected.placed, ...expected.needs].some((n) => n.environment)
   const absent = expected.required.some((n) => !listed.names.includes(n))
-  if (!scoped && !absent) return compareGithubSecrets(expected, { repo: listed.names })
+  if (!scoped && !absent) return compare({ repo: listed.names })
 
   const [known, org] = await Promise.all([
     githubEnvironments(root)(),
@@ -343,7 +392,7 @@ export async function checkGithubSecrets(root: string, config: KitConfig): Promi
   // A list gh refused (a read-only login) is unknown, not empty.
   const unlisted = perEnv.flatMap(([env, secrets]) => (secrets ? [] : [env]))
   if (unlisted.length) return skipped(`gh could not list the secrets of environment ${unlisted.join(', ')}`)
-  return compareGithubSecrets(expected, {
+  return compare({
     repo: listed.names,
     org: names(org, 'secrets'),
     ...(known.ok

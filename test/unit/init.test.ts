@@ -47,6 +47,56 @@ describe('planInit', () => {
     ])
   })
 
+  test('a target that keeps its own packages is installed before its wrangler types runs', () => {
+    // No root package.json: kit in .kit/, each target with its own lockfile.
+    const files = [
+      '.kit/package.json',
+      'apps/api/package.json',
+      'apps/api/bun.lock',
+      'apps/api/wrangler.jsonc',
+      'apps/edge/package.json',
+      'apps/web/package.json',
+      'apps/web/pnpm-lock.yaml',
+    ]
+    const plan = planInit(state(files))
+    expect(plan.map((a) => `${a.kind} ${a.title}`)).toEqual([
+      'skip .env',
+      'skip mise.toml',
+      'cmd bun install (.kit)',
+      'cmd bun install (apps/api)',
+      'cmd bun install (apps/edge)',
+      'cmd pnpm install (apps/web)',
+      'skip lefthook.yml',
+      'cmd kit env sync',
+      'cmd wrangler types (api)',
+    ])
+    expect(plan[5]).toMatchObject({ cmd: ['pnpm', 'install'], cwd: '/r/apps/web' })
+    // A root lockfile covers every target below it: one install.
+    expect(titles(state(['package.json', 'bun.lock', 'apps/api/package.json'])).join()).not.toContain(
+      'apps/api)',
+    )
+  })
+
+  test("wrangler types runs the target's own script, so its flags apply", () => {
+    const files = ['apps/api/package.json', 'apps/api/wrangler.jsonc']
+    const types = (scripts: Record<string, string>) =>
+      planInit(state(files, { scripts: () => scripts })).find((a) => a.title === 'wrangler types (api)')
+    expect(types({ types: 'wrangler types --strict-vars false --env-file /dev/null' })).toMatchObject({
+      cmd: ['bun', 'run', 'types'],
+      cwd: '/r/apps/api',
+    })
+    expect(types({ 'cf-typegen': 'wrangler types' })).toMatchObject({ cmd: ['bun', 'run', 'cf-typegen'] })
+    // A check, or a script that does something else, is not the generator.
+    const others: Record<string, string>[] = [
+      { types: 'wrangler types --check' },
+      { types: 'tsc' },
+      { typecheck: 'wrangler types' },
+    ]
+    for (const scripts of others) {
+      expect(types(scripts)).toMatchObject({ cmd: ['bun', 'x', 'wrangler', 'types'] })
+    }
+  })
+
   test('.kit/ code without a tsconfig gets the one-line one; an existing file is kept', () => {
     for (const file of ['.kit/kit.config.ts', '.kit/commands', '.kit/preflights', '.kit/test']) {
       expect(titles(state([file]))).toContain('kit-tsconfig .kit/tsconfig.json')

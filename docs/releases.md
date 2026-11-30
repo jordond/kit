@@ -361,6 +361,14 @@ with:
   environment: release
 ```
 
-Secrets in an environment reach only the job that runs in it, and they win over a secret of the same
-name passed through `secrets:`. A caller job that uses a reusable workflow can't read an environment's
-secrets itself, so once every secret is in `release` and `production`, the caller passes none.
+The caller names every release secret under `secrets:` wherever the values are kept, also when all of
+them are in `release` and `production` and none is at the repo level. The job in the reusable workflow
+gets an environment's secret only under a name the caller passes. The caller job has no environment, so
+`${{ secrets.ASC_KEY_ID }}` is empty there; the environment's secret of the same name replaces that
+empty value in the job that runs in the environment. A name left out of `secrets:` stays empty, and the
+release stops with `Missing release secrets: …`. A caller with no `secrets:` block gets none of them.
+
+`kit env check` and `kit doctor` read the caller for this: a release secret of a platform the job can
+release that is not named under `secrets:` is reported as not passed to `mobile-distribute.yml`.
+`secrets: inherit` counts as naming all of them, but kit's workflow has not been run that way with
+secrets kept only in environments; name them.

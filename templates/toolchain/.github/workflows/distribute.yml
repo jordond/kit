@@ -28,6 +28,8 @@ jobs:
       platform: ${{ inputs.platform }}
       track: ${{ inputs.track }}
       notes: ${{ inputs.notes }}
+    # Name every release secret here, also when its value is kept in an environment and not at the
+    # repo level: the job that runs in the environment gets only the secrets this job names.
     secrets:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -39,3 +41,4 @@ jobs:
       ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       PLAY_SERVICE_ACCOUNT_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_BASE64 }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

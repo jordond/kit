@@ -666,7 +666,8 @@ export function checkToolchain(
 /**
  * GitHub Actions secrets by name, in the scope CI reads them (`kit env check` has the same rule).
  * Only warns: it needs `gh` and a login, and a missing secret fails the job that reads it, not this
- * machine. Nothing expected: no line.
+ * machine. Nothing expected: no line. A release secret a mobile-distribute.yml caller does not name
+ * comes first: the job gets it empty, so nothing else about it matters.
  */
 export function checkGithubSecretNames(r: {
   status: 'ok' | 'missing' | 'skipped'
@@ -676,8 +677,18 @@ export function checkGithubSecretNames(r: {
   stale: string[]
   staleRepo: string[]
   missingEnvironments: string[]
+  unpassed?: string[]
 }): Check | undefined {
   const base = { id: 'github-secrets', label: 'GitHub secrets' }
+  // Read from the workflow files: it holds whatever gh could or could not list.
+  if (r.unpassed?.length) {
+    return {
+      ...base,
+      status: 'warn',
+      detail: `not passed to mobile-distribute.yml: ${r.unpassed.join(', ')}`,
+      hint: "Name each under the calling job's `secrets:` (`NAME: ${{ secrets.NAME }}`); a secret kept in an environment reaches the job only when the caller names it",
+    }
+  }
   if (r.status === 'skipped') {
     return r.expected.length ? { ...base, status: 'skip', detail: r.reason } : undefined
   }

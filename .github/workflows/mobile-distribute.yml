@@ -28,6 +28,8 @@ name: mobile-distribute
 # before kit runs, so the build reads them as a local `kit release` reads them from the repo's `.env`.
 # `environment` (optional) names the environment every other run uses (internal, alpha and beta
 # releases and promotes to beta), so their secrets can live there too. Empty = no environment.
+# The caller still names every secret under `secrets:`: this job gets an environment's secret only
+# under a name the caller passes (the caller's own value for it is empty).
 # The setup is inlined rather than using kit's composite action: a reusable workflow cannot
 # reference its own repo's action at its own SHA.
 

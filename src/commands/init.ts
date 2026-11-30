@@ -6,12 +6,13 @@ import { KIT_DIR } from '../config/load'
 import type { KitConfig } from '../config/schema'
 import type { CompletionState, Shell } from '../lib/completion'
 import { KIT_CODE_DIRS, KIT_TSCONFIG_FILE } from '../lib/kit-target'
-import type { PackageManager } from '../lib/pm'
+import { installDirOf, type PackageManager } from '../lib/pm'
 
 /**
  * `kit init`, existing-repo mode (brewd `cli init` + WhaleSay `ws init`, generalized): `.env` from
  * `.env.example`, the optional mise.toml scaffold and `mise install`, install, the optional
- * lefthook.yml scaffold and `lefthook install`, `kit env sync`, `wrangler types`, then
+ * lefthook.yml scaffold and `lefthook install`, an install in every target directory that keeps its
+ * own packages, `kit env sync`, `wrangler types` (the target's own script when it has one), then
  * the native side: `gradle.init` tasks (needs java, and an Android SDK when release.android is set)
  * or the Kotlin toolchain's `toolchain.init` (default: `./kotlin --version`, which downloads it),
  * and `bundle install` where a Gemfile is (the Gradle root, else the repo root), and with `--agents`
@@ -69,6 +70,8 @@ export interface InitState {
   self: string[]
   /** A node_modules binary run with the package manager of `cwd` (`bun x wrangler …`). */
   exec: (cwd: string, bin: string, ...args: string[]) => string[]
+  /** Scripts of `<repoPath>/package.json`. Default: none. */
+  scripts?: (repoPath: string) => Record<string, string> | undefined
   /** Whether a tool is on PATH. Default: nothing is. */
   which?: (bin: string) => boolean
   /** The root is inside a git work tree (`lefthook install` needs one). */
@@ -101,6 +104,20 @@ export type InitAction =
 
 const WRANGLER_CONFIGS = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml']
 
+/** Script names repos give their `wrangler types` call (`cf-typegen` is create-cloudflare's). */
+const TYPES_SCRIPTS = ['types', 'cf-typegen', 'typegen']
+
+/**
+ * The target's own script that generates the types, when it has one. Its flags decide what the
+ * committed file holds (`--env-file`, `--strict-vars`), so a bare `wrangler types` would rewrite the
+ * file, and add the names in a local .dev.vars to it.
+ */
+function typesScript(scripts: Record<string, string> | undefined): string | undefined {
+  return TYPES_SCRIPTS.find(
+    (n) => /\bwrangler\s+types\b/.test(scripts?.[n] ?? '') && !/--check\b/.test(scripts![n]!),
+  )
+}
+
 /** What init would do, in order. Pure: everything it reads comes in through `state`. */
 export function planInit(s: InitState): InitAction[] {
   const plan: InitAction[] = []
@@ -130,6 +147,21 @@ export function planInit(s: InitState): InitAction[] {
     })
   }
 
+  // A target that keeps its own packages (a lockfile or package.json below the root): the two
+  // installs above do not reach it, and the steps below run its binaries.
+  const installed = new Set(['.', KIT_DIR])
+  for (const t of Object.values(s.config?.targets ?? {})) {
+    const at = installDirOf(t.dir, s.exists)
+    if (!at || installed.has(at.dir) || !s.exists(join(at.dir, 'package.json'))) continue
+    installed.add(at.dir)
+    plan.push({
+      kind: 'cmd',
+      title: `${at.pm} install (${at.dir})`,
+      cmd: [at.pm, 'install'],
+      cwd: join(s.root, at.dir),
+    })
+  }
+
   plan.push(...planTool(s, 'lefthook'))
 
   if (s.config?.env) {
@@ -146,7 +178,11 @@ export function planInit(s: InitState): InitAction[] {
     if (t.kind !== 'worker') continue
     if (!WRANGLER_CONFIGS.some((f) => s.exists(join(t.dir, f)))) continue
     const cwd = join(s.root, t.dir)
-    plan.push({ kind: 'cmd', title: `wrangler types (${name})`, cmd: s.exec(cwd, 'wrangler', 'types'), cwd })
+    const script = typesScript(s.scripts?.(t.dir))
+    const cmd = script
+      ? [installDirOf(t.dir, s.exists)?.pm ?? s.pm, 'run', script]
+      : s.exec(cwd, 'wrangler', 'types')
+    plan.push({ kind: 'cmd', title: `wrangler types (${name})`, cmd, cwd })
   }
   plan.push(...planNative(s))
   if (s.agents) {
@@ -332,7 +368,7 @@ export default defineCommand({
     const { CONFIG_FILE, installDir, loadConfig, loadConfigFile } = await import('../config/load')
     const { ExitCode, KitError } = await import('../lib/errors')
     const { emitJson } = await import('../lib/log')
-    const { detectPackageManager, pmExec } = await import('../lib/pm')
+    const { detectPackageManager, packageScripts, pmExec } = await import('../lib/pm')
     const { interrupted } = await import('../lib/cleanup')
     const { ProcError, runLines, runPiped } = await import('../lib/proc')
     const { runSteps, summarize } = await import('../lib/steps')
@@ -540,6 +576,7 @@ export default defineCommand({
       declinedReason,
       self,
       exec: (cwd, bin, ...args) => pmExec(detectPackageManager(cwd, root), bin, ...args),
+      scripts: (dir) => packageScripts(join(root, dir)),
       which: (bin) => Bun.which(bin) !== null,
       git:
         Bun.which('git') !== null &&

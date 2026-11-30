@@ -24,6 +24,28 @@ export function detectPackageManager(dir: string, root: string): PackageManager 
   }
 }
 
+/**
+ * `installRoot` and its package manager over repo-relative paths and an `exists` the caller owns (a
+ * plan that must not read the disk): the nearest directory with a lockfile walking up to the repo
+ * root, else the nearest with a package.json. Undefined when neither is found.
+ */
+export function installDirOf(
+  dir: string,
+  exists: (repoPath: string) => boolean,
+): { dir: string; pm: PackageManager } | undefined {
+  const up: string[] = []
+  for (let d = join(dir, '.'); ; d = dirname(d)) {
+    up.push(d)
+    if (d === '.' || dirname(d) === d) break
+  }
+  for (const d of up) {
+    const lock = LOCKFILES.find(([file]) => exists(join(d, file)))
+    if (lock) return { dir: d, pm: lock[1] }
+  }
+  const pkg = up.find((d) => exists(join(d, 'package.json')))
+  return pkg === undefined ? undefined : { dir: pkg, pm: 'bun' }
+}
+
 export const runScript = (pm: PackageManager, script: string): string[] => [pm, 'run', script]
 
 /** Run a binary from node_modules (`bun x`, `pnpm exec`, …). */

@@ -56,6 +56,16 @@ export function releaseSecrets(config: KitConfig | undefined): ReleaseSecrets {
   }
 }
 
+/** Every release secret one platform's `kit release` reads on GitHub Actions; none when it is not configured. */
+export function platformReleaseSecrets(config: KitConfig | undefined, platform: 'ios' | 'android'): string[] {
+  const p = config?.release?.[platform]
+  if (!p) return []
+  return [
+    ...(platform === 'ios' ? [...IOS_SECRETS, 'MATCH_GIT_BASIC_AUTHORIZATION'] : ANDROID_SECRETS),
+    ...(p.sentry ? [SENTRY_SECRET] : []),
+  ]
+}
+
 /** Old name → canonical, for a hint when only the old one is set. */
 export const LEGACY: Record<string, string> = {
   APPLE_ASC_KEY_ID: 'ASC_KEY_ID',

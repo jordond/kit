@@ -7,6 +7,7 @@ import {
   compareGithubSecrets,
   distributeCalls,
   expectedGithubSecrets,
+  unpassedSecrets,
   workflowInfo,
 } from '../../src/lib/env/github'
 import {
@@ -443,10 +444,12 @@ ${secrets}
         {
           environments: ['production', 'release'],
           secrets: { ASC_KEY_ID: 'ASC_KEY_ID', APP_DOTENV: 'APP_DOTENV' },
+          releases: ['ios'],
         },
-        { environments: [undefined], secrets: { ASC_KEY_ID: 'ASC_KEY_ID' } },
-        { environments: ['production'], secrets: { ASC_KEY_ID: 'ASC_KEY_ID' } },
-        { environments: ['production'], secrets: {} },
+        { environments: [undefined], secrets: { ASC_KEY_ID: 'ASC_KEY_ID' }, releases: ['ios'] },
+        // A rollout builds nothing.
+        { environments: ['production'], secrets: { ASC_KEY_ID: 'ASC_KEY_ID' }, releases: [] },
+        { environments: ['production'], secrets: {}, releases: ['ios'] },
       ])
     })
 
@@ -501,6 +504,72 @@ ${secrets}
       expect(expected.anywhere).toEqual([])
     })
 
+    // jordond/PocketVCR, distribute run 46326050601: every secret in the environments, no `secrets:`
+    // block, and the job got each one empty.
+    test('environment-only secrets: a caller with no `secrets:` block passes none of them', () => {
+      const all = ['@release', 'APP_DOTENV']
+      const config = parse(
+        { environments: { release: all, production: all }, bundles: { APP_DOTENV: { pick: ['A'] } } },
+        { release: { ...release, android: { packageName: 'a.b', module: 'android' } } },
+      )
+      const inputs =
+        'platform: ${{ inputs.platform }}\n      track: ${{ inputs.track }}\n      environment: release'
+      const job = (rest: string) =>
+        `jobs:\n  distribute:\n    uses: jordond/kit/.github/workflows/mobile-distribute.yml@abc # v1\n    with:\n      ${inputs}\n${rest}`
+      const names = [
+        'ASC_KEY_ID',
+        'ASC_ISSUER_ID',
+        'ASC_KEY_P8_BASE64',
+        'MATCH_PASSWORD',
+        'MATCH_GIT_URL',
+        'MATCH_GIT_BASIC_AUTHORIZATION',
+        'ANDROID_KEYSTORE_BASE64',
+        'ANDROID_KEYSTORE_ALIAS',
+        'ANDROID_KEYSTORE_PASSWORD',
+        'PLAY_SERVICE_ACCOUNT_BASE64',
+      ]
+      // Every secret is where the config places it, and nothing is at the repo level.
+      const present = {
+        repo: [],
+        environments: { release: [...names, 'APP_DOTENV'], production: [...names, 'APP_DOTENV'] },
+      }
+
+      workflow('distribute.yml', job(''))
+      const bare = workflowInfo(dir)
+      expect(compareGithubSecrets(expectedGithubSecrets(config, bare), present).status).toBe('ok')
+      expect(unpassedSecrets(config, bare.calls)).toEqual(names)
+
+      // One platform's names: the other platform's are still not passed.
+      workflow('distribute.yml', job(`    secrets:\n${passes(...names.slice(0, 6))}\n`))
+      expect(unpassedSecrets(config, workflowInfo(dir).calls)).toEqual(names.slice(6))
+
+      workflow('distribute.yml', job(`    secrets:\n${passes(...names)}\n`))
+      expect(unpassedSecrets(config, workflowInfo(dir).calls)).toEqual([])
+      workflow('distribute.yml', job('    secrets: inherit\n'))
+      expect(unpassedSecrets(config, workflowInfo(dir).calls)).toEqual([])
+    })
+
+    test('unpassed: only the platform the job releases; promote and rollout are not judged', () => {
+      const config = configSchema.parse({
+        name: 'T',
+        release: {
+          ...release,
+          android: { packageName: 'a.b', module: 'android', sentry: { org: 'o', project: 'p' } },
+        },
+      })
+      workflow('a.yml', call('{ platform: android, track: beta }', passes('PLAY_SERVICE_ACCOUNT_BASE64')))
+      workflow(
+        'b.yml',
+        call('{ operation: promote, platform: ios, from: beta, track: prod }', passes('ASC_KEY_ID')),
+      )
+      expect(unpassedSecrets(config, workflowInfo(dir).calls)).toEqual([
+        'ANDROID_KEYSTORE_BASE64',
+        'ANDROID_KEYSTORE_ALIAS',
+        'ANDROID_KEYSTORE_PASSWORD',
+        'SENTRY_AUTH_TOKEN',
+      ])
+    })
+
     test('no APP_DOTENV without a caller that passes it', () => {
       workflow('ios.yml', 'jobs:\n  ios:\n    steps:\n      - run: kit release ios\n')
       const expected = expectedGithubSecrets(configSchema.parse({ name: 'T', release }), workflowInfo(dir))
@@ -541,5 +610,13 @@ ${secrets}
       detail: 'stale repo copy; delete after verifying: A',
     })
     expect(checkGithubSecretNames({ ...base, status: 'ok' })).toMatchObject({ status: 'ok', detail: '1 set' })
+    // Not passed by the caller: reported whatever gh said, a skipped listing included.
+    for (const status of ['ok', 'skipped'] as const) {
+      expect(checkGithubSecretNames({ ...base, status, unpassed: ['ASC_KEY_ID'] })).toMatchObject({
+        status: 'warn',
+        detail: 'not passed to mobile-distribute.yml: ASC_KEY_ID',
+        hint: expect.stringContaining('`secrets:`'),
+      })
+    }
   })
 })

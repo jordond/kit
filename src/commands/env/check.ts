@@ -12,7 +12,8 @@ export default defineCommand({
   examples: 'kit env check\nkit env check --schema-only\nkit env check --json',
   // GitHub: names in env.githubSecrets in the scope the config gives them (repo, or an environment),
   // plus what a workflow that releases needs: the release secrets for configured platforms and
-  // APP_DOTENV, in the environments its mobile-distribute.yml jobs run in. Names only. Skipped with
+  // APP_DOTENV, in the environments its mobile-distribute.yml jobs run in, and each named under the
+  // caller's `secrets:` (read from the workflow files, so never skipped). Names only. Skipped with
   // --schema-only, on GitHub Actions, without gh, or when gh can't list (not logged in).
   async run(ctx) {
     const { requireProject } = await import('../../cli/command')
@@ -29,7 +30,7 @@ export default defineCommand({
     const github = ctx.args['schema-only']
       ? skippedGithub('--schema-only')
       : await checkGithubSecrets(root, config)
-    const ok = !state.issues.length && !drift.length && github.status !== 'missing'
+    const ok = !state.issues.length && !drift.length && github.status !== 'missing' && !github.unpassed.length
     // Lines Bun, dotenv and kit read differently: a warning, since the value in use may still be right.
     const { dotenvAmbiguities } = await import('../../lib/dotenv')
     const dotenv = Bun.file(`${root}/.env`)
@@ -52,6 +53,11 @@ export default defineCommand({
           'kit env push --github (from .env), or gh secret set',
         )
       } else if (github.status === 'skipped') ctx.log.dim(`- GitHub secrets: skipped (${github.reason})`)
+      if (github.unpassed.length)
+        ctx.log.error(
+          `GitHub secrets not passed to mobile-distribute.yml: ${github.unpassed.join(', ')}`,
+          "Name each under the calling job's `secrets:` (`NAME: ${{ secrets.NAME }}`); a secret kept in an environment reaches the job only when the caller names it",
+        )
       for (const e of github.missingEnvironments)
         ctx.log.warn(
           `GitHub environment "${e}" does not exist: create it under the repo's Settings → Environments (kit does not create environments)`,

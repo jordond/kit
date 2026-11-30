@@ -333,4 +333,65 @@ jobs:
     fakeGh({ secrets: { repo: ['DEPLOY_TOKEN'], release: ['APP_DOTENV'], production: ['APP_DOTENV'] } })
     expect((await fx.kit(['env', 'check'])).code).toBe(0)
   })
+
+  // jordond/PocketVCR, distribute run 46326050601: the job ran in `release`, which held every
+  // secret, and got each one empty, because the caller had no `secrets:` block.
+  test('environment-only secrets: the caller must still name each release secret', async () => {
+    const ANDROID = [
+      'ANDROID_KEYSTORE_BASE64',
+      'ANDROID_KEYSTORE_ALIAS',
+      'ANDROID_KEYSTORE_PASSWORD',
+      'PLAY_SERVICE_ACCOUNT_BASE64',
+    ]
+    writeFileSync(
+      join(fx.dir, 'kit.config.ts'),
+      `export default {
+  name: 'Infra',
+  env: { githubSecrets: { environments: { release: ['@release'], production: ['@release'] } } },
+  release: { android: { packageName: 'a.b', module: 'android' } },
+}
+`,
+    )
+    const caller = (secrets: string) => {
+      mkdirSync(join(fx.dir, '.github/workflows'), { recursive: true })
+      writeFileSync(
+        join(fx.dir, '.github/workflows/distribute.yml'),
+        `on: workflow_dispatch
+jobs:
+  distribute:
+    uses: jordond/kit/.github/workflows/mobile-distribute.yml@abc # v1
+    with:
+      platform: \${{ inputs.platform }}
+      track: \${{ inputs.track }}
+      environment: release
+${secrets}`,
+      )
+    }
+    const doctor = async () =>
+      JSON.parse((await fx.kit(['doctor', '--json'])).stdout).checks.find(
+        (c: { id: string }) => c.id === 'github-secrets',
+      )
+    fakeGh({
+      environments: ['release', 'production'],
+      secrets: { repo: [], release: ANDROID, production: ANDROID },
+    })
+
+    caller('')
+    const r = await fx.kit(['env', 'check', '--json'])
+    expect(r.code).toBe(3)
+    expect(JSON.parse(r.stdout).github).toMatchObject({ status: 'ok', missing: [], unpassed: ANDROID })
+    expect((await fx.kit(['env', 'check'])).stderr).toContain(
+      `GitHub secrets not passed to mobile-distribute.yml: ${ANDROID.join(', ')}`,
+    )
+    expect(await doctor()).toMatchObject({
+      status: 'warn',
+      detail: `not passed to mobile-distribute.yml: ${ANDROID.join(', ')}`,
+    })
+
+    caller(`    secrets:\n${ANDROID.map((n) => `      ${n}: \${{ secrets.${n} }}`).join('\n')}\n`)
+    const named = await fx.kit(['env', 'check', '--json'])
+    expect(named.code).toBe(0)
+    expect(JSON.parse(named.stdout).github).toMatchObject({ status: 'ok', unpassed: [] })
+    expect(await doctor()).toMatchObject({ status: 'ok' })
+  })
 })

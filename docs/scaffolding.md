@@ -29,6 +29,13 @@ kit init --template toolchain --dry-run
 - A repo with a `mise.toml` gets `mise install` (before the package install), and one with a `lefthook.yml`
   gets `lefthook install` when it is a git repository. Without mise or lefthook on `PATH` the step is
   skipped and warned about; lefthook listed in `package.json` runs through the package manager instead.
+- A target whose directory keeps its own packages (a lockfile or `package.json` below the repo root,
+  as in a repo with no root `package.json`) gets its own install, with the package manager of its
+  lockfile, before anything runs a binary from it.
+- A worker target with a wrangler config gets its types generated. When its `package.json` has a
+  `types`, `cf-typegen` or `typegen` script that runs `wrangler types`, init runs that script, so the
+  flags the committed file was generated with (`--env-file`, `--strict-vars`) apply; otherwise it runs
+  a bare `wrangler types`, which also reads `.dev.vars`.
 - Workflows pin kit by the commit of the running version's tag (`@<sha> # vX.Y.Z`).
 - A file that already exists is kept; `.gitignore` and the catalog only gain lines. `renovate.json` is
   skipped when the repo has a Renovate config anywhere (`.github/renovate.json`, `.renovaterc`, …).
