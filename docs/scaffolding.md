@@ -31,7 +31,8 @@ kit init --template toolchain --dry-run
   skipped and warned about; lefthook listed in `package.json` runs through the package manager instead.
 - A target whose directory keeps its own packages (a lockfile or `package.json` below the repo root,
   as in a repo with no root `package.json`) gets its own install, with the package manager of its
-  lockfile, before anything runs a binary from it.
+  lockfile, before anything runs a binary from it. A directory another one takes as a `file:` or `link:`
+  dependency is installed first.
 - A worker target with a wrangler config gets its types generated. When its `package.json` has a
   `types`, `cf-typegen` or `typegen` script that runs `wrangler types`, init runs that script, so the
   flags the committed file was generated with (`--env-file`, `--strict-vars`) apply; otherwise it runs

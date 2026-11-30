@@ -71,6 +71,12 @@ describe('planInit', () => {
       'cmd wrangler types (api)',
     ])
     expect(plan[5]).toMatchObject({ cmd: ['pnpm', 'install'], cwd: '/r/apps/web' })
+    // A directory another takes as a `file:` dependency installs first; a cycle still ends.
+    const deps: Record<string, string[]> = { 'apps/api': ['apps/web'], 'apps/web': ['apps/api', 'apps/edge'] }
+    const order = planInit(state(files, { localDeps: (d) => deps[d] ?? [] }))
+      .map((a) => a.title)
+      .filter((t) => t.includes('install (apps'))
+    expect(order).toEqual(['bun install (apps/edge)', 'pnpm install (apps/web)', 'bun install (apps/api)'])
     // A root lockfile covers every target below it: one install.
     expect(titles(state(['package.json', 'bun.lock', 'apps/api/package.json'])).join()).not.toContain(
       'apps/api)',

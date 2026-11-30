@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 export type PackageManager = 'bun' | 'pnpm' | 'yarn' | 'npm'
 
@@ -70,6 +70,19 @@ export function packageScripts(dir: string): Record<string, string> | undefined 
     return (JSON.parse(readFileSync(file, 'utf8')).scripts ?? {}) as Record<string, string>
   } catch {
     return undefined
+  }
+}
+
+/** Repo-relative directories `<dir>/package.json` depends on by `file:` or `link:`. */
+export function localDependencies(root: string, dir: string): string[] {
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) as Record<string, unknown>
+    return ['dependencies', 'devDependencies', 'optionalDependencies']
+      .flatMap((k) => Object.values((pkg[k] ?? {}) as Record<string, unknown>))
+      .flatMap((v) => (typeof v === 'string' ? (/^(?:file|link):(.+)$/.exec(v)?.[1] ?? []) : []))
+      .map((path) => relative(root, resolve(root, dir, path)) || '.')
+  } catch {
+    return []
   }
 }
 

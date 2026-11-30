@@ -72,6 +72,8 @@ export interface InitState {
   exec: (cwd: string, bin: string, ...args: string[]) => string[]
   /** Scripts of `<repoPath>/package.json`. Default: none. */
   scripts?: (repoPath: string) => Record<string, string> | undefined
+  /** Repo paths `<repoPath>/package.json` depends on by `file:` or `link:`. Default: none. */
+  localDeps?: (repoPath: string) => string[]
   /** Whether a tool is on PATH. Default: nothing is. */
   which?: (bin: string) => boolean
   /** The root is inside a git work tree (`lefthook install` needs one). */
@@ -149,17 +151,23 @@ export function planInit(s: InitState): InitAction[] {
 
   // A target that keeps its own packages (a lockfile or package.json below the root): the two
   // installs above do not reach it, and the steps below run its binaries.
-  const installed = new Set(['.', KIT_DIR])
+  const installs = new Map<string, PackageManager>()
   for (const t of Object.values(s.config?.targets ?? {})) {
     const at = installDirOf(t.dir, s.exists)
-    if (!at || installed.has(at.dir) || !s.exists(join(at.dir, 'package.json'))) continue
-    installed.add(at.dir)
-    plan.push({
-      kind: 'cmd',
-      title: `${at.pm} install (${at.dir})`,
-      cmd: [at.pm, 'install'],
-      cwd: join(s.root, at.dir),
-    })
+    if (!at || at.dir === '.' || at.dir === KIT_DIR || !s.exists(join(at.dir, 'package.json'))) continue
+    if (!installs.has(at.dir)) installs.set(at.dir, at.pm)
+  }
+  // A directory another takes as a `file:` or `link:` dependency installs first.
+  const ordered: string[] = []
+  const visit = (dir: string, seen: string[]): void => {
+    if (ordered.includes(dir) || seen.includes(dir)) return
+    for (const dep of s.localDeps?.(dir) ?? []) if (installs.has(dep)) visit(dep, [...seen, dir])
+    ordered.push(dir)
+  }
+  for (const dir of installs.keys()) visit(dir, [])
+  for (const dir of ordered) {
+    const pm = installs.get(dir)!
+    plan.push({ kind: 'cmd', title: `${pm} install (${dir})`, cmd: [pm, 'install'], cwd: join(s.root, dir) })
   }
 
   plan.push(...planTool(s, 'lefthook'))
@@ -368,7 +376,7 @@ export default defineCommand({
     const { CONFIG_FILE, installDir, loadConfig, loadConfigFile } = await import('../config/load')
     const { ExitCode, KitError } = await import('../lib/errors')
     const { emitJson } = await import('../lib/log')
-    const { detectPackageManager, packageScripts, pmExec } = await import('../lib/pm')
+    const { detectPackageManager, localDependencies, packageScripts, pmExec } = await import('../lib/pm')
     const { interrupted } = await import('../lib/cleanup')
     const { ProcError, runLines, runPiped } = await import('../lib/proc')
     const { runSteps, summarize } = await import('../lib/steps')
@@ -577,6 +585,7 @@ export default defineCommand({
       self,
       exec: (cwd, bin, ...args) => pmExec(detectPackageManager(cwd, root), bin, ...args),
       scripts: (dir) => packageScripts(join(root, dir)),
+      localDeps: (dir) => localDependencies(root, dir),
       which: (bin) => Bun.which(bin) !== null,
       git:
         Bun.which('git') !== null &&
