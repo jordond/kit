@@ -195,6 +195,14 @@ export default definePreflight({
 
 Built-in iOS preflights run first, before the modules, and each has a `--skip` value:
 
+- `scheme` (`--skip scheme`): fastlane reads schemes from the `.xcscheme` files on disk, and with none
+  it builds the project's name instead of `release.ios.scheme`. When
+  `<project>/xcshareddata/xcschemes/<scheme>.xcscheme` is missing and the project has a target of the
+  scheme's name, kit writes the default scheme for that target (Debug to run, Release to archive), the
+  same file the Kotlin toolchain writes on an iOS build. An existing file is never rewritten. With no
+  file and no such target the release stops, naming the scheme and the file. Runs when
+  `release.ios.project` is an `.xcodeproj`. `kit fastlane` writes a missing scheme the same way, and
+  `kit doctor` (`ios-scheme`) fails when it can be neither found nor written.
 - `xcconfig` (`--skip xcconfig`): fails when `project.pbxproj` sets a key that an `.xcconfig` beside
   `release.ios.xcconfig` also sets, because the pbxproj silently wins. Runs when `release.ios.xcconfig`
   is set and `release.ios.project` is an `.xcodeproj`. `kit doctor` reports the same check.

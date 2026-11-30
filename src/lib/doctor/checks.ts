@@ -593,6 +593,27 @@ export function checkXcconfigOwnership(problem: () => string | undefined): Check
   }
 }
 
+/** `release.ios.scheme` is a shared scheme file, or one `kit release ios` can write. `state` is the release preflight's. */
+export function checkIosScheme(
+  state: () =>
+    | { file: string; state: 'present' | 'creatable' }
+    | { file: string; state: 'missing'; problem: string }
+    | undefined,
+  hint?: string,
+): Check | undefined {
+  const id = 'ios-scheme'
+  const label = 'iOS scheme'
+  try {
+    const s = state()
+    if (!s) return undefined
+    if (s.state === 'missing') return { id, label, status: 'fail', detail: s.problem, hint }
+    if (s.state === 'present') return { id, label, status: 'ok', detail: s.file }
+    return { id, label, status: 'ok', detail: `${s.file} is not on disk; \`kit release ios\` writes it` }
+  } catch (e) {
+    return { id, label, status: 'fail', detail: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 export function checkAndroidVersion(
   drift: () => { toml: string; module: string; file: string } | undefined,
   fix?: (drift: { toml: string; file: string }) => Fix,

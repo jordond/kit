@@ -18,6 +18,10 @@ export default defineCommand({
     const { root, config } = requireProject(ctx)
     const appRoot = appFastlaneDir(root, config)
     await ensureBundle(appRoot, (l) => process.stderr.write(`${l}\n`))
+    // A lane given KIT_IOS_SCHEME reads the scheme from disk: write a missing one, as a release does.
+    const { ensureScheme } = await import('../lib/release/scheme')
+    const scheme = ensureScheme(root, config)
+    if (scheme?.state === 'missing') ctx.log.warn(scheme.problem)
     // Same inputs `kit release` passes; stdio stays inherited so match/fastlane prompts work, which
     // means output here is not redacted.
     const env = { ...fastlaneEnv(appRoot), ...laneConfigEnv(root, config), ...optionalLaneCreds() }

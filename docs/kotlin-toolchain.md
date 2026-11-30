@@ -69,3 +69,9 @@ it comes from kit's Gradle plugin.
 `kit release ios` is the same as for Gradle apps: the Xcode project's "Build Kotlin" phase runs the toolchain.
 Give the Release configuration manual signing with the match profiles, a `DEVELOPMENT_TEAM`, and
 `MARKETING_VERSION` in `release.ios.xcconfig`.
+
+The toolchain builds with `xcodebuild -scheme app` and writes `xcshareddata/xcschemes/app.xcscheme` when
+there is none, so the schemes folder can stay out of git (Android Studio's Kotlin Multiplatform plugin
+deletes the file when it opens the project). A release starts with fastlane, not a toolchain build, so on a
+fresh checkout `kit release ios` writes that same default scheme first: see the `scheme`
+[preflight](releases.md#preflight-checks).

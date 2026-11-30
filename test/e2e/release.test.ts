@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
@@ -422,6 +422,60 @@ test('--json failures still write one document', async () => {
   } finally {
     f2.cleanup()
   }
+})
+
+describe.if(process.platform === 'darwin')('kit release ios scheme', () => {
+  const PROJECT = 'client/ios/iosApp.xcodeproj'
+  const SCHEME = `${PROJECT}/xcshareddata/xcschemes/iosApp.xcscheme`
+  const pbx = (target: string) => `
+\t\tA49CFD63DEA202D2D91DB9D3 /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+\t\tEBADC742E15BFA0F64A10094 /* ${target} */ = {
+\t\t\tisa = PBXNativeTarget;
+\t\t\tname = ${target};
+\t\t\tproductReference = A49CFD63DEA202D2D91DB9D3 /* App.app */;
+\t\t};
+`
+  // A fresh checkout of a project whose schemes are git-ignored: a pbxproj and no xcschemes folder.
+  function project(target: string) {
+    mkdirSync(join(f.dir, PROJECT), { recursive: true })
+    writeFileSync(join(f.dir, PROJECT, 'project.pbxproj'), pbx(target))
+    writeFileSync(join(f.dir, '.gitignore'), '**/xcshareddata/xcschemes/\n', { flag: 'a' })
+    sh(['git', 'add', '-A'])
+    sh(['git', 'commit', '-qm', 'chore: ios project'])
+    sh(['git', 'push', '-q', 'origin', 'main'])
+    // The build lane fails the way gym does when the scheme file is not there.
+    f.script(
+      'bundle',
+      `echo "{\\"argv\\":[\\"exec\\",\\"fastlane\\",\\"$3\\",\\"$4\\"]}" >> "${laneLog}"
+case "$*" in
+  *next_build*) echo KIT_NEXT_BUILD=7 ;;
+  *"ios build"*) test -f "$KIT_IOS_PROJECT/xcshareddata/xcschemes/$KIT_IOS_SCHEME.xcscheme" || { echo "Couldn't find specified scheme"; exit 1; }
+    echo KIT_ARTIFACT_IPA=/tmp/App.ipa ;;
+esac
+exit 0`,
+    )
+  }
+
+  test('no xcschemes folder: the build runs with the scheme in place', async () => {
+    project('iosApp')
+    expect(existsSync(join(f.dir, PROJECT, 'xcshareddata'))).toBe(false)
+    const r = await run(['release', 'ios', '--track', 'internal', '--json'], { SENTRY_AUTH_TOKEN: 'x' })
+    expect(r.code).toBe(0)
+    expect(lanes().map((c) => c.argv.slice(2).join(' '))).toContain('ios build')
+    const scheme = readFileSync(join(f.dir, SCHEME), 'utf8')
+    expect(scheme).toContain('BlueprintName = "iosApp"')
+    expect(scheme).toContain('BuildableName = "App.app"')
+    expect(JSON.parse(r.stdout).tag).toBe('ios/v1.4.0+7')
+  })
+
+  test('no scheme file and no target of that name: exit 4 before the build', async () => {
+    project('other')
+    const r = await run(['release', 'ios', '--track', 'internal'])
+    expect(r.code).toBe(4)
+    expect(r.stderr).toContain('release.ios.scheme "iosApp" is not a shared scheme')
+    expect(r.stderr).toContain(SCHEME)
+    expect(lanes().map((c) => c.argv.slice(2).join(' '))).not.toContain('ios build')
+  })
 })
 
 describe.if(process.platform === 'darwin')('kit release ios post steps', () => {

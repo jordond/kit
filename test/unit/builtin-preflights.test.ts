@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { KitConfig } from '../../src/config/schema'
-import { checkXcconfigOwnership as doctorCheck } from '../../src/lib/doctor/checks'
+import { checkIosScheme, checkXcconfigOwnership as doctorCheck } from '../../src/lib/doctor/checks'
 import {
   builtinPreflights,
   checkSwiftPMLinkage,
   checkXcconfigOwnership,
 } from '../../src/lib/release/builtin-preflights'
+import { ensureScheme, nativeTargets, schemeState } from '../../src/lib/release/scheme'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -112,5 +113,86 @@ describe('swiftpm linkage', () => {
   test('a failing gradle task fails the check', async () => {
     const out = await checkSwiftPMLinkage(repo(files), config, { gradle: async () => 1 })
     expect(out).toContain('failed')
+  })
+})
+
+describe('ios scheme', () => {
+  // The shape the Kotlin toolchain writes: target "App", product "My App.app".
+  const pbx = `
+/* Begin PBXFileReference section */
+\t\tA49CFD63DEA202D2D91DB9D3 /* My App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "My App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+/* Begin PBXNativeTarget section */
+\t\tEBADC742E15BFA0F64A10094 /* App */ = {
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildPhases = (
+\t\t\t\tB3FBF14248C09B7BDA6B5F77 /* Build Kotlin */,
+\t\t\t);
+\t\t\tname = App;
+\t\t\tproductName = App;
+\t\t\tproductReference = A49CFD63DEA202D2D91DB9D3 /* My App.app */;
+\t\t\tproductType = "com.apple.product-type.application";
+\t\t};
+/* End PBXNativeTarget section */
+`
+  const SCHEME = 'app/ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'
+
+  test('reads the native targets and their products', () => {
+    expect(nativeTargets(pbx)).toEqual([
+      { id: 'EBADC742E15BFA0F64A10094', name: 'App', product: 'My App.app' },
+    ])
+  })
+
+  test('writes the default scheme when the file is missing', () => {
+    const root = repo({ [PBX]: pbx })
+    expect(schemeState(root, config)).toMatchObject({ state: 'creatable', file: SCHEME })
+    expect(existsSync(join(root, SCHEME))).toBe(false)
+    expect(ensureScheme(root, config)?.state).toBe('creatable')
+    const text = readFileSync(join(root, SCHEME), 'utf8')
+    expect(text).toContain('BlueprintIdentifier = "EBADC742E15BFA0F64A10094"')
+    expect(text).toContain('BuildableName = "My App.app"')
+    expect(text).toContain('ReferencedContainer = "container:App.xcodeproj"')
+    expect(text).toMatch(/<ArchiveAction\s+buildConfiguration = "Release"/)
+    expect(schemeState(root, config)?.state).toBe('present')
+  })
+
+  test('never rewrites a scheme that exists', () => {
+    const root = repo({ [PBX]: pbx, [SCHEME]: '<edited/>' })
+    expect(ensureScheme(root, config)?.state).toBe('present')
+    expect(readFileSync(join(root, SCHEME), 'utf8')).toBe('<edited/>')
+  })
+
+  test('no file and no target of that name: names the scheme and the file', () => {
+    const root = repo({ [PBX]: pbx.replaceAll('name = App;', 'name = Other;') })
+    const s = ensureScheme(root, config)
+    expect(s).toMatchObject({ state: 'missing' })
+    const problem = (s as { problem: string }).problem
+    expect(problem).toContain('release.ios.scheme "App"')
+    expect(problem).toContain(SCHEME)
+    expect(problem).toContain('targets: "Other"')
+    expect(existsSync(join(root, SCHEME))).toBe(false)
+  })
+
+  test('preflight registers when the pbxproj exists; fails when the scheme cannot be made', async () => {
+    expect(builtinPreflights(repo({}), config).map((p) => p.skipFlag)).not.toContain('scheme')
+    const root = repo({ [PBX]: 'no targets' })
+    const p = builtinPreflights(root, config).find((x) => x.skipFlag === 'scheme')!
+    expect(p.platforms).toEqual(['ios'])
+    expect(() => p.check({ root, config } as never, {} as never)).toThrow('is not a shared scheme')
+  })
+
+  test('doctor: ok when present or creatable, fail when neither, absent when not applicable', () => {
+    expect(checkIosScheme(() => undefined)).toBeUndefined()
+    expect(checkIosScheme(() => ({ file: 'f', state: 'present' }))?.status).toBe('ok')
+    expect(checkIosScheme(() => ({ file: 'f', state: 'creatable' }))).toMatchObject({
+      status: 'ok',
+      detail: 'f is not on disk; `kit release ios` writes it',
+    })
+    expect(checkIosScheme(() => ({ file: 'f', state: 'missing', problem: 'nope' }), 'do x')).toMatchObject({
+      id: 'ios-scheme',
+      status: 'fail',
+      detail: 'nope',
+      hint: 'do x',
+    })
   })
 })

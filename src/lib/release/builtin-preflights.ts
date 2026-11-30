@@ -4,12 +4,15 @@ import type { KitConfig } from '../../config/schema'
 import { ExitCode, KitError } from '../errors'
 import { runCapture, runQuiet } from '../proc'
 import { definePreflight, type Preflight } from './preflight'
+import { ensureScheme, SCHEME_HINT, schemeApplies } from './scheme'
 
 /**
  * Built-in iOS preflights: run before any `release.preflight` module, bypassed with
- * `--skip xcconfig` / `--skip swiftpm-linkage`. Each only exists when its paths resolve from config.
+ * `--skip scheme` / `--skip xcconfig` / `--skip swiftpm-linkage`. Each only exists when its paths
+ * resolve from config.
  */
 
+export const SCHEME_SKIP = 'scheme'
 export const XCCONFIG_SKIP = 'xcconfig'
 export const LINKAGE_SKIP = 'swiftpm-linkage'
 export const DEFAULT_LINKAGE_TASK = ':shared:integrateLinkagePackage'
@@ -167,9 +170,28 @@ export function swiftpmLinkagePreflight(deps: LinkageDeps = {}): Preflight {
   })
 }
 
+/**
+ * The build lane gets `release.ios.scheme` as a shared scheme file: written here when it is missing
+ * (a Kotlin toolchain project git-ignores it), or the release stops before fastlane falls back to
+ * the project's name.
+ */
+export function schemePreflight(): Preflight {
+  return definePreflight({
+    title: 'the Xcode scheme is shared',
+    skipFlag: SCHEME_SKIP,
+    platforms: ['ios'],
+    check(ctx) {
+      const s = ensureScheme(ctx.root, ctx.config)
+      if (s?.state === 'missing') throw new KitError(s.problem, SCHEME_HINT, ExitCode.precondition)
+      if (s?.state === 'creatable') ctx.log.info(`wrote the default "${s.target.name}" scheme: ${s.file}`)
+    },
+  })
+}
+
 /** Built-ins that apply to this config, in run order. */
 export function builtinPreflights(root: string, config: KitConfig): Preflight[] {
   const out: Preflight[] = []
+  if (schemeApplies(root, config)) out.push(schemePreflight())
   if (xcconfigApplies(root, config)) out.push(xcconfigPreflight())
   if (linkageSetup(root, config)) out.push(swiftpmLinkagePreflight())
   return out
