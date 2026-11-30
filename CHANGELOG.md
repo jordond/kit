@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.1 (2026-11-29)
+
+### Fixes
+
+- **distribute:** a `mobile-distribute.yml` caller must name every release secret under `secrets:`, also when the values are kept only in environments. The docs said such a caller passes none; its job then got every secret empty (`Missing release secrets: …`), because a reusable workflow's job gets an environment's secret only under a name the caller passes. The toolchain template's caller also passes `SENTRY_AUTH_TOKEN`.
+- **env:** `kit env check` (exit 3) and `kit doctor` (`github-secrets`) report release secrets a `mobile-distribute.yml` caller does not name: `GitHub secrets not passed to mobile-distribute.yml: …`, `unpassed` under `github` in `--json`. It is read from the workflow files, so it is reported without `gh` too. Only a job that can run a release is judged, for the platform it names; `secrets: inherit` counts as naming all.
+- **init:** `kit init` installs each target directory that keeps its own packages (a lockfile or `package.json` below the repo root) before it runs a binary from it. `wrangler types` failed with "Could not locate executable wrangler" in a repo with no root `package.json`.
+- **init:** `kit init` runs a worker target's own `types`, `cf-typegen` or `typegen` script when it calls `wrangler types`, so the flags the committed types file was generated with apply. A bare `wrangler types` rewrote the file and added the names in `.dev.vars` to it.
+
 ## 0.18.0 (2026-11-29)
 
 ### Features
