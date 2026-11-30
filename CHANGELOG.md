@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.2 (2026-11-29)
+
+### Fixes
+
+- **init:** `kit init` installs a directory another target takes as a `file:` or `link:` dependency before that target (`packages/shared` before an `api/` that depends on it).
+
 ## 0.18.1 (2026-11-29)
 
 ### Fixes
