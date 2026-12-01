@@ -191,6 +191,24 @@ describe('inRangeOutdated', () => {
   })
 })
 
+// bun 1.4 rules off every row with a full row of dashes, one cell per column.
+const OUTDATED_TABLE_1_4 = `bun outdated v1.4.5 (a7733435c)
+|---------------------------------------------------------------|
+| Package          | Current | Update | Latest | Workspace      |
+|------------------|---------|--------|--------|----------------|
+| @astrojs/sitemap | 3.7.6   | 3.7.7  | 3.7.7  | pocketvcr-site |
+|------------------|---------|--------|--------|----------------|
+| astro            | 7.4.13  | 7.4.14 | 7.4.14 | pocketvcr-site |
+|------------------|---------|--------|--------|----------------|
+| typescript (dev) | 6.0.3   | 6.0.3  | 7.0.2  | pocketvcr-site |
+|---------------------------------------------------------------|`
+
+describe('inRangeOutdated: bun 1.4 tables', () => {
+  test('a rule between rows is not a package', () => {
+    expect(inRangeOutdated(OUTDATED_TABLE_1_4)).toEqual(['@astrojs/sitemap', 'astro'])
+  })
+})
+
 describe('manifestPaths', () => {
   let dir: string
   beforeEach(() => {
