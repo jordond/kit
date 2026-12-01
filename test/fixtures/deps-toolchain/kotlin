@@ -1,0 +1,13 @@
+#!/bin/sh
+#
+# Trimmed copy of the Kotlin Toolchain wrapper script.
+#
+#   KOTLIN_CLI_DOWNLOAD_ROOT        Maven repository to download the Kotlin CLI dist from.
+
+set -e -u
+
+kotlin_cli_version=0.14.1
+kotlin_cli_sha256=0000000000000000000000000000000000000000000000000000000000000000
+
+KOTLIN_CLI_DOWNLOAD_ROOT="${KOTLIN_CLI_DOWNLOAD_ROOT:-https://packages.example.test/maven/p/toolchain}"
+kotlin_cli_url="$KOTLIN_CLI_DOWNLOAD_ROOT/org/jetbrains/kotlin/kotlin-cli/$kotlin_cli_version/kotlin-cli-$kotlin_cli_version-dist.tgz"

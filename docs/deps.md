@@ -1,6 +1,7 @@
 # Dependencies
 
-`kit deps` lists and updates npm packages with bun.
+`kit deps` lists and updates npm packages with bun. In a Kotlin toolchain app it also lists the
+[Kotlin versions](#kotlin-toolchain-versions).
 
 ```sh
 kit deps                     # everything with a newer version (`bun outdated`)
@@ -68,3 +69,54 @@ any change.
 rewrote a range for. A command that fails makes `kit deps` exit with its code. `--dry-run` lists the
 commands without running them, and `--json` reports them as
 `after: [{ target, dir, cmd, ran, ok? }]`, where `ran: false` is a command kit only printed.
+
+## Kotlin toolchain versions
+
+With `toolchain` in the config, `kit deps` also lists the versions the Kotlin side declares, each with
+the latest stable and the latest prerelease from Maven metadata:
+
+```
+› Kotlin
+| Dependency                             | Current            | Stable             | Prerelease    | Declared in                                    |
+|----------------------------------------|--------------------|--------------------|---------------|------------------------------------------------|
+| org.jetbrains.kotlinx:kotlinx-datetime | 0.8.0-0.6.x-compat | 0.9.0-0.6.x-compat |               | libs.versions.toml: versions.kotlinx-datetime  |
+| androidx.room3:room3-runtime           | 3.0.3              |                    | 3.1.0-alpha04 | libs.versions.toml: versions.room              |
+| org.jetbrains.kotlin:kotlin-cli        | 0.14.1             |                    | 0.15.0-dev-12 | kotlin: kotlin_cli_version                     |
+23 up to date (--verbose lists them)
+```
+
+**This is a listing.** `kit deps update` and `kit deps latest` change npm packages only; they do not
+rewrite `libs.versions.toml`, a `module.yaml` or the wrapper. Edit those by hand, then run
+`./kotlin --version` for a wrapper change. Rewriting is planned.
+
+What is read, under `toolchain.root`:
+
+| File                                                       | Versions                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `libs.versions.toml`                                       | `[libraries]` and `[plugins]`, with `version.ref` or an inline `version`. Libraries that share a `version.ref` are one row, looked up as the first of them. A `[versions]` key nothing references (an app version) is not a dependency            |
+| each `module.yaml` in `project.yaml`, and what it `apply`s | `settings.kotlin.version`, `settings.compose.version`, `settings.ktor.version`, `settings.kotlin.serialization.version` (also under `settings@<platform>` and `test-settings`), and every raw `group:artifact:version`, compiler plugins included |
+| `kotlin`                                                   | `kotlin_cli_version`, looked up in the wrapper's own download repository                                                                                                                                                                          |
+
+The settings keys name no artifact, so each is looked up as one that ships with that version:
+`kotlin-stdlib`, Compose Multiplatform's `runtime`, `ktor-client-core` and `kotlinx-serialization-core`.
+
+Lookups go to Maven Central and Google Maven (Google first for `androidx.`, `com.android.` and
+`com.google.android.` groups). `KIT_MAVEN_REPOS`, a comma-separated list of repository URLs, replaces
+both: a mirror, or a repository that holds private artifacts. An artifact no repository has is a warning
+with the reason, and the run still exits 0.
+
+How a version is judged:
+
+- A version with `alpha`, `beta`, `rc`, `cr`, `m<n>`, `dev`, `eap`, `preview`, `pre` or `canary` in it is a
+  prerelease. It is only ever shown under `Prerelease`, also when the current version is itself a
+  prerelease. `-SNAPSHOT` versions are ignored.
+- Any other suffix is part of the version's line: `0.8.0-0.6.x-compat`, `33.4.0-jre`. Only versions on
+  the current version's line are compared, so `0.8.0-0.6.x-compat` is offered `0.9.0-0.6.x-compat` and
+  never plain `0.9.0`.
+- `Stable` is blank when the current version is the newest stable on its line. `Prerelease` is filled only
+  when it is newer than that.
+
+In a repo with no root package.json, the name of a `kotlin` target picks this side alone
+(`kit deps app`), and naming npm targets leaves it out. `--json` adds
+`kotlin: [{ name, current, stable?, prerelease?, outdated, file, where, error? }]` to the document;
+`--dry-run` reads the files, looks nothing up, and lists what it found.

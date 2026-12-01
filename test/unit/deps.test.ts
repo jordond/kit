@@ -277,17 +277,22 @@ describe('narrowDirs', () => {
     expect(narrowDirs(perDir, ['wrangler', 'shared', 'api'])).toEqual({
       dirs: [perDir.dirs[0]!, perDir.dirs[1]!],
       rest: ['wrangler'],
+      narrowed: true,
     })
     expect(narrowDirs(perDir, ['.kit']).dirs).toEqual([perDir.dirs[2]!])
   })
 
   test('no name: every directory', () => {
-    expect(narrowDirs(perDir, ['zod'])).toEqual({ dirs: perDir.dirs, rest: ['zod'] })
+    expect(narrowDirs(perDir, ['zod'])).toEqual({ dirs: perDir.dirs, rest: ['zod'], narrowed: false })
   })
 
   test('a workspace root reads no target names', () => {
     const rootOnly = { perDir: false, dirs: [{ dir: '.', names: [] }] }
-    expect(narrowDirs(rootOnly, ['api', 'zod'])).toEqual({ dirs: rootOnly.dirs, rest: ['api', 'zod'] })
+    expect(narrowDirs(rootOnly, ['api', 'zod'])).toEqual({
+      dirs: rootOnly.dirs,
+      rest: ['api', 'zod'],
+      narrowed: false,
+    })
   })
 })
 

@@ -1,0 +1,28 @@
+apply:
+  - ../../templates/common.module-template.yaml
+
+product:
+  type: kmp/lib
+  platforms: [android, jvm]
+
+dependencies:
+  - $libs.kotlinx.datetime
+
+dependencies@jvm: [io.ktor:ktor-client-core:3.6.2, org.example:flow:1.0]
+
+settings:
+  kotlin:
+    serialization:
+      enabled: true
+      version: 1.13.0
+    compilerPlugins:
+      - id: dev.example.metro.compiler
+        dependency: dev.example.metro:compiler:1.6.0
+    ksp:
+      processors:
+        - $libs.room.compiler
+        - androidx.room3:room3-compiler:3.0.3
+  ktor:
+    enabled: true
+    version: 3.6.2
+  compose: enabled

@@ -1,0 +1,7 @@
+modules:
+  - app
+  - libs/*
+  - tools/missing   # listed but not on disk: skipped
+
+plugins:
+  - ./tools/gen

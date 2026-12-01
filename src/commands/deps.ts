@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { defineCommand, type KitContext } from '../cli/command'
 import { installDir } from '../config/load'
 import type { KitConfig } from '../config/schema'
@@ -16,6 +16,9 @@ import { isWorker, readWranglerConfig } from '../lib/worker'
  * A repo with no root package.json (a Kotlin toolchain app, whose packages install per directory)
  * has no workspace to ask: the same three commands then run in each target directory that has a
  * package.json and in kit's install dir, and a target name narrows the run.
+ *
+ * A Kotlin toolchain app also gets its Kotlin versions listed (src/lib/deps/kotlin.ts). That side
+ * is read-only: `update` and `latest` change npm packages alone.
  */
 
 // ── manifests ────────────────────────────────────────────────────────────────
@@ -199,12 +202,12 @@ export function depsScope(
 export function narrowDirs(
   scope: DepsScope,
   words: readonly string[],
-): { dirs: readonly DepsDir[]; rest: string[] } {
-  if (!scope.perDir) return { dirs: scope.dirs, rest: [...words] }
+): { dirs: readonly DepsDir[]; rest: string[]; narrowed: boolean } {
+  if (!scope.perDir) return { dirs: scope.dirs, rest: [...words], narrowed: false }
   const named = (d: DepsDir, w: string) => d.names.includes(w) || d.dir === w
   const rest = words.filter((w) => !scope.dirs.some((d) => named(d, w)))
   const picked = scope.dirs.filter((d) => words.some((w) => named(d, w)))
-  return { dirs: picked.length ? picked : scope.dirs, rest }
+  return { dirs: picked.length ? picked : scope.dirs, rest, narrowed: picked.length > 0 }
 }
 
 /** The nearest directory at or above `dir` (never the root) that has a package.json. */
@@ -399,29 +402,55 @@ export default defineCommand({
       ...all,
       dirs: all.dirs.filter((d) => detectPackageManager(join(root, d.dir), root) === 'bun'),
     }
-    if (!scope.dirs.length) {
+    const [first, ...others] = ctx.positionals
+    const sub = first === 'update' || first === 'latest' ? first : undefined
+    const words = sub ? others : ctx.positionals
+    // The Kotlin side of a toolchain app. Per directory, its `kotlin` targets name it.
+    const toolchain = config.toolchain ? resolve(root, config.toolchain.root) : undefined
+    const kotlinNames =
+      toolchain && scope.perDir
+        ? Object.keys(config.targets).filter((n) => config.targets[n]!.kind === 'kotlin')
+        : []
+    const kotlinNamed = words.some((w) => kotlinNames.includes(w))
+    const picked = narrowDirs(
+      scope,
+      words.filter((w) => !kotlinNames.includes(w)),
+    )
+    const { rest } = picked
+    if (sub && kotlinNamed) {
       throw new KitError(
-        all.dirs.length ? 'kit deps supports bun workspaces only' : 'No package.json to check',
-        all.dirs.length
-          ? undefined
-          : 'kit deps reads the root package.json, or each target directory that has one',
+        `kit deps ${sub} changes npm packages only`,
+        '`kit deps` lists Kotlin versions; it does not rewrite them yet',
         ExitCode.usage,
       )
     }
-    const [first, ...others] = ctx.positionals
-    const sub = first === 'update' || first === 'latest' ? first : undefined
-    const { dirs, rest } = narrowDirs(scope, sub ? others : ctx.positionals)
+    // Naming only the Kotlin side leaves no directory to ask bun about.
+    const dirs = kotlinNamed && !picked.narrowed ? [] : picked.dirs
+    const kotlin = toolchain !== undefined && !sub && (kotlinNamed || !picked.narrowed)
+    if (!dirs.length && !(kotlin && !rest.length)) {
+      const none = !all.dirs.length
+      throw new KitError(
+        none ? 'No package.json to check' : 'kit deps supports bun workspaces only',
+        none
+          ? toolchain
+            ? '`kit deps` lists Kotlin versions; it does not rewrite them yet'
+            : 'kit deps reads the root package.json, or each target directory that has one'
+          : undefined,
+        ExitCode.usage,
+      )
+    }
     const run: DepsRun = {
       ctx,
       root,
       perDir: scope.perDir,
       dirs: dirs.map((d) => d.dir),
+      toolchain: kotlin ? toolchain : undefined,
       after: (changed) => runAfter(ctx, root, planAfter(root, config, scope, changed)),
     }
     switch (sub) {
       case undefined:
         if (rest.length) {
-          const targets = scope.dirs.flatMap((d) => d.names)
+          const targets = [...scope.dirs.flatMap((d) => d.names), ...kotlinNames]
           throw new KitError(
             `Unknown deps command "${rest[0]}"`,
             scope.perDir
@@ -460,20 +489,31 @@ interface DepsRun {
   readonly perDir: boolean
   /** Repo-relative. */
   readonly dirs: readonly string[]
+  /** Absolute toolchain root when this run also lists the Kotlin versions. */
+  readonly toolchain?: string
   /** Run what the targets are owed for the packages moved in each directory. */
   readonly after: (changed: ReadonlyMap<string, readonly string[]>) => Promise<AfterResult[]>
 }
 
-async function list({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
+async function list({ ctx, root, perDir, dirs, toolchain }: DepsRun): Promise<void> {
   const { run, runCapture } = await import('../lib/proc')
   const { emitJson } = await import('../lib/log')
+  const { collectKotlinDeps, resolveKotlinDeps } = await import('../lib/deps/kotlin')
+  const declared = toolchain === undefined ? undefined : collectKotlinDeps(root, toolchain)
   if (ctx.flags.dryRun) {
-    if (ctx.flags.json) emitJson({ dryRun: true, cmd: OUTDATED_CMD, ...(perDir ? { dirs } : {}) })
-    else
-      for (const dir of dirs)
-        ctx.log.step(perDir ? `${OUTDATED_CMD.join(' ')}  (${dir})` : OUTDATED_CMD.join(' '))
+    if (ctx.flags.json) {
+      const kotlin = declared ? { kotlin: declared } : {}
+      emitJson({ dryRun: true, cmd: OUTDATED_CMD, ...(perDir ? { dirs } : {}), ...kotlin })
+      return
+    }
+    for (const dir of dirs) {
+      ctx.log.step(perDir ? `${OUTDATED_CMD.join(' ')}  (${dir})` : OUTDATED_CMD.join(' '))
+    }
+    if (declared) ctx.log.step(`look up ${declared.length} Kotlin versions in Maven metadata`)
     return
   }
+  // Maven lookups run while bun reports; a failed one is a row with an error, never a failed run.
+  const resolving = declared ? resolveKotlinDeps(declared) : undefined
   if (ctx.flags.json) {
     const found = []
     for (const dir of dirs) {
@@ -481,9 +521,11 @@ async function list({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
       found.push({ dir, ok: code === 0, outdated: outdatedRows(stdout), code })
     }
     const failed = found.find((f) => !f.ok)
+    const kotlin = resolving ? { kotlin: await resolving } : {}
     if (perDir) {
-      emitJson({ ok: !failed, dirs: found.map(({ dir, ok, outdated }) => ({ dir, ok, outdated })) })
-    } else emitJson({ ok: !failed, outdated: found[0]!.outdated })
+      const each = found.map(({ dir, ok, outdated }) => ({ dir, ok, outdated }))
+      emitJson({ ok: !failed, dirs: each, ...kotlin })
+    } else emitJson({ ok: !failed, outdated: found[0]!.outdated, ...kotlin })
     if (failed) process.exitCode = failed.code
     return
   }
@@ -492,6 +534,41 @@ async function list({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
     const code = await run(OUTDATED_CMD, { cwd: join(root, dir) })
     if (code !== 0) process.exitCode ||= code
   }
+  if (!resolving) return
+  ctx.log.step('Kotlin')
+  const rows = await resolving
+  const shown = ctx.flags.verbose ? rows.filter((r) => !r.error) : rows.filter(kotlinNewer)
+  if (shown.length) process.stdout.write(`${kotlinTable(shown)}\n`)
+  const failed = rows.filter((r) => r.error)
+  for (const r of failed) ctx.log.warn(`${r.name} ${r.current}: ${r.error}  (${r.file}: ${r.where})`)
+  const current = rows.length - failed.length - rows.filter(kotlinNewer).length
+  ctx.log.dim(`${current} up to date${ctx.flags.verbose ? '' : ' (--verbose lists them)'}`)
+}
+
+type KotlinRow = import('../lib/deps/kotlin').KotlinDepRow
+
+/** A row worth showing by default: a newer stable, or a prerelease past it. */
+const kotlinNewer = (r: KotlinRow) => !r.error && (r.outdated || r.prerelease !== undefined)
+
+/**
+ * Kotlin versions as a table shaped like `bun outdated`'s. `Stable` is blank when the current
+ * version is already the newest stable on its line; `Prerelease` is never an update kit suggests.
+ */
+export function kotlinTable(rows: readonly KotlinRow[]): string {
+  const cells = [
+    ['Dependency', 'Current', 'Stable', 'Prerelease', 'Declared in'],
+    ...rows.map((r) => [
+      r.name,
+      r.current,
+      r.outdated ? (r.stable ?? '') : '',
+      r.prerelease ?? '',
+      `${r.file}: ${r.where}`,
+    ]),
+  ]
+  const widths = cells[0]!.map((_, i) => Math.max(...cells.map((row) => row[i]!.length)))
+  const line = (row: string[]) => `| ${row.map((c, i) => c.padEnd(widths[i]!)).join(' | ')} |`
+  const rule = `|${widths.map((w) => '-'.repeat(w + 2)).join('|')}|`
+  return [line(cells[0]!), rule, ...cells.slice(1).map(line)].join('\n')
 }
 
 interface DirUpdate {
