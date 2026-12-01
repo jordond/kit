@@ -1,0 +1,23 @@
+[versions]
+# Not a dependency: nothing below references it.
+app-android-version = "0.1.0"
+room = "3.0.3"
+sqlite = "2.7.1"
+kotlinx-datetime = "0.8.0-0.6.x-compat"
+ksp = "2.3.0"
+unused = "9.9.9"
+
+[libraries]
+room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
+sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
+kermit = { module = "co.touchlab:kermit", version = "2.2.0" }
+kodio-core = { group = "dev.example.kodio", name = "core", version = "0.2.0-example.1" }
+guava = "com.google.guava:guava:33.4.0-jre"
+okio-bom = { module = "com.squareup.okio:okio-bom" }
+
+[plugins]
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version = "2.4.21" }
+shorthand = "dev.example.shorthand:1.2.3"

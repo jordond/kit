@@ -1,9 +1,7 @@
-// A Kotlin toolchain repo with no root package.json: npm packages install per directory.
+// A repo with no root package.json: npm packages install per directory (as a Kotlin toolchain app's do).
 export default {
   name: 'Dirs',
-  toolchain: { root: '.' },
   targets: {
-    app: { kind: 'kotlin', dir: '.' },
     api: { kind: 'worker', dir: 'api' },
     admin: { kind: 'vite', dir: 'admin' },
     site: { kind: 'astro', dir: 'site' },

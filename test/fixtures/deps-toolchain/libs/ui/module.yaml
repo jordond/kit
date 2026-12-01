@@ -1,0 +1,7 @@
+product: jvm/lib
+
+dependencies:
+  - co.touchlab:kermit:2.2.0
+
+test-dependencies:
+  - co.touchlab:kermit:2.2.0

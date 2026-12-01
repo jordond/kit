@@ -1,0 +1,32 @@
+apply:
+  - ../templates/common.module-template.yaml
+  - ../templates/missing.module-template.yaml
+
+product: android/app
+
+dependencies:
+  - //libs/core
+  - $libs.room.runtime
+  - $compose.preview
+  - ./local/path
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0   # raw coordinate
+
+dependencies@ios:
+  - org.jetbrains.skiko:skiko:0.9.4
+  - swiftPackage:
+      repository: "https://github.com/example/sentry-cocoa.git"
+      version: "9.36.0"
+      products: [ "Sentry" ]
+
+test-dependencies:
+  - org.jetbrains.kotlin:kotlin-test:2.4.21
+
+settings@android:
+  kotlin:
+    version: 2.4.20
+  compose:
+    version: 1.12.0
+
+test-settings:
+  ktor:
+    version: 3.6.2
