@@ -218,6 +218,58 @@ function manifestDirOf(dir: string, exists: (repoPath: string) => boolean): stri
   return undefined
 }
 
+// ── duplicates ───────────────────────────────────────────────────────────────
+
+/** A package bun.lock resolves twice: at the top level, and again under a dependent on another version. */
+export interface NestedCopy {
+  readonly name: string
+  /** The top-level version. */
+  readonly version: string
+  readonly nested: { parent: string; version: string }[]
+}
+
+/**
+ * Copies of `names` that bun.lock keeps under a dependent on a version other than the top-level
+ * one (`"astro/vite": ["vite@7.3.0", …]` next to `"vite": ["vite@8.0.1", …]`). After an update
+ * that is how a package stays on its old version for part of the tree. Line based: bun.lock is
+ * JSON with trailing commas, one package per line.
+ */
+export function nestedCopies(lock: string, names: readonly string[]): NestedCopy[] {
+  // A key is a path of package names; a scoped name is two `/`-separated parts.
+  const segments = (key: string) => key.match(/(?:@[^/]+\/)?[^/]+/g) ?? []
+  const found = new Map<string, { top?: string; nested: { parent: string; version: string }[] }>()
+  for (const line of lock.split('\n')) {
+    const m = line.match(/^\s+"([^"]+)":\s*\["([^"]+)"/)
+    if (!m) continue
+    const path = segments(m[1]!)
+    const name = path.at(-1)!
+    if (!names.includes(name)) continue
+    const version = m[2]!.slice(m[2]!.lastIndexOf('@') + 1)
+    const entry = found.get(name) ?? { nested: [] }
+    if (path.length === 1) entry.top = version
+    else entry.nested.push({ parent: path.slice(0, -1).join('/'), version })
+    found.set(name, entry)
+  }
+  return names.flatMap((name) => {
+    const entry = found.get(name)
+    const nested = entry?.nested.filter((n) => n.version !== entry.top) ?? []
+    return entry?.top !== undefined && nested.length ? [{ name, version: entry.top, nested }] : []
+  })
+}
+
+/** Warn about the packages just moved in `cwd` that its bun.lock still resolves twice. */
+function warnNestedCopies(ctx: KitContext, cwd: string, dir: string, names: readonly string[]): NestedCopy[] {
+  const lock = join(cwd, 'bun.lock')
+  if (!names.length || !existsSync(lock)) return []
+  const copies = nestedCopies(readFileSync(lock, 'utf8'), names)
+  for (const { name, version, nested } of copies) {
+    const kept = nested.map((n) => `${n.parent} keeps ${n.version}`).join(', ')
+    ctx.log.warn(`${name} ${version} is installed twice in ${join(dir, 'bun.lock')}: ${kept}`)
+    ctx.log.dim(`  › bun why ${name}  (in ${dir})`)
+  }
+  return copies
+}
+
 // ── after a change ───────────────────────────────────────────────────────────
 
 /** A command owed to a target because `kit deps` changed a package it installs. */
@@ -525,7 +577,7 @@ async function list({ ctx, root, perDir, dirs, toolchain }: DepsRun): Promise<vo
     if (perDir) {
       const each = found.map(({ dir, ok, outdated }) => ({ dir, ok, outdated }))
       emitJson({ ok: !failed, dirs: each, ...kotlin })
-    } else emitJson({ ok: !failed, outdated: found[0]!.outdated, ...kotlin })
+    } else emitJson({ ok: !failed, outdated: found[0]?.outdated ?? [], ...kotlin })
     if (failed) process.exitCode = failed.code
     return
   }
@@ -586,10 +638,17 @@ async function update({ ctx, root, perDir, dirs, after }: DepsRun): Promise<void
     done.push({ dir, ...(await updateDir(ctx, join(root, dir))) })
   }
   const failed = done.find((d) => !d.ok)
+  const duplicates = ctx.flags.dryRun
+    ? []
+    : done.flatMap((d) =>
+        d.ok
+          ? warnNestedCopies(ctx, join(root, d.dir), d.dir, d.packages).map((c) => ({ dir: d.dir, ...c }))
+          : [],
+      )
   const ran = await after(new Map(done.filter((d) => d.ok).map((d) => [d.dir, d.packages])))
   if (ctx.flags.json) {
     const doc = ({ ok, packages, cmds }: DirUpdate) => ({ ok, packages, ...(cmds ? { cmds } : {}) })
-    const hooks = ran.length ? { after: ran } : {}
+    const hooks = { ...(ran.length ? { after: ran } : {}), ...(duplicates.length ? { duplicates } : {}) }
     const ok = !failed && ran.every((r) => r.ok !== false)
     if (perDir) {
       const each = done.map((d) => ({ dir: d.dir, ...doc(d) }))
@@ -699,6 +758,7 @@ async function latest({ ctx, root, perDir, dirs, after }: DepsRun, names: string
   let failed = 0
   const restored: string[] = []
   const installed = new Map<string, string[]>()
+  const duplicates: (NestedCopy & { dir: string })[] = []
   for (const space of changed) {
     const { dir, files, rootManifest, pinned } = space
     for (const { path, manifest } of files) if (touched.has(path)) writeManifest(path, manifest)
@@ -713,12 +773,24 @@ async function latest({ ctx, root, perDir, dirs, after }: DepsRun, names: string
       restored.push(...repinned)
     }
     if (code !== 0) failed ||= code
-    else installed.set(dir, moved(space))
+    else {
+      installed.set(dir, moved(space))
+      const copies = warnNestedCopies(ctx, join(root, dir), dir, moved(space))
+      duplicates.push(...copies.map((c) => ({ dir, ...c })))
+    }
   }
   const ran = await after(installed)
   if (ctx.flags.json) {
     const ok = failed === 0 && ran.every((r) => r.ok !== false)
-    emitJson({ dryRun: false, ok, edits: shown, restored, ...scoped, ...(ran.length ? { after: ran } : {}) })
+    emitJson({
+      dryRun: false,
+      ok,
+      edits: shown,
+      restored,
+      ...scoped,
+      ...(ran.length ? { after: ran } : {}),
+      ...(duplicates.length ? { duplicates } : {}),
+    })
   }
   if (failed !== 0) process.exitCode = failed
 }

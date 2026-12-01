@@ -9,6 +9,7 @@ import {
   inRangeOutdated,
   manifestPaths,
   narrowDirs,
+  nestedCopies,
   nextRange,
   type OpenManifest,
   type PackageManifest,
@@ -306,5 +307,47 @@ describe('wranglerTypesScript', () => {
   test('a script that only checks the file is not it', () => {
     expect(wranglerTypesScript({ typecheck: 'wrangler types --check && tsc --noEmit' })).toBeUndefined()
     expect(wranglerTypesScript(undefined)).toBeUndefined()
+  })
+})
+
+const LOCK = `{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "site", "dependencies": { "astro": "^7.4.14", "vite": "^8.0.0" } } },
+  "packages": {
+    "@types/node": ["@types/node@24.1.0", "", {}, "sha512-a"],
+
+    "astro": ["astro@7.4.14", "", { "dependencies": { "vite": "^7.0.0" } }, "sha512-b"],
+
+    "node": ["node@1.0.0", "", {}, "sha512-c"],
+
+    "vite": ["vite@8.0.1", "", {}, "sha512-d"],
+
+    "astro/vite": ["vite@7.3.0", "", {}, "sha512-e"],
+
+    "@astrojs/check/@types/node": ["@types/node@22.9.0", "", {}, "sha512-f"],
+
+    "astro/vite/esbuild": ["esbuild@0.27.0", "", {}, "sha512-g"],
+  }
+}
+`
+
+describe('nestedCopies', () => {
+  test('finds a dependent that kept its own copy of a package on another version', () => {
+    expect(nestedCopies(LOCK, ['vite', 'astro'])).toEqual([
+      { name: 'vite', version: '8.0.1', nested: [{ parent: 'astro', version: '7.3.0' }] },
+    ])
+  })
+
+  test('reads scoped names as one segment: @types/node is not node', () => {
+    expect(nestedCopies(LOCK, ['node'])).toEqual([])
+    expect(nestedCopies(LOCK, ['@types/node'])).toEqual([
+      { name: '@types/node', version: '24.1.0', nested: [{ parent: '@astrojs/check', version: '22.9.0' }] },
+    ])
+  })
+
+  test('a nested copy on the same version, or a package with none, is not reported', () => {
+    expect(nestedCopies(LOCK.replace('vite@7.3.0', 'vite@8.0.1'), ['vite'])).toEqual([])
+    expect(nestedCopies(LOCK, ['esbuild'])).toEqual([])
+    expect(nestedCopies('', ['vite'])).toEqual([])
   })
 })
