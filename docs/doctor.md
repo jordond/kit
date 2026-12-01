@@ -4,6 +4,13 @@
 a repo with `mise.toml` warns when mise isn't installed or a pinned version differs, and a repo with
 `lefthook.yml` warns when lefthook isn't installed or `lefthook install` hasn't been run in the clone.
 
+The `bun` check warns when the bun on PATH, the `bun` pin in `mise.toml` and `packageManager` (or
+`devEngines.packageManager`) in package.json disagree. mise reads the first on a developer's machine and
+kit's [setup action](../.github/actions/setup/README.md) reads them in that order in CI, so two different
+pins mean CI and a laptop can run different buns, and a failure in one stays hidden in the other. The
+manifest is the one the action reads: the root package.json, else `.kit/package.json`. A range in
+`devEngines` is not compared.
+
 A repo with code under `.kit/` gets a `.kit code` check, warnings only: a `.kit/tsconfig.json` that sets
 nothing beyond `@jordond/kit/tsconfig.json`, a `paths` entry that pins zod (import `@jordond/kit/zod`
 instead), a `.kit/vite.config.ts` that is only kit's preset (delete it), and `typescript` or `vite-plus`

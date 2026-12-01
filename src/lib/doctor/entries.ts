@@ -9,7 +9,7 @@ import {
 } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { installDir } from '../../config/load'
+import { installDir, KIT_DIR } from '../../config/load'
 import type { KitConfig } from '../../config/schema'
 import { AGENTS_FILE, agentGuide, agentPlan, applyAgents, currentBlock, guideFacts } from '../agents'
 import { findChrome } from '../chrome'
@@ -47,7 +47,9 @@ import { SCHEME_HINT, schemeState } from '../release/scheme'
 import { androidVersionDrift, iosVersionDrift } from '../release/version'
 import { parseToml, readToml } from '../toml'
 import {
+  type BunPins,
   type Check,
+  bunPin,
   catalogPath,
   checkAdb,
   checkAndroidSdk,
@@ -184,6 +186,29 @@ export function doctorEntries(
     if (tools.node) detected.node = (await probe(['node', '--version']))?.output.trim().replace(/^v/, '')
     return checkMise(tools, detected, !!Bun.which('mise'))
   }
+  // The pins the setup action reads, in its order: mise.toml, then package.json, else .kit/package.json.
+  const bun = (): Check => {
+    const pins: BunPins = {}
+    try {
+      if (miseFile) {
+        pins.mise = parseMiseTools(readToml(join(root, miseFile)).tools).bun
+        pins.miseFile = miseFile
+      }
+    } catch {
+      // An unreadable mise.toml is the mise check's to report.
+    }
+    const manifest = ['package.json', `${KIT_DIR}/package.json`].find((f) => existsSync(join(root, f)))
+    try {
+      if (manifest) {
+        pins.packageManager = bunPin(JSON.parse(read(manifest) ?? '{}') as Record<string, unknown>)
+        pins.manifest = manifest
+      }
+    } catch {
+      // Likewise the package-json check's.
+    }
+    // kit's launcher starts `bun` from PATH, so the running bun is the one a shell finds.
+    return checkBun(Bun.version, pins)
+  }
   const lefthook = async (): Promise<Check> => {
     let hook: string | undefined
     if (lefthookFile) {
@@ -274,7 +299,7 @@ export function doctorEntries(
   }
 
   const entries: Entry[] = [
-    { id: 'bun', run: () => checkBun(Bun.version) },
+    { id: 'bun', run: bun },
     {
       id: 'kit',
       run: async () => {

@@ -184,6 +184,24 @@ describe('doctor', () => {
     expect(r.stderr).toContain('Add them under [versions]')
   })
 
+  test('bun: warns when PATH, mise.toml and packageManager disagree', async () => {
+    writeFileSync(join(fx.dir, '.env'), 'API_KEY=x\nOTHER_KEY=y\n')
+    writeFileSync(join(fx.dir, 'mise.toml'), '[tools]\nbun = "0.1.0"\n')
+    const pkg = join(fx.dir, 'package.json')
+    writeFileSync(
+      pkg,
+      JSON.stringify({ ...JSON.parse(readFileSync(pkg, 'utf8')), packageManager: 'bun@0.2.0' }),
+    )
+    const r = await fx.kit(['doctor', '--json'], { env: env() })
+    const bun = JSON.parse(r.stdout).checks.find((c: { id: string }) => c.id === 'bun')
+    expect(bun.status).toBe('warn')
+    expect(bun.detail).toBe(
+      `${Bun.version} on PATH, mise.toml pins 0.1.0, package.json packageManager pins 0.2.0`,
+    )
+    // A warning: it does not fail the run by itself.
+    expect(r.code).toBe(0)
+  })
+
   test('works outside a project', async () => {
     const r = await fx.kit(['doctor', '--json'], { cwd: '..' })
     expect(JSON.parse(r.stdout).checks.length).toBeGreaterThan(0)

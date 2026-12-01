@@ -3,7 +3,7 @@ description: Bun, the repo's dependencies, and optionally Java/Gradle, Ruby with
 
 inputs:
   bun-version:
-    description: Bun version. Empty reads package.json `packageManager` (bun@x) or `devEngines.packageManager`, else 1.3.14.
+    description: Bun version. Empty reads bun from mise.toml (with `mise`), then package.json `packageManager` (bun@x) or `devEngines.packageManager`, else 1.3.14.
     required: false
     default: ''
   java:
@@ -15,7 +15,7 @@ inputs:
     required: false
     default: 'false'
   mise:
-    description: "'true' installs the tools in mise.toml."
+    description: "'true' installs the tools in mise.toml, bun included when it is pinned there."
     required: false
     default: 'false'
   install:
@@ -33,33 +33,27 @@ runs:
         BUN_INPUT: ${{ inputs.bun-version }}
         JAVA_INPUT: ${{ inputs.java }}
         RUBY_INPUT: ${{ inputs.ruby }}
-      run: |
-        bun=$BUN_INPUT
-        manifest=package.json
-        [ -f "$manifest" ] || manifest=.kit/package.json
-        if [ -z "$bun" ] && [ -f "$manifest" ]; then
-          bun=$(jq -r '
-            (.packageManager // "" | select(startswith("bun@")) | sub("^bun@"; "") | sub("\\+.*$"; ""))
-            // ([.devEngines.packageManager] | flatten | map(select(.name == "bun")) | .[0].version // empty)
-            // empty' "$manifest")
-        fi
-        echo "bun=${bun:-1.3.14}" >> "$GITHUB_OUTPUT"
-        case $JAVA_INPUT in
-          false|'') ;;
-          true) echo "java=21" >> "$GITHUB_OUTPUT" ;;
-          *) echo "java=$JAVA_INPUT" >> "$GITHUB_OUTPUT" ;;
-        esac
-        case $RUBY_INPUT in
-          false|'') ;;
-          true) echo "ruby=3.4" >> "$GITHUB_OUTPUT" ;;
-          *) echo "ruby=$RUBY_INPUT" >> "$GITHUB_OUTPUT" ;;
-        esac
+        MISE_INPUT: ${{ inputs.mise }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-versions.sh"
 
     - if: inputs.mise == 'true'
       uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
-    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+    # A bun pinned in mise.toml is already installed: a second one from setup-bun would go first on PATH.
+    - if: steps.versions.outputs.bun-source != 'mise'
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version: ${{ steps.versions.outputs.bun }}
+    - name: Check bun
+      shell: bash
+      env:
+        BUN_SOURCE: ${{ steps.versions.outputs.bun-source }}
+        BUN_WANTED: ${{ steps.versions.outputs.bun }}
+      run: |
+        if ! command -v bun > /dev/null; then
+          echo "::error::bun is not on PATH. mise.toml pins bun $BUN_WANTED, but mise did not provide it; set the bun-version input to install it with setup-bun."
+          exit 1
+        fi
+        echo "bun $(bun --version) from $BUN_SOURCE (wanted $BUN_WANTED): $(command -v bun)"
 
     - if: inputs.install == 'true'
       name: Install dependencies
