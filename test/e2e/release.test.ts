@@ -500,4 +500,39 @@ exit 0`,
     expect(r.stderr).toContain('upload dSYMs failed after the upload')
     expect(sh(['git', 'tag'])).toBe('ios/v1.4.0+9')
   })
+
+  test('a failed store upload still uploads the dSYMs; no tag, exit 1', async () => {
+    f.script(
+      'bundle',
+      `echo "$*" >> "${laneLog}.argv"
+case "$*" in
+  *next_build*) echo KIT_NEXT_BUILD=9 ;;
+  *"ios build"*) echo KIT_ARTIFACT_IPA=/tmp/App.ipa; echo KIT_ARTIFACT_DSYM=/tmp/App.dSYM.zip ;;
+  *upload_testflight*) echo "uploaded, then the submit failed"; exit 1 ;;
+esac
+exit 0`,
+    )
+    const r = await run(['release', 'ios', '--track', 'internal', '--json'])
+    expect(r.code).toBe(1)
+    const doc = JSON.parse(r.stdout)
+    expect(doc).toMatchObject({ ok: false, uploaded: false, post: [{ title: 'upload dSYMs', ok: true }] })
+    expect(readFileSync(`${laneLog}.argv`, 'utf8')).toContain('ios upload_symbols')
+    expect(sh(['git', 'tag'])).toBe('')
+  })
+
+  test('a failed build uploads no dSYMs', async () => {
+    f.script(
+      'bundle',
+      `echo "$*" >> "${laneLog}.argv"
+case "$*" in
+  *next_build*) echo KIT_NEXT_BUILD=9 ;;
+  *"ios build"*) echo "no signing"; exit 1 ;;
+esac
+exit 0`,
+    )
+    const r = await run(['release', 'ios', '--track', 'internal', '--json'])
+    expect(r.code).toBe(1)
+    expect(JSON.parse(r.stdout)).toMatchObject({ ok: false, post: [] })
+    expect(readFileSync(`${laneLog}.argv`, 'utf8')).not.toContain('upload_symbols')
+  })
 })

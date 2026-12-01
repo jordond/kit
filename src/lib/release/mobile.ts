@@ -387,7 +387,10 @@ export async function releaseMobile(
   const out = outputDir()
   const artifacts: Record<string, string> = {}
   const steps: Step[] = []
-  /** After the tag: a failure here warns but doesn't fail a release the store already has. */
+  /**
+   * After the tag, or after a store lane that failed: a failure here warns but doesn't fail a release
+   * the store already has.
+   */
   const post: Step[] = []
   // kit.release bakes BuildConstants.IS_INTERNAL from KIT_INTERNAL (Gradle and the Xcode script phase
   // inherit it). A build promoted from internal to a later track keeps it. Always explicit: the lane
@@ -528,9 +531,29 @@ export async function releaseMobile(
     artifacts,
     uploaded: false,
   }
+  const runPost = async (after: string): Promise<StepResult[]> => {
+    if (!post.length) return []
+    const postResults = await runSteps([{ title: 'post', steps: post }], flags)
+    for (const p of postResults.filter((x) => !x.ok)) {
+      const msg = `${p.title} failed ${after}: ${p.error ?? ''}`
+      ctx.log.warn(msg)
+      if (onGitHubActions())
+        process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
+    }
+    return postResults
+  }
+  const postJson = (postResults: StepResult[]) =>
+    postResults.map((p) => ({ title: p.title, ok: p.ok, ms: Math.round(p.ms) }))
+
   // Steps skipped by an interrupt record no result, so count them too.
   if (failed(results) || results.length !== steps.length || interrupted()) {
-    if (flags.json) emitJson({ ...result, ok: false, results, ms: elapsed() })
+    // A store lane can fail with the binary already in the store (deliver uploads, then submits for
+    // review), so a build that reached the upload step still gets its symbols.
+    const reachedUpload = results.length === steps.length && results[0]?.ok === true && !interrupted()
+    const postResults = reachedUpload
+      ? await runPost('after the failed upload (the store may hold this build without its symbols)')
+      : []
+    if (flags.json) emitJson({ ...result, ok: false, results, post: postJson(postResults), ms: elapsed() })
     process.exitCode = summarize(`release ${platform}`, results, started)
     return
   }
@@ -554,19 +577,13 @@ export async function releaseMobile(
     }
   }
 
-  let postResults: StepResult[] = []
-  if (post.length) {
-    postResults = await runSteps([{ title: 'post', steps: post }], flags)
-    for (const p of postResults.filter((x) => !x.ok)) {
-      ctx.log.warn(`${p.title} failed after the upload (the release stands): ${p.error ?? ''}`)
-    }
-  }
+  const postResults = await runPost('after the upload (the release stands)')
 
   if (flags.json)
     emitJson({
       ...result,
       ok: true,
-      post: postResults.map((p) => ({ title: p.title, ok: p.ok, ms: Math.round(p.ms) })),
+      post: postJson(postResults),
       steps: stepTimings(results),
       ms: elapsed(),
     })
