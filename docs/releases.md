@@ -228,14 +228,19 @@ release: {
 },
 ```
 
-| Command                                                                         | Does                                                                                                                                                               |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `kit release metadata pull <ios\|android> [--screenshots] [--force]`            | Download the listing text; `--screenshots` also downloads the screenshots (Play: and the feature graphic and icon)                                                 |
-| `kit release metadata push <ios\|android> [--screenshots] [--only-screenshots]` | Upload the listing text; `--screenshots` also replaces the screenshots (Play: and the feature graphic and icon); `--only-screenshots` sends the images and no text |
+| Command                                                                                 | Does                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kit release metadata pull <ios\|android> [--screenshots] [--force]`                    | Download the listing text; `--screenshots` also downloads the screenshots (Play: and the feature graphic and icon)                                                                                                                                                             |
+| `kit release metadata push [ios\|android] [--all] [--screenshots] [--only-screenshots]` | Upload the listing text, to the platform named or, with none, to every platform that has `release.<platform>.metadata`; `--screenshots` (or `--all`) also replaces the screenshots (Play: and the feature graphic and icon); `--only-screenshots` sends the images and no text |
 
 - `push` never uploads a binary, submits for review, or changes a rollout or phased release. It asks
   before changing the public listing (`--yes` skips); `--dry-run` prints the files it would send and
   runs nothing.
+- `push` with no platform does iOS, then Android, in one run: both are checked before anything is
+  uploaded (a file one store would refuse stops both), one confirmation covers both, and a lane that
+  fails does not stop the other store's push (the run exits 1). `--json` is then
+  `{ action, dryRun, ok, platforms: [ … ] }` with one entry per platform in the single-platform
+  shape. `kit release metadata push --all` is the whole listing, text and screenshots, on both stores.
 - `pull` stops when what it would write has uncommitted changes (the text; with `--screenshots` the
   screenshots too); `--force` overwrites them. Without `--screenshots` local screenshots are left alone.
 - iOS `review_information/` (the App Review contact and the demo account's user and password, which
@@ -259,6 +264,8 @@ fr-FR locale to that version with no text in it; fill it in App Store Connect or
 before submitting.
 
 ```sh
+kit release metadata push --all --dry-run                    # both stores, text and images: check, upload nothing
+kit release metadata push --all                              # both stores, text and images
 kit release metadata push ios --only-screenshots --dry-run   # check the images, upload nothing
 kit release metadata push ios --only-screenshots
 kit release metadata push android --screenshots --yes

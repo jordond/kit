@@ -211,7 +211,7 @@ Usage
 Commands
   check   Validate the in-app product file offline: schema, store limits, ids, screenshots
   status  Compare the product file with App Store Connect, Google Play and RevenueCat; writes nothing
-  sync    Create and update in-app products in every store from the product file; never deletes
+  sync    Create and update in-app products in every store from the product file; deletes only with --replace-screenshots
 
 Options
   -h, --help     Show help
@@ -1516,7 +1516,7 @@ Options
 `;
 
 exports[`help kit iap sync --help 1`] = `
-"Create and update in-app products and subscriptions in every store from the product file; never deletes
+"Create and update in-app products and subscriptions in every store from the product file; deletes nothing but a review screenshot under --replace-screenshots
 
 Usage
   kit iap sync [options]
@@ -1526,19 +1526,22 @@ Examples
   kit iap sync
   kit iap sync --store play --yes
   kit iap sync --product membership_card --json --yes
+  kit iap sync --replace-screenshots --dry-run
+  kit iap sync --store apple --replace-screenshots
 
 Options
-  -h, --help                Show help
-  -V, --version             Show kit version
-      --json                Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run             Plan and run read-only steps; skip mutations
-  -y, --yes                 Accept confirmations (never skips prod)
-  -v, --verbose             Stream all child output
-  -q, --quiet               Errors and summary only
-      --bail                Stop at the first failure
-  -s, --store <string>      Only this store: apple, play or revenuecat; repeatable (default: every configured one)
-  -p, --product <string>    Only this product, subscription or offering id from the file; repeatable
-      --allow-price-change  Apply a changed subscription price to new subscribers (existing subscribers keep theirs)
+  -h, --help                 Show help
+  -V, --version              Show kit version
+      --json                 Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run              Plan and run read-only steps; skip mutations
+  -y, --yes                  Accept confirmations (never skips prod)
+  -v, --verbose              Stream all child output
+  -q, --quiet                Errors and summary only
+      --bail                 Stop at the first failure
+  -s, --store <string>       Only this store: apple, play or revenuecat; repeatable (default: every configured one)
+  -p, --product <string>     Only this product, subscription or offering id from the file; repeatable
+      --allow-price-change   Apply a changed subscription price to new subscribers (existing subscribers keep theirs)
+      --replace-screenshots  App Store Connect: delete a review screenshot that differs from the local file and upload the file; asks for "prod", which --yes does not skip
 
 "
 `;
@@ -1832,16 +1835,18 @@ Options
 `;
 
 exports[`help kit release metadata push --help 1`] = `
-"Upload the store listing text; --screenshots adds images. Never a binary or a review
+"Upload the store listing text, to one platform or (with none named) both; --all adds the screenshots. Never a binary or a review
 
 Usage
   kit release metadata push [options]
 
 Examples
+  kit release metadata push
+  kit release metadata push --all
   kit release metadata push ios
   kit release metadata push android --screenshots
   kit release metadata push ios --only-screenshots
-  kit release metadata push ios --dry-run
+  kit release metadata push --all --dry-run
   kit release metadata push android --yes
 
 Options
@@ -1853,6 +1858,7 @@ Options
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
+      --all               Push the text and the screenshots (the same as --screenshots)
       --screenshots       Also replace the screenshots (Play: and the feature graphic and icon)
       --only-screenshots  Replace the screenshots and leave the listing text as the store has it
 

@@ -122,7 +122,8 @@ export const builtins: BuiltinEntry[] = [
   },
   {
     path: ['iap', 'sync'],
-    description: 'Create and update in-app products in every store from the product file; never deletes',
+    description:
+      'Create and update in-app products in every store from the product file; deletes only with --replace-screenshots',
     group: 'Release',
     load: () => import('../commands/iap/sync'),
   },
@@ -135,7 +136,8 @@ export const builtins: BuiltinEntry[] = [
   },
   {
     path: ['release', 'metadata', 'push'],
-    description: 'Upload the store listing text; --screenshots adds images. Never a binary or a review',
+    description:
+      'Upload the store listing text, to one platform or both; --all adds images. Never a binary or a review',
     group: 'Release',
     load: () => import('../commands/release/metadata/push'),
   },

@@ -281,6 +281,125 @@ describe('kit release metadata push', () => {
     expect(readFileSync(laneLog, 'utf8')).toBe('')
   })
 
+  describe('with no platform: every configured one', () => {
+    test('--yes pushes iOS then Android, text only, in one run', async () => {
+      const r = await run(['release', 'metadata', 'push', '--yes', '--json'])
+      expect(r.code).toBe(0)
+      const doc = JSON.parse(r.stdout)
+      expect(doc).toMatchObject({ action: 'push', dryRun: false, ok: true })
+      expect(doc.platforms).toEqual([
+        {
+          platform: 'ios',
+          action: 'push',
+          dir: IOS_DIR,
+          screenshots: false,
+          files: IOS_TEXT,
+          images: [],
+          problems: [],
+          warnings: [],
+          ok: true,
+        },
+        {
+          platform: 'android',
+          action: 'push',
+          dir: ANDROID_DIR,
+          screenshots: false,
+          files: ANDROID_TEXT,
+          images: [],
+          problems: [],
+          warnings: [],
+          ok: true,
+        },
+      ])
+      const calls = lanes()
+      expect(calls.map(lane)).toEqual(['ios metadata_push', 'android metadata_push'])
+      for (const c of calls) {
+        expect(c.env).toMatchObject({ KIT_METADATA_SCREENSHOTS: '0', KIT_METADATA_TEXT: '1' })
+      }
+      expect(calls[0]!.env.KIT_IOS_BUNDLE_ID).toBe('app.example')
+      expect(real(calls[1]!.env.KIT_METADATA_PATH!)).toBe(real(join(f.dir, ANDROID_DIR)))
+    })
+
+    test('--all sends text and screenshots to both', async () => {
+      const r = await run(['release', 'metadata', 'push', '--all', '--yes', '--json'])
+      expect(r.code).toBe(0)
+      const doc = JSON.parse(r.stdout)
+      expect(doc.ok).toBe(true)
+      expect(doc.platforms.map((p: { files: string[] }) => p.files)).toEqual([
+        [...IOS_TEXT, IOS_SHOT],
+        [...ANDROID_TEXT, ...ANDROID_IMAGES],
+      ])
+      const calls = lanes()
+      expect(calls.map(lane)).toEqual(['ios metadata_push', 'android metadata_push'])
+      for (const c of calls) {
+        expect(c.env).toMatchObject({ KIT_METADATA_SCREENSHOTS: '1', KIT_METADATA_TEXT: '1' })
+      }
+    })
+
+    test('--all on one platform is --screenshots', async () => {
+      const r = await run(['release', 'metadata', 'push', 'android', '--all', '--yes', '--json'])
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout).files).toEqual([...ANDROID_TEXT, ...ANDROID_IMAGES])
+      expect(lanes().map(lane)).toEqual(['android metadata_push'])
+      expect(lanes()[0]!.env).toMatchObject({ KIT_METADATA_SCREENSHOTS: '1', KIT_METADATA_TEXT: '1' })
+    })
+
+    test('--all with --only-screenshots is a usage error', async () => {
+      const r = await run(['release', 'metadata', 'push', '--all', '--only-screenshots', '--yes'])
+      expect(r.code).toBe(2)
+      expect(r.stderr).toContain('--only-screenshots leaves the text out')
+      expect(lanes()).toEqual([])
+    })
+
+    test('--dry-run lists both platforms and runs nothing', async () => {
+      const r = await run(['release', 'metadata', 'push', '--all', '--dry-run'])
+      expect(r.code).toBe(0)
+      expect(r.stderr).toContain('to the App Store listing of app.example')
+      expect(r.stderr).toContain('to the Google Play listing of')
+      expect(r.stdout.trim().split('\n')).toEqual([...IOS_TEXT, IOS_SHOT, ...ANDROID_TEXT, ...ANDROID_IMAGES])
+      expect(lanes()).toEqual([])
+    })
+
+    test('one confirmation names both stores; off a terminal it refuses', async () => {
+      const r = await run(['release', 'metadata', 'push'])
+      expect(r.code).toBe(2)
+      expect(r.stderr).toContain('ios listing → App Store')
+      expect(r.stderr).toContain('android listing → Google Play')
+      expect(lanes()).toEqual([])
+    })
+
+    test('only the configured platform is pushed', async () => {
+      const file = join(f.dir, 'kit.config.ts')
+      writeFileSync(file, readFileSync(file, 'utf8').replace(`metadata: '${ANDROID_DIR}',`, ''))
+      const r = await run(['release', 'metadata', 'push', '--yes', '--json'])
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout).platforms.map((p: { platform: string }) => p.platform)).toEqual(['ios'])
+      expect(lanes().map(lane)).toEqual(['ios metadata_push'])
+    })
+
+    test('a problem on one platform stops both before any upload', async () => {
+      put(`${ANDROID_DIR}/en-US/images/phoneScreenshots/3_en-US.png`, png(1440, 2560, true))
+      const r = await run(['release', 'metadata', 'push', '--all', '--yes'])
+      expect(r.code).toBe(4)
+      expect(r.stderr).toContain('Google Play would refuse these images')
+      expect(lanes()).toEqual([])
+    })
+
+    test('a failing iOS lane does not stop the Android push; exit 1', async () => {
+      f.script(
+        'bundle',
+        `echo "$*" >> "${laneLog}.plain"; case "$*" in *"ios metadata_push"*) echo "deliver exploded"; exit 1 ;; esac; exit 0`,
+      )
+      const r = await run(['release', 'metadata', 'push', '--yes', '--json'])
+      expect(r.code).toBe(1)
+      const doc = JSON.parse(r.stdout)
+      expect(doc.ok).toBe(false)
+      expect(doc.platforms.map((p: { ok: boolean }) => p.ok)).toEqual([false, true])
+      expect(doc.platforms[0].result.output).toContain('deliver exploded')
+      expect(readFileSync(`${laneLog}.plain`, 'utf8')).toContain('android metadata_push')
+    })
+  })
+
   test('a failing lane exits 1 with ok: false', async () => {
     f.script('bundle', 'case "$*" in *metadata_push*) echo "deliver exploded"; exit 1 ;; esac; exit 0')
     const r = await run(['release', 'metadata', 'push', 'ios', '--yes', '--json'])
@@ -614,10 +733,23 @@ describe('kit release metadata push', () => {
     expect(lanes()[0]!.env.KIT_METADATA_TEXT).toBe('0')
   })
 
-  test('needs a platform', async () => {
-    const r = await run(['release', 'metadata', 'push', '--yes'])
+  test('a platform is ios or android; pull needs one, push with none takes every configured one', async () => {
+    const r = await run(['release', 'metadata', 'pull'])
     expect(r.code).toBe(2)
     expect(r.stderr).toContain('needs a platform: ios | android')
+    const push = await run(['release', 'metadata', 'push', 'web', '--yes'])
+    expect(push.code).toBe(2)
+    expect(push.stderr).toContain('(got "web")')
+    const file = join(f.dir, 'kit.config.ts')
+    const config = readFileSync(file, 'utf8')
+    writeFileSync(
+      file,
+      config.replace(`metadata: '${IOS_DIR}',`, '').replace(`metadata: '${ANDROID_DIR}',`, ''),
+    )
+    const none = await run(['release', 'metadata', 'push', '--yes'])
+    expect(none.code).toBe(2)
+    expect(none.stderr).toContain('No release.ios.metadata or release.android.metadata')
+    writeFileSync(file, config)
     const bad = await run(['release', 'metadata', 'pull', 'web'])
     expect(bad.code).toBe(2)
     expect(bad.stderr).toContain('(got "web")')
