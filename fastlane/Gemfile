@@ -12,7 +12,7 @@
 source "https://rubygems.org"
 
 # Bump deliberately: kit's Gemfile.lock is the single pin for every app.
-gem "fastlane", "~> 2.241.2"
+gem "fastlane", "~> 2.242.0"
 
 # dSYM upload (`ios upload_symbols`).
 gem "fastlane-plugin-sentry", "~> 2.8"
