@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.1 (2026-12-01)
+
+### Fixes
+
+- **release:** `kit release ios` and `kit release android` upload the dSYMs or the R8 mapping to Sentry also when the store lane fails after the build. A store lane can fail with the binary already in the store (`upload_appstore` uploads, then submits for review), and kit returned before the Sentry upload, so that build's reports had no symbols. The release still exits 1 and is not tagged. A build that fails, or an interrupt, uploads nothing. A failed symbol upload is now also a warning annotation on GitHub Actions, and `--json` reports `post` on a failed release.
+
 ## 0.20.0 (2026-12-01)
 
 ### Features
