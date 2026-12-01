@@ -11,6 +11,13 @@ pins mean CI and a laptop can run different buns, and a failure in one stays hid
 manifest is the one the action reads: the root package.json, else `.kit/package.json`. A range in
 `devEngines` is not compared.
 
+The `ios-scheme` check warns when the shared schemes folder of the configured Xcode project
+(`<project>/xcshareddata/xcschemes`, from `app.ios` or `release.ios`) holds scheme files but none named
+after the configured scheme, and names the file to rename or delete. `xcodebuild -scheme <scheme>` then
+fails with `does not contain a scheme named`, and in a [Kotlin toolchain](kotlin-toolchain.md) app
+nothing repairs it: the toolchain writes its scheme only into a folder that has none. A renamed copy
+(`ios.xcscheme` next to a configured `app`) is the usual cause.
+
 A repo with code under `.kit/` gets a `.kit code` check, warnings only: a `.kit/tsconfig.json` that sets
 nothing beyond `@jordond/kit/tsconfig.json`, a `paths` entry that pins zod (import `@jordond/kit/zod`
 instead), a `.kit/vite.config.ts` that is only kit's preset (delete it), and `typescript` or `vite-plus`

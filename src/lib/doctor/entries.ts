@@ -43,7 +43,7 @@ import { iapSecretNames } from '../iap/creds'
 import { storeTargets } from '../iap/model'
 import { onGitHubActions, releaseSecrets, renameHints } from '../release/creds'
 import { checkXcconfigOwnership as xcconfigClash, xcconfigApplies } from '../release/builtin-preflights'
-import { SCHEME_HINT, schemeState } from '../release/scheme'
+import { SCHEME_HINT, schemeState, strayScheme } from '../release/scheme'
 import { androidVersionDrift, iosVersionDrift } from '../release/version'
 import { parseToml, readToml } from '../toml'
 import {
@@ -449,7 +449,15 @@ export function doctorEntries(
     },
     {
       id: 'ios-scheme',
-      run: () => (config ? checkIosScheme(() => schemeState(root, config), SCHEME_HINT) : undefined),
+      run: () =>
+        config
+          ? checkIosScheme(
+              () => schemeState(root, config),
+              SCHEME_HINT,
+              () => strayScheme(root, config),
+              !!config.toolchain,
+            )
+          : undefined,
     },
     {
       id: 'xcconfig-ownership',

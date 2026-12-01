@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { KitConfig } from '../../config/schema'
 
@@ -74,6 +74,44 @@ export function schemeState(root: string, config: KitConfig): SchemeState | unde
     state: 'missing',
     problem: `release.ios.scheme "${ios.scheme}" is not a shared scheme: ${rel} does not exist, and ${ios.project} has no target named "${ios.scheme}" to write one for (targets: ${names}). fastlane would build the project's name instead.`,
   }
+}
+
+/** A schemes folder that holds scheme files, none of them the configured scheme's. */
+export interface StrayScheme {
+  /** Repo-relative schemes folder. */
+  dir: string
+  scheme: string
+  /** The `.xcscheme` files found there, sorted. */
+  found: string[]
+}
+
+/**
+ * The configured Xcode projects (`app.ios`, `release.ios`) whose shared schemes folder has scheme
+ * files but not `<scheme>.xcscheme`. `xcodebuild -scheme <scheme>` then fails with "does not contain a
+ * scheme named", and nothing writes the missing file: the Kotlin toolchain only fills an empty
+ * folder. A renamed copy of the scheme is the usual cause.
+ */
+export function strayScheme(root: string, config: KitConfig): StrayScheme | undefined {
+  const app = config.app?.ios
+  const release = config.release?.ios
+  const pairs = [
+    { project: app?.project ?? release?.project, scheme: app?.scheme ?? release?.scheme },
+    { project: release?.project, scheme: release?.scheme },
+  ]
+  for (const { project, scheme } of pairs) {
+    if (!project?.endsWith('.xcodeproj') || !scheme) continue
+    const dir = join(project, 'xcshareddata', 'xcschemes')
+    let found: string[]
+    try {
+      found = readdirSync(join(root, dir))
+        .filter((f) => f.endsWith('.xcscheme'))
+        .sort()
+    } catch {
+      continue
+    }
+    if (found.length && !found.includes(`${scheme}.xcscheme`)) return { dir, scheme, found }
+  }
+  return undefined
 }
 
 export const SCHEME_HINT =

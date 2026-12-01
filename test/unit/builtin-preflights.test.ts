@@ -9,7 +9,7 @@ import {
   checkSwiftPMLinkage,
   checkXcconfigOwnership,
 } from '../../src/lib/release/builtin-preflights'
-import { ensureScheme, nativeTargets, schemeState } from '../../src/lib/release/scheme'
+import { ensureScheme, nativeTargets, schemeState, strayScheme } from '../../src/lib/release/scheme'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -179,6 +179,43 @@ describe('ios scheme', () => {
     const p = builtinPreflights(root, config).find((x) => x.skipFlag === 'scheme')!
     expect(p.platforms).toEqual(['ios'])
     expect(() => p.check({ root, config } as never, {} as never)).toThrow('is not a shared scheme')
+  })
+
+  test('a scheme file under another name is a stray: the folder, the scheme and the files', () => {
+    const DIR = 'app/ios/App.xcodeproj/xcshareddata/xcschemes'
+    expect(strayScheme(repo({ [PBX]: pbx }), config)).toBeUndefined()
+    expect(strayScheme(repo({ [PBX]: pbx, [SCHEME]: '<Scheme/>' }), config)).toBeUndefined()
+    // Other schemes next to the configured one are fine.
+    expect(
+      strayScheme(repo({ [PBX]: pbx, [SCHEME]: '<Scheme/>', [`${DIR}/Extra.xcscheme`]: '' }), config),
+    ).toBeUndefined()
+    expect(
+      strayScheme(repo({ [PBX]: pbx, [`${DIR}/ios.xcscheme`]: '', [`${DIR}/notes.txt`]: '' }), config),
+    ).toEqual({ dir: DIR, scheme: 'App', found: ['ios.xcscheme'] })
+  })
+
+  test('doctor: a stray scheme warns and names the file to rename or delete', () => {
+    const stray = () => ({ dir: 'p/xcschemes', scheme: 'app', found: ['ios.xcscheme'] })
+    const creatable = () => ({ file: 'f', state: 'creatable' as const })
+    expect(checkIosScheme(creatable, 'h', stray, true)).toEqual({
+      id: 'ios-scheme',
+      label: 'iOS scheme',
+      status: 'warn',
+      detail: 'p/xcschemes has ios.xcscheme but no app.xcscheme',
+      hint: 'Rename p/xcschemes/ios.xcscheme to app.xcscheme, or delete it: the Kotlin toolchain builds with `-scheme app` and writes app.xcscheme only when the folder has no scheme',
+    })
+    // Without release.ios there is no scheme state, and the stray is still reported.
+    expect(checkIosScheme(() => undefined, 'h', stray)?.hint).toBe(
+      'Rename p/xcschemes/ios.xcscheme to app.xcscheme, or delete it: `xcodebuild -scheme app` fails without it',
+    )
+    const two = () => ({ dir: 'p', scheme: 'app', found: ['a.xcscheme', 'b.xcscheme'] })
+    expect(checkIosScheme(creatable, 'h', two)).toMatchObject({
+      detail: 'p has a.xcscheme, b.xcscheme but no app.xcscheme',
+    })
+    // A scheme that cannot be found or written still fails first.
+    expect(checkIosScheme(() => ({ file: 'f', state: 'missing', problem: 'nope' }), 'h', stray)?.status).toBe(
+      'fail',
+    )
   })
 
   test('doctor: ok when present or creatable, fail when neither, absent when not applicable', () => {

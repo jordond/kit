@@ -650,13 +650,36 @@ export function checkIosScheme(
     | { file: string; state: 'missing'; problem: string }
     | undefined,
   hint?: string,
+  stray?: () => { dir: string; scheme: string; found: string[] } | undefined,
+  toolchain = false,
 ): Check | undefined {
   const id = 'ios-scheme'
   const label = 'iOS scheme'
   try {
     const s = state()
+    if (s?.state === 'missing') return { id, label, status: 'fail', detail: s.problem, hint }
+    // Scheme files, none of them the configured one: xcodebuild cannot find the scheme, and the
+    // toolchain will not write it into a folder that already has one.
+    const other = stray?.()
+    if (other) {
+      const want = `${other.scheme}.xcscheme`
+      const one = other.found.length === 1
+      const files = other.found.join(', ')
+      return {
+        id,
+        label,
+        status: 'warn',
+        detail: `${other.dir} has ${files} but no ${want}`,
+        hint:
+          (one
+            ? `Rename ${other.dir}/${other.found[0]} to ${want}, or delete it`
+            : `Rename one of them to ${want}, or delete them`) +
+          (toolchain
+            ? `: the Kotlin toolchain builds with \`-scheme ${other.scheme}\` and writes ${want} only when the folder has no scheme`
+            : `: \`xcodebuild -scheme ${other.scheme}\` fails without it`),
+      }
+    }
     if (!s) return undefined
-    if (s.state === 'missing') return { id, label, status: 'fail', detail: s.problem, hint }
     if (s.state === 'present') return { id, label, status: 'ok', detail: s.file }
     return { id, label, status: 'ok', detail: `${s.file} is not on disk; \`kit release ios\` writes it` }
   } catch (e) {
