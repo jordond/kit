@@ -1,0 +1,7 @@
+{
+  "name": "dirs-site",
+  "private": true,
+  "dependencies": {
+    "astro": "^6.0.0"
+  }
+}

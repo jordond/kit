@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fake Kotlin toolchain wrapper.
+kotlin_cli_version=0.14.1
+exit 0
