@@ -78,6 +78,12 @@ const target = z
     paths: z.array(z.string()).optional(),
     ...verbOverrides,
     deploy: deploy.optional(),
+    /**
+     * Commands `kit deps update` and `kit deps latest` run in `dir` after they changed a package the
+     * target installs (regenerate types, rebuild a lockfile-derived file). `false` turns off the
+     * default: a Worker's own `wrangler types` script after a wrangler change.
+     */
+    afterDeps: command.optional(),
   })
   .strict()
 export type TargetConfig = z.output<typeof target>

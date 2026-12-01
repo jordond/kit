@@ -37,3 +37,34 @@ changed) to `{ dryRun, ok, edits, restored }`, with each edit's `path` relative 
 
 A repo with a root package.json is one bun workspace: `kit deps` runs once at the root, takes no target
 names, and its `--json` has no `dirs`.
+
+## After a change
+
+Some files are generated from an installed package and go stale when it moves: a wrangler bump makes
+`wrangler types --check` fail until `worker-configuration.d.ts` is regenerated. `update` and `latest`
+finish by running what each target is owed for the packages they moved.
+
+`afterDeps` on a target is a command (or a list) run in the target's `dir` after `kit deps` changed any
+package in the directory the target installs from:
+
+```ts
+targets: {
+  api: { kind: 'worker', dir: 'api', afterDeps: 'bun run types' },
+  site: { kind: 'astro', dir: 'site', afterDeps: ['bun run sync', 'bun run build:icons'] },
+},
+```
+
+A target with no `afterDeps` gets one default, in a repo with no root package.json: when wrangler moved
+and the target is a Worker (kind `worker`, or any kind with a wrangler config in its `dir`), kit runs the
+target's own script that calls `wrangler types`, whatever it is named. A script that passes `--check` is
+not that script. When the target has no such script, kit runs nothing and prints the command to type
+(`cd admin && bun x wrangler types`), because only the repo's script knows the flags the committed file
+was written with. `afterDeps: false` turns the default off.
+
+A repo with a root package.json runs `afterDeps` commands only, for every target that sets one, after
+any change.
+
+"Moved" means the packages kit itself changed: the in-range ones `update` named, and the ones `latest`
+rewrote a range for. A command that fails makes `kit deps` exit with its code. `--dry-run` lists the
+commands without running them, and `--json` reports them as
+`after: [{ target, dir, cmd, ran, ok? }]`, where `ran: false` is a command kit only printed.

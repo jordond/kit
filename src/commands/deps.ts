@@ -4,7 +4,8 @@ import { defineCommand, type KitContext } from '../cli/command'
 import { installDir } from '../config/load'
 import type { KitConfig } from '../config/schema'
 import { KIT_TARGET } from '../lib/kit-target'
-import { detectPackageManager, installDirOf } from '../lib/pm'
+import { detectPackageManager, installDirOf, packageScripts } from '../lib/pm'
+import { isWorker, readWranglerConfig } from '../lib/worker'
 
 /**
  * `kit deps [update|latest]`, ported from brewd `cli deps` (+ `lib/manifests.ts`). What is out of
@@ -214,6 +215,97 @@ function manifestDirOf(dir: string, exists: (repoPath: string) => boolean): stri
   return undefined
 }
 
+// ── after a change ───────────────────────────────────────────────────────────
+
+/** A command owed to a target because `kit deps` changed a package it installs. */
+export interface AfterStep {
+  readonly target: string
+  /** Repo-relative directory it runs in: the target's `dir`. */
+  readonly dir: string
+  /** The command as a person types it in `dir`. */
+  readonly shown: string
+  /** Absent when kit only names the command: there is no script of the repo's to trust with the flags. */
+  readonly cmd?: string[]
+}
+
+/**
+ * The script that writes a Worker's generated types: one that runs `wrangler types` without
+ * `--check`, whatever it is called. Its flags decide what the committed file holds, so it is the
+ * only safe way to regenerate.
+ */
+export function wranglerTypesScript(scripts: Record<string, string> | undefined): string | undefined {
+  return Object.keys(scripts ?? {}).find(
+    (name) => /\bwrangler\s+types\b/.test(scripts![name]!) && !/--check\b/.test(scripts![name]!),
+  )
+}
+
+/**
+ * What to run once packages moved. `changed` maps an install directory to the packages kit moved
+ * there. A target's `afterDeps` commands run after any change in its install directory. Without
+ * one, a Worker target whose wrangler moved gets its types script, or the command to type when it
+ * has none; that default applies per directory only (a workspace root gets explicit hooks alone).
+ */
+export function planAfter(
+  root: string,
+  config: Pick<KitConfig, 'targets'>,
+  scope: DepsScope,
+  changed: ReadonlyMap<string, readonly string[]>,
+): AfterStep[] {
+  const steps: AfterStep[] = []
+  const add = (step: AfterStep) => {
+    if (!steps.some((s) => s.dir === step.dir && s.shown === step.shown)) steps.push(step)
+  }
+  for (const [target, t] of Object.entries(config.targets ?? {})) {
+    const at = scope.perDir ? scope.dirs.find((d) => d.names.includes(target))?.dir : '.'
+    const packages = at === undefined ? undefined : changed.get(at)
+    if (!packages?.length || t.afterDeps === false) continue
+    const dir = join(t.dir, '.')
+    if (t.afterDeps !== undefined) {
+      for (const shown of [t.afterDeps].flat()) add({ target, dir, shown, cmd: ['sh', '-c', shown] })
+      continue
+    }
+    if (!scope.perDir || !packages.includes('wrangler') || !isWorker(root, t)) continue
+    const script = wranglerTypesScript(packageScripts(join(root, dir)))
+    if (script) add({ target, dir, shown: `bun run ${script}`, cmd: ['bun', 'run', script] })
+    else if (readWranglerConfig(join(root, dir))) add({ target, dir, shown: 'bun x wrangler types' })
+  }
+  return steps
+}
+
+interface AfterResult {
+  target: string
+  dir: string
+  cmd: string
+  ran: boolean
+  ok?: boolean
+}
+
+/** Run the steps in order; a step with no command is printed for the person to run. */
+async function runAfter(ctx: KitContext, root: string, steps: readonly AfterStep[]): Promise<AfterResult[]> {
+  const { run, runToStderr } = await import('../lib/proc')
+  const results: AfterResult[] = []
+  for (const { target, dir, shown, cmd } of steps) {
+    const base = { target, dir, cmd: shown }
+    if (!cmd) {
+      ctx.log.warn(`wrangler changed in ${dir} and no script regenerates its types`)
+      ctx.log.dim(`  › cd ${dir} && ${shown}`)
+      results.push({ ...base, ran: false })
+    } else if (ctx.flags.dryRun) {
+      if (!ctx.flags.json) ctx.log.step(`${shown}  (${dir})`)
+      results.push({ ...base, ran: false })
+    } else {
+      ctx.log.step(`${shown}  (${dir})`)
+      const code = await (ctx.flags.json ? runToStderr : run)(cmd, { cwd: join(root, dir) })
+      if (code !== 0) {
+        ctx.log.error(`${shown} failed in ${dir}`, `cd ${dir} && ${shown}`)
+        process.exitCode ||= code
+      }
+      results.push({ ...base, ran: true, ok: code === 0 })
+    }
+  }
+  return results
+}
+
 // ── command ──────────────────────────────────────────────────────────────────
 
 const OUTDATED_CMD = ['bun', 'outdated', '--filter', '*']
@@ -319,7 +411,13 @@ export default defineCommand({
     const [first, ...others] = ctx.positionals
     const sub = first === 'update' || first === 'latest' ? first : undefined
     const { dirs, rest } = narrowDirs(scope, sub ? others : ctx.positionals)
-    const run: DepsRun = { ctx, root, perDir: scope.perDir, dirs: dirs.map((d) => d.dir) }
+    const run: DepsRun = {
+      ctx,
+      root,
+      perDir: scope.perDir,
+      dirs: dirs.map((d) => d.dir),
+      after: (changed) => runAfter(ctx, root, planAfter(root, config, scope, changed)),
+    }
     switch (sub) {
       case undefined:
         if (rest.length) {
@@ -362,6 +460,8 @@ interface DepsRun {
   readonly perDir: boolean
   /** Repo-relative. */
   readonly dirs: readonly string[]
+  /** Run what the targets are owed for the packages moved in each directory. */
+  readonly after: (changed: ReadonlyMap<string, readonly string[]>) => Promise<AfterResult[]>
 }
 
 async function list({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
@@ -401,7 +501,7 @@ interface DirUpdate {
   code: number
 }
 
-async function update({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
+async function update({ ctx, root, perDir, dirs, after }: DepsRun): Promise<void> {
   const { emitJson } = await import('../lib/log')
   const done: (DirUpdate & { dir: string })[] = []
   for (const dir of dirs) {
@@ -409,11 +509,15 @@ async function update({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
     done.push({ dir, ...(await updateDir(ctx, join(root, dir))) })
   }
   const failed = done.find((d) => !d.ok)
+  const ran = await after(new Map(done.filter((d) => d.ok).map((d) => [d.dir, d.packages])))
   if (ctx.flags.json) {
     const doc = ({ ok, packages, cmds }: DirUpdate) => ({ ok, packages, ...(cmds ? { cmds } : {}) })
+    const hooks = ran.length ? { after: ran } : {}
+    const ok = !failed && ran.every((r) => r.ok !== false)
     if (perDir) {
-      emitJson({ dryRun: ctx.flags.dryRun, ok: !failed, dirs: done.map((d) => ({ dir: d.dir, ...doc(d) })) })
-    } else emitJson({ dryRun: ctx.flags.dryRun, ...doc(done[0]!) })
+      const each = done.map((d) => ({ dir: d.dir, ...doc(d) }))
+      emitJson({ dryRun: ctx.flags.dryRun, ok, dirs: each, ...hooks })
+    } else emitJson({ dryRun: ctx.flags.dryRun, ...doc(done[0]!), ...(ran.length ? { ok } : {}), ...hooks })
   }
   if (failed) process.exitCode = failed.code
 }
@@ -467,7 +571,7 @@ async function updateDir(ctx: KitContext, cwd: string): Promise<DirUpdate> {
   return { ok: code === 0, packages: names, code }
 }
 
-async function latest({ ctx, root, perDir, dirs }: DepsRun, names: string[]): Promise<void> {
+async function latest({ ctx, root, perDir, dirs, after }: DepsRun, names: string[]): Promise<void> {
   const pc = (await import('picocolors')).default
   const { ExitCode, KitError } = await import('../lib/errors')
   const { emitJson } = await import('../lib/log')
@@ -504,13 +608,22 @@ async function latest({ ctx, root, perDir, dirs }: DepsRun, names: string[]): Pr
   const touched = new Set(edits.map((e) => e.path))
   const changed = spaces.filter((s) => s.files.some((f) => touched.has(f.path)))
   const scoped = perDir ? { dirs: changed.map((s) => s.dir) } : {}
+  // The packages each directory's manifests now declare differently.
+  const moved = (s: (typeof spaces)[number]) => [
+    ...new Set(edits.filter((e) => s.files.some((f) => f.path === e.path)).map((e) => e.name)),
+  ]
   if (ctx.flags.dryRun) {
-    if (ctx.flags.json) emitJson({ dryRun: true, edits: shown, ...scoped })
+    const planned = await after(new Map(changed.map((s) => [s.dir, moved(s)])))
+    if (ctx.flags.json) {
+      emitJson({ dryRun: true, edits: shown, ...scoped, ...(planned.length ? { after: planned } : {}) })
+    }
     return
   }
   let failed = 0
   const restored: string[] = []
-  for (const { dir, files, rootManifest, pinned } of changed) {
+  const installed = new Map<string, string[]>()
+  for (const space of changed) {
+    const { dir, files, rootManifest, pinned } = space
     for (const { path, manifest } of files) if (touched.has(path)) writeManifest(path, manifest)
     if (perDir) ctx.log.step(`bun install  (${dir})`)
     // --json: bun's output goes to stderr and the one document comes last.
@@ -523,7 +636,12 @@ async function latest({ ctx, root, perDir, dirs }: DepsRun, names: string[]): Pr
       restored.push(...repinned)
     }
     if (code !== 0) failed ||= code
+    else installed.set(dir, moved(space))
   }
-  if (ctx.flags.json) emitJson({ dryRun: false, ok: failed === 0, edits: shown, restored, ...scoped })
+  const ran = await after(installed)
+  if (ctx.flags.json) {
+    const ok = failed === 0 && ran.every((r) => r.ok !== false)
+    emitJson({ dryRun: false, ok, edits: shown, restored, ...scoped, ...(ran.length ? { after: ran } : {}) })
+  }
   if (failed !== 0) process.exitCode = failed
 }
