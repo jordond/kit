@@ -16,6 +16,7 @@ import {
   restoreCatalogRefs,
   setCatalogRange,
   setDeclaredRange,
+  wranglerTypesScript,
 } from '../../src/commands/deps'
 
 // Ported from brewd lib/manifests.test.ts and commands/deps.test.ts.
@@ -287,5 +288,18 @@ describe('narrowDirs', () => {
   test('a workspace root reads no target names', () => {
     const rootOnly = { perDir: false, dirs: [{ dir: '.', names: [] }] }
     expect(narrowDirs(rootOnly, ['api', 'zod'])).toEqual({ dirs: rootOnly.dirs, rest: ['api', 'zod'] })
+  })
+})
+
+describe('wranglerTypesScript', () => {
+  test('finds the script that writes the types by what it runs, not by its name', () => {
+    expect(
+      wranglerTypesScript({ dev: 'wrangler dev', 'gen:env': 'wrangler types --strict-vars false' }),
+    ).toBe('gen:env')
+  })
+
+  test('a script that only checks the file is not it', () => {
+    expect(wranglerTypesScript({ typecheck: 'wrangler types --check && tsc --noEmit' })).toBeUndefined()
+    expect(wranglerTypesScript(undefined)).toBeUndefined()
   })
 })

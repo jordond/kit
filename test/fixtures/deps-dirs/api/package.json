@@ -2,7 +2,7 @@
   "name": "dirs-api",
   "private": true,
   "scripts": {
-    "types": "wrangler types --strict-vars false",
+    "gen:env": "wrangler types --strict-vars false",
     "typecheck": "wrangler types --strict-vars false --check && tsc --noEmit"
   },
   "dependencies": {

@@ -24,7 +24,7 @@ beforeEach(() => {
   fx.script(
     'bun',
     `case "$1" in
-  outdated|update|install)
+  outdated|update|install|run)
     printf '%s %s\\n' "$(basename "$PWD")" "$*" >> "${fx.dir}/.bun.log"
     if [ ! -f package.json ]; then
       echo 'error: missing package.json, nothing outdated' >&2
@@ -128,6 +128,10 @@ describe('deps without a root package.json', () => {
         { dir: 'packages/shared', ok: true, packages: [] },
         { dir: '.kit', ok: true, packages: [] },
       ],
+      after: [
+        { target: 'api', dir: 'api', cmd: 'bun run gen:env', ran: true, ok: true },
+        { target: 'admin', dir: 'admin', cmd: 'bun x wrangler types', ran: false },
+      ],
     })
     expect(bunCalls().filter((c) => !c.includes('outdated'))).toEqual([
       'api update',
@@ -139,6 +143,7 @@ describe('deps without a root package.json', () => {
       'site update',
       'site update astro',
       'site install',
+      'api run gen:env',
     ])
   })
 
@@ -170,7 +175,7 @@ describe('deps without a root package.json', () => {
     expect(r.code).toBe(0)
     expect(pkg('api').devDependencies!.wrangler).toBe('^5.0.0')
     expect(pkg('admin').devDependencies!.wrangler).toBe('^5.0.0')
-    expect(bunCalls()).toEqual(['api install', 'admin install'])
+    expect(bunCalls()).toEqual(['api install', 'admin install', 'api run gen:env'])
     expect(r.stderr).toContain('api/package.json devDependencies')
   })
 
@@ -189,9 +194,10 @@ describe('deps without a root package.json', () => {
       ],
       restored: [],
       dirs: ['api'],
+      after: [{ target: 'api', dir: 'api', cmd: 'bun run gen:env', ran: true, ok: true }],
     })
     expect(pkg('admin').devDependencies!.wrangler).toBe('^4.170.0')
-    expect(bunCalls()).toEqual(['api install'])
+    expect(bunCalls()).toEqual(['api install', 'api run gen:env'])
   })
 
   test('latest --dry-run writes nothing', async () => {
@@ -230,5 +236,89 @@ describe('deps without a root package.json', () => {
     expect(bunCalls()).toEqual([`${fx.dir.split('/').pop()} outdated --filter *`])
     // Target names are not read there: the first word is the subcommand, as before.
     expect((await fx.kit(['deps', 'api'])).code).toBe(2)
+  })
+})
+
+describe('after a change', () => {
+  const config = (edit: (text: string) => string) =>
+    writeFileSync(root('kit.config.ts'), edit(readFileSync(root('kit.config.ts'), 'utf8')))
+
+  test('a wrangler bump runs the target script that writes the types, whatever its name', async () => {
+    const r = await fx.kit(['deps', 'latest', 'wrangler', 'api'], { env: env() })
+    expect(r.code).toBe(0)
+    // `typecheck` runs `wrangler types --check`: it verifies the file and is never the one to run.
+    expect(bunCalls()).toEqual(['api install', 'api run gen:env'])
+    expect(r.stderr).toContain('bun run gen:env  (api)')
+  })
+
+  test('a worker with no such script gets the exact command, and nothing is run for it', async () => {
+    const r = await fx.kit(['deps', 'latest', 'wrangler', 'admin'], { env: env() })
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('wrangler changed in admin')
+    expect(r.stderr).toContain('cd admin && bun x wrangler types')
+    expect(bunCalls()).toEqual(['admin install'])
+  })
+
+  test('another package moving does not regenerate types', async () => {
+    expect((await fx.kit(['deps', 'latest', 'hono'], { env: env() })).code).toBe(0)
+    expect(bunCalls()).toEqual(['api install'])
+  })
+
+  test('afterDeps: the target command runs in its dir after any change there, and only then', async () => {
+    config((t) => t.replace("dir: 'site' }", "dir: 'site', afterDeps: 'echo \"$PWD\" > .hook' }"))
+    const r = await fx.kit(['deps', 'update', '--json'])
+    expect(r.code).toBe(0)
+    expect(readFileSync(root('site/.hook'), 'utf8').trim()).toEndWith('/site')
+    expect(JSON.parse(r.stdout).after).toContainEqual({
+      target: 'site',
+      dir: 'site',
+      cmd: 'echo "$PWD" > .hook',
+      ran: true,
+      ok: true,
+    })
+    // Nothing was in range in packages/shared: a hook there would not have run.
+    config((t) => t.replace("dir: 'packages/shared' }", "dir: 'packages/shared', afterDeps: 'touch .hook' }"))
+    expect((await fx.kit(['deps', 'update'])).code).toBe(0)
+    expect(existsSync(root('packages/shared/.hook'))).toBe(false)
+  })
+
+  test('afterDeps replaces the wrangler default; false turns it off', async () => {
+    config((t) => t.replace("dir: 'api' }", "dir: 'api', afterDeps: ['touch .one', 'touch .two'] }"))
+    expect((await fx.kit(['deps', 'latest', 'wrangler', 'api'], { env: env() })).code).toBe(0)
+    expect(existsSync(root('api/.one')) && existsSync(root('api/.two'))).toBe(true)
+    expect(bunCalls()).toEqual(['api install'])
+    config((t) => t.replace("afterDeps: ['touch .one', 'touch .two']", 'afterDeps: false'))
+    expect((await fx.kit(['deps', 'latest', 'wrangler', 'api'], { env: env() })).code).toBe(0)
+    expect(bunCalls()).toEqual(['api install', 'api install'])
+  })
+
+  test('a failing hook fails the run and names the command to rerun', async () => {
+    config((t) => t.replace("dir: 'site' }", "dir: 'site', afterDeps: 'exit 7' }"))
+    const r = await fx.kit(['deps', 'update', 'site'])
+    expect(r.code).toBe(7)
+    expect(r.stderr).toContain('exit 7 failed in site')
+  })
+
+  test('--dry-run lists the commands and runs none', async () => {
+    const r = await fx.kit(['deps', 'latest', 'wrangler', '--dry-run', '--json'], { env: env() })
+    expect(JSON.parse(r.stdout).after).toEqual([
+      { target: 'api', dir: 'api', cmd: 'bun run gen:env', ran: false },
+      { target: 'admin', dir: 'admin', cmd: 'bun x wrangler types', ran: false },
+    ])
+    expect(bunCalls()).toEqual([])
+  })
+
+  test('a workspace root runs afterDeps commands only: no wrangler default there', async () => {
+    writeFileSync(
+      root('package.json'),
+      '{ "name": "ws", "workspaces": ["api"], "devDependencies": { "wrangler": "^4.170.0" } }\n',
+    )
+    const plain = await fx.kit(['deps', 'latest', 'wrangler', '--json'], { env: env() })
+    expect(plain.code).toBe(0)
+    expect(JSON.parse(plain.stdout).after).toBeUndefined()
+    expect(bunCalls().filter((c) => c.includes(' run '))).toEqual([])
+    config((t) => t.replace("dir: 'api' }", "dir: 'api', afterDeps: 'touch .hook' }"))
+    expect((await fx.kit(['deps', 'latest', 'wrangler'], { env: env() })).code).toBe(0)
+    expect(existsSync(root('api/.hook'))).toBe(true)
   })
 })

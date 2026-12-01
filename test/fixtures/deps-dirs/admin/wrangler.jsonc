@@ -1,0 +1,2 @@
+// A Vite app served by a Worker of its own.
+{ "name": "dirs-admin" }
