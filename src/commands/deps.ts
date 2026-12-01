@@ -374,6 +374,8 @@ export function inRangeOutdated(table: string): string[] {
   for (const row of table.split('\n')) {
     const [, name, current, update] = row.split('|').map((cell) => cell.trim())
     if (name === undefined || update === undefined || name === 'Package') continue
+    // bun 1.4 rules off each row with a row of dashes, one cell per column.
+    if (/^-+$/.test(name)) continue
     if (current === update) continue
     names.add(name.replace(/ \(dev\)$/, ''))
   }
