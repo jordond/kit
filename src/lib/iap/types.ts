@@ -18,6 +18,8 @@ export interface StatusRow {
   sync: SyncState
   /** For `differs`: which fields. */
   fields?: string[]
+  /** `--replace-screenshots`: review screenshots the plan leaves alone, by Apple product id, and why. */
+  skippedScreenshots?: { id: string; reason: string }[]
   /** The store's own state (MISSING_METADATA, ACTIVE, DRAFT, attached …). */
   storeState?: string
   notes?: string[]
@@ -38,8 +40,10 @@ export interface ActionResult {
   id: string
   kind: string
   ok: boolean
-  /** Not run because an earlier action of the same id failed. */
+  /** Not run: an earlier action of the same id failed, or the store refused it (`reason`). */
   skipped?: boolean
+  /** Why the store refused the action; nothing changed, and the product's other actions still ran. */
+  reason?: string
   error?: string
 }
 
@@ -59,6 +63,29 @@ export interface StoreAdapter<Desired, Observed, A extends Action = Action> {
   /** Optional read-only pass over the plan (Apple: resolve price points); may turn actions into errors. */
   prepare?(actions: A[], observed: Observed): Promise<A[]>
   apply(action: A): Promise<void>
+}
+
+/** `--replace-screenshots`: delete the review screenshot in App Store Connect, then upload the file's. */
+export const REPLACE_SCREENSHOT_KIND = 'replace-screenshot'
+
+/** What a replace action carries, for one-time products and subscription plans alike. */
+export interface ReplaceScreenshotPayload {
+  /** The Apple product id the screenshot belongs to (a plan's, for a subscription). */
+  productId: string
+  /** The screenshot resource to delete. */
+  screenshotId: string
+  screenshot: { path: string; fileName: string; size: number; md5: string }
+}
+
+/**
+ * Thrown by `apply` when the store refuses an action it is allowed to refuse (Apple: a review
+ * screenshot of a product in review). Nothing changed: the action is skipped, not failed.
+ */
+export class ActionRefused extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ActionRefused'
+  }
 }
 
 /** An action that only fails: planned when the file asks for something the store cannot do. */

@@ -2,7 +2,7 @@
 
 `kit iap` keeps in-app products, subscriptions and RevenueCat offerings as code: one JSON file in the
 repo is the source of truth for App Store Connect, Google Play and RevenueCat. `sync` creates what is missing and updates what differs;
-it never deletes. `status` reports drift, `check` validates the file offline.
+it never deletes, except an App Store review screenshot under `--replace-screenshots`. `status` reports drift, `check` validates the file offline.
 
 ```sh
 kit iap check                         # offline: schema, store limits, ids, screenshots (CI gate)
@@ -12,6 +12,8 @@ kit iap sync                          # the plan, a confirmation, then the write
 kit iap sync --store play --yes       # one store, no question (CI)
 kit iap status --product membership_card --json
 kit iap sync --allow-price-change      # also apply changed subscription prices (new subscribers)
+kit iap sync --replace-screenshots --dry-run   # list the App Store review screenshots that differ
+kit iap sync --store apple --replace-screenshots   # delete each one and upload the local file
 ```
 
 `--store apple|play|revenuecat` and `--product <id>` repeat; the default is every configured store
@@ -172,7 +174,7 @@ App Store Connect takes edited text for review), the full price schedule (the cu
 dated change still ahead, USA as the base), availability in every territory and new ones, and the
 review screenshot. An existing product gets only what differs. `type` cannot change; Family Sharing
 cannot be turned off; a review screenshot that differs is reported, not replaced (kit never deletes:
-delete it in App Store Connect and sync again).
+delete it in App Store Connect and sync again, or pass `--replace-screenshots`, below).
 
 **Google Play.** One `onetimeproducts` PATCH per product creates or updates it with the listings and one
 buy option (`legacyCompatible: true`, which RevenueCat and older billing libraries read). On create and
@@ -217,11 +219,38 @@ and cannot edit one later, so the plan line says `price: set it in RevenueCat; t
 If RevenueCat refuses a create without a price, that product fails with RevenueCat's message and the
 others carry on; the product's Test Store attach is skipped.
 
+### Replacing review screenshots
+
+`kit iap sync --replace-screenshots` is the one delete kit sends. For each App Store product and
+subscription plan whose review screenshot differs from the local file (or whose upload failed or
+never finished), it deletes the screenshot in App Store Connect and uploads the file, the way a
+product with no screenshot gets one. Nothing else is deleted: no product, price or localization, and
+nothing on Google Play or RevenueCat, where the flag does nothing.
+
+- Without the flag nothing changes: `status` and `sync` report `differs (screenshot)` and leave it.
+- A screenshot that matches is not touched: no delete, no upload.
+- `--store` and `--product` narrow it like the rest of `sync`.
+- `--dry-run` lists each screenshot it would replace and changes nothing.
+- It deletes in production, so it shows the count and the product ids and asks you to type `prod`.
+  `--yes` does not skip that; off a terminal it stops with exit 2. On GitHub Actions the `production`
+  environment's reviewers are the confirmation, as for a production release.
+- A product in review (`WAITING_FOR_REVIEW`, `IN_REVIEW`, or a version in `READY_FOR_REVIEW`) is
+  skipped with the reason, as is one still processing an upload. In every other state kit sends the
+  delete; if App Store Connect answers 409, that product is skipped with Apple's reason and the rest
+  carry on. Skips do not fail the run. `READY_TO_SUBMIT` and `MISSING_METADATA` products are the
+  ones Apple documents as editable; other states are left to its answer.
+- If the upload fails after the delete, the run names the product as left without a review
+  screenshot and exits 1. Run `kit iap sync` again: the product has no screenshot, so the file is
+  uploaded by the usual path.
+- `--json` adds `screenshots: { planned, replaced, skipped: [{ id, reason }], failed: [{ id, error }] }`
+  to the `apple` store, by Apple product id.
+
 `status` prints, per product per store: `missing`, `in sync`, `differs (fields)` or `extra` (in the
 store, not in the file), the store's state (Apple's IAP and version state, Play's purchase option state,
 RevenueCat's attachment), and notes. It exits 0 when things differ; `--json` gives
 `{ stores: { apple: { label, rows, actions, skipped?, error? }, … }, ok }`. `sync --json` adds
-`results: [{ id, kind, ok, skipped?, error? }]` per store.
+`results: [{ id, kind, ok, skipped?, reason?, error? }]` per store (`reason`: the store refused that
+action and nothing changed).
 
 A store without credentials is skipped with a warning while the others run. When one part of a
 store cannot be read (its subscriptions, say), that part is reported as failed and the store's other
@@ -242,7 +271,7 @@ from a store names what the credentials need.
 
 ## What kit never does
 
-Delete, archive, deactivate or detach anything; submit for review; unarchive in RevenueCat; move
+Delete (but for a review screenshot under `--replace-screenshots`), archive, deactivate or detach anything; submit for review; unarchive in RevenueCat; move
 existing subscribers to a new price; replace a free trial. Those stay console actions.
 
 ## Manual steps, once per app

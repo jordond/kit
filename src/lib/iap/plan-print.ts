@@ -1,5 +1,12 @@
 import pc from 'picocolors'
-import type { Action, ActionResult, StatusRow, Store } from './types'
+import {
+  type Action,
+  type ActionResult,
+  REPLACE_SCREENSHOT_KIND,
+  type ReplaceScreenshotPayload,
+  type StatusRow,
+  type Store,
+} from './types'
 
 /** Plan, status and result output of `kit iap` (plan-4 §6). Human text goes to stderr. */
 
@@ -91,8 +98,46 @@ export function statusLines(reports: StoreReport[]): string[] {
   return lines
 }
 
-/** The `--json` document (shape snapshot-tested). */
-export function jsonDocument(reports: StoreReport[], ok: boolean): unknown {
+export interface ScreenshotReport {
+  /** Apple product ids whose review screenshot the plan deletes and uploads again. */
+  planned: string[]
+  replaced: string[]
+  /** Left alone: in review (plan or Apple's 409), or still processing. */
+  skipped: { id: string; reason: string }[]
+  /** Not replaced; `error` says whether the product is left without a screenshot. */
+  failed: { id: string; error: string }[]
+}
+
+/** What `--replace-screenshots` planned and did in one store, by Apple product id. */
+export function screenshotReport(r: StoreReport): ScreenshotReport {
+  const out: ScreenshotReport = {
+    planned: [],
+    replaced: [],
+    skipped: r.rows.flatMap((row) => row.skippedScreenshots ?? []),
+    failed: [],
+  }
+  for (const [i, a] of r.actions.entries()) {
+    if (a.kind !== REPLACE_SCREENSHOT_KIND) continue
+    const id = (a.payload as ReplaceScreenshotPayload).productId
+    out.planned.push(id)
+    // `apply` writes one result per action, in order.
+    const result = r.results?.[i]
+    if (!result) continue
+    if (result.ok) out.replaced.push(id)
+    else if (result.reason) out.skipped.push({ id, reason: result.reason })
+    else if (result.skipped) {
+      out.skipped.push({ id, reason: 'an earlier step of this product failed; its screenshot is untouched' })
+    } else out.failed.push({ id, error: result.error ?? 'failed' })
+  }
+  return out
+}
+
+/** The `--json` document (shape snapshot-tested). `screenshots` only under `--replace-screenshots`. */
+export function jsonDocument(
+  reports: StoreReport[],
+  ok: boolean,
+  opts: { replaceScreenshots?: boolean } = {},
+): unknown {
   return {
     stores: Object.fromEntries(
       reports.map((r) => [
@@ -104,6 +149,9 @@ export function jsonDocument(reports: StoreReport[], ok: boolean): unknown {
           rows: r.rows,
           actions: r.actions.map(({ store: _s, payload: _p, ...a }) => a),
           ...(r.results ? { results: r.results } : {}),
+          ...(opts.replaceScreenshots && r.store === 'apple' && !r.skipped
+            ? { screenshots: screenshotReport(r) }
+            : {}),
         },
       ]),
     ),

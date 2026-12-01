@@ -24,6 +24,8 @@ interface Sub {
   familySharable: boolean
   reviewNote: string | null
   approved?: boolean
+  /** Overrides the computed state; in review, the screenshot is locked. */
+  state?: string
   versions: string[]
   availability?: 'plan' | 'legacy'
   screenshot?: string
@@ -192,6 +194,7 @@ export class FakeAscSubscriptions {
   }
 
   private state(sub: Sub): string {
+    if (sub.state) return sub.state
     if (sub.approved) return 'APPROVED'
     const locs = [...this.localizations.values()].filter((l) => sub.versions.includes(l.version))
     return locs.length && this.prices.get(sub.id)?.length && sub.availability && sub.screenshot
@@ -547,6 +550,17 @@ export class FakeAscSubscriptions {
       if (!s) return error(404, 'NOT_FOUND', 'no screenshot')
       if (s.state === 'UPLOAD_COMPLETE') s.state = 'COMPLETE'
       return json({ data: this.screenshotJson(m[1]!) })
+    }
+    if (req.method === 'DELETE' && (m = p.match(/^v1\/subscriptionAppStoreReviewScreenshots\/(\w+)$/))) {
+      const s = this.asc.screenshots.get(m[1]!)
+      const sub = s && this.subs.get(s.iap)
+      if (!s || !sub) return error(404, 'NOT_FOUND', 'no screenshot')
+      if (this.asc.lockScreenshots || ['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(this.state(sub))) {
+        return error(409, 'STATE_ERROR', 'The screenshot cannot be deleted in the current state.')
+      }
+      this.asc.screenshots.delete(m[1]!)
+      sub.screenshot = undefined
+      return new Response(null, { status: 204 })
     }
     return undefined
   }

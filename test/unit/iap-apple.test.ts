@@ -13,6 +13,7 @@ import {
 } from '../../src/lib/iap/apple'
 import { createClient } from '../../src/lib/iap/http'
 import type { AppleDesired } from '../../src/lib/iap/model'
+import { ActionRefused } from '../../src/lib/iap/types'
 import { type Fakes, startFakes } from '../helpers/iap-fakes'
 
 const TODAY = '2026-11-24'
@@ -205,7 +206,88 @@ describe('diffApple', () => {
     )
     expect(other.rows[0]).toMatchObject({ sync: 'differs', fields: ['screenshot'] })
     expect(other.rows[0]!.notes!.join()).toContain('kit never deletes')
+    expect(other.rows[0]!.notes!.join()).toContain('kit iap sync --replace-screenshots')
     expect(other.actions).toEqual([])
+  })
+
+  describe('--replace-screenshots', () => {
+    const shot = { path: '/s.png', fileName: 's.png', size: 3, md5: 'abc' }
+    const replace = { extras: true, replaceScreenshots: true }
+
+    test('a differing screenshot becomes one delete-and-upload action', () => {
+      const d = diffApple(
+        [desired({ screenshot: shot })],
+        observed([iap({ screenshot: { id: 's9', checksum: 'def', state: 'COMPLETE' } })]),
+        replace,
+      )
+      expect(d.rows[0]).toMatchObject({ sync: 'differs', fields: ['screenshot'] })
+      expect(d.rows[0]!.notes!.join()).not.toContain('screenshot')
+      expect(d.actions).toEqual([
+        {
+          store: 'apple',
+          id: 'membership_card',
+          kind: 'replace-screenshot',
+          summary: 'replace screenshot',
+          payload: { productId: 'membership_card', screenshotId: 's9', screenshot: shot },
+        },
+      ])
+    })
+
+    test('a failed or unfinished upload is replaced too', () => {
+      for (const state of ['FAILED', 'AWAITING_UPLOAD']) {
+        const d = diffApple(
+          [desired({ screenshot: shot })],
+          observed([iap({ screenshot: { id: 's9', state } })]),
+          replace,
+        )
+        expect(kinds(d)).toEqual(['replace-screenshot'])
+      }
+    })
+
+    test('a matching screenshot is untouched', () => {
+      const d = diffApple(
+        [desired({ screenshot: shot })],
+        observed([iap({ screenshot: { id: 's9', checksum: 'ABC', state: 'COMPLETE' } })]),
+        replace,
+      )
+      expect(d.rows[0]!.sync).toBe('in-sync')
+      expect(d.actions).toEqual([])
+    })
+
+    test('a product with no screenshot takes the plain upload, flag or not', () => {
+      const d = diffApple([desired({ screenshot: shot })], observed([iap()]), replace)
+      expect(kinds(d)).toEqual(['screenshot'])
+    })
+
+    test('a product in review is skipped with the reason, and nothing is planned for it', () => {
+      for (const over of [
+        { state: 'WAITING_FOR_REVIEW' },
+        { state: 'IN_REVIEW' },
+        { version: { id: 'v1', state: 'READY_FOR_REVIEW' } },
+      ]) {
+        const d = diffApple(
+          [desired({ screenshot: shot })],
+          observed([iap({ ...over, screenshot: { id: 's9', checksum: 'def', state: 'COMPLETE' } })]),
+          replace,
+        )
+        expect(d.actions).toEqual([])
+        expect(d.rows[0]).toMatchObject({ sync: 'differs', fields: ['screenshot'] })
+        expect(d.rows[0]!.skippedScreenshots).toHaveLength(1)
+        expect(d.rows[0]!.skippedScreenshots![0]).toMatchObject({ id: 'membership_card' })
+        expect(d.rows[0]!.skippedScreenshots![0]!.reason).toContain('locks the review screenshot')
+        expect(d.rows[0]!.notes!.join()).toContain('review screenshot not replaced')
+      }
+    })
+
+    test('one still processing is left for the next run', () => {
+      const d = diffApple(
+        [desired({ screenshot: shot })],
+        observed([iap({ screenshot: { id: 's9', checksum: 'abc', state: 'UPLOAD_COMPLETE' } })]),
+        replace,
+      )
+      expect(d.actions).toEqual([])
+      expect(d.rows[0]!.skippedScreenshots![0]!.reason).toContain('still processing')
+    })
   })
 
   test('a screenshot that never finished uploading is not in sync', () => {
@@ -291,19 +373,104 @@ describe('apple adapter against the fake', () => {
   })
   afterEach(() => fakes.stop())
 
-  const adapter = () =>
+  const adapter = (replaceScreenshots = false) =>
     appleAdapter(
       createClient({ store: 'apple', base: fakes.env().KIT_ASC_API_URL, token: async () => 'jwt' }),
       {
         bundleId: 'app.example',
         today: TODAY,
+        replaceScreenshots,
         sleep: async () => {},
         pollMs: 1,
       },
     )
 
-  async function sync(list: AppleDesired[]) {
-    const a = adapter()
+  describe('--replace-screenshots', () => {
+    const list = () => [
+      desired({ screenshot: shot }),
+      desired({ productId: 'poster_pack', referenceName: 'Posters', price: '1.99', screenshot: shot }),
+    ]
+    const deletes = () => fakes.writes('asc').filter((w) => w.method === 'DELETE')
+    const uploads = () => fakes.log.filter((r) => r.path.startsWith('/upload/'))
+    /** Both products synced; then the store's copy of membership_card's screenshot is another file. */
+    async function drifted() {
+      expect((await sync(list())).failures).toEqual([])
+      const card = fakes.asc.byProductId('membership_card')!
+      fakes.asc.screenshots.get(card.screenshot!)!.checksum = 'f'.repeat(32)
+      fakes.log.length = 0
+      return card
+    }
+
+    test('without the flag nothing is deleted or uploaded', async () => {
+      const card = await drifted()
+      const old = card.screenshot
+      const r = await sync(list())
+      expect(r.plan).toEqual([])
+      expect(deletes()).toEqual([])
+      expect(card.screenshot).toBe(old)
+    })
+
+    test('deletes the differing screenshot and uploads the file; the matching product is untouched', async () => {
+      const card = await drifted()
+      const old = card.screenshot!
+      const poster = fakes.asc.byProductId('poster_pack')!.screenshot
+      const r = await sync(list(), true)
+      expect(r.failures).toEqual([])
+      expect(r.plan.map((a) => `${a.id}:${a.kind}`)).toEqual(['membership_card:replace-screenshot'])
+      expect(deletes().map((w) => w.path)).toEqual([`v1/inAppPurchaseAppStoreReviewScreenshots/${old}`])
+      expect(uploads()).toHaveLength(1)
+      expect(card.screenshot).not.toBe(old)
+      expect(fakes.asc.screenshots.get(card.screenshot!)).toMatchObject({
+        checksum: shot.md5,
+        state: 'COMPLETE',
+      })
+      expect(fakes.asc.byProductId('poster_pack')!.screenshot).toBe(poster)
+      expect((await sync(list(), true)).plan).toEqual([])
+    })
+
+    test('a product in review is planned around: no request for it', async () => {
+      const card = await drifted()
+      card.state = 'WAITING_FOR_REVIEW'
+      const a = adapter(true)
+      const d = a.diff(list(), await a.observe(list()))
+      expect(d.actions).toEqual([])
+      expect(d.rows[0]!.skippedScreenshots![0]!.reason).toContain('WAITING_FOR_REVIEW')
+      expect(deletes()).toEqual([])
+    })
+
+    test('a delete Apple refuses is an ActionRefused: nothing changed, nothing uploaded', async () => {
+      const card = await drifted()
+      const old = card.screenshot
+      fakes.asc.lockScreenshots = true
+      const a = adapter(true)
+      const [action] = a.diff(list(), await a.observe(list())).actions
+      const e = await a.apply(action!).catch((x: unknown) => x)
+      expect(e).toBeInstanceOf(ActionRefused)
+      expect((e as Error).message).toContain('cannot be deleted in the current state')
+      expect(card.screenshot).toBe(old)
+      expect(uploads()).toEqual([])
+    })
+
+    test('an upload that fails after the delete names the product; the next sync uploads it', async () => {
+      const card = await drifted()
+      fakes.asc.failUploads = 1
+      const r = await sync(list(), true)
+      expect(r.failures).toHaveLength(1)
+      expect(r.failures[0]).toContain('membership_card is left without a review screenshot')
+      expect(card.screenshot).toBeUndefined()
+      // No flag: the product has no screenshot, so the plain upload takes it.
+      const again = await sync(list())
+      expect(again.failures).toEqual([])
+      expect(again.plan.map((a) => a.kind)).toEqual(['screenshot'])
+      expect(fakes.asc.screenshots.get(card.screenshot!)).toMatchObject({
+        checksum: shot.md5,
+        state: 'COMPLETE',
+      })
+    })
+  })
+
+  async function sync(list: AppleDesired[], replaceScreenshots = false) {
+    const a = adapter(replaceScreenshots)
     const o = await a.observe(list)
     const plan = await a.prepare!(a.diff(list, o).actions, o)
     const failures: string[] = []

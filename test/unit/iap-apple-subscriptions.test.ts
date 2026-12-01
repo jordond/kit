@@ -431,6 +431,40 @@ describe('diffAppleSubscriptions', () => {
     expect(d.rows[0]!.fields).toEqual(['monthly: screenshot'])
     expect(d.rows[0]!.notes!.join(' ')).toContain('kit never deletes')
   })
+
+  test('--replace-screenshots: a differing plan screenshot is replaced; one in review is skipped', () => {
+    const shot = { path: '/x.png', fileName: 'x.png', size: 3, md5: 'abc' }
+    const store = { screenshot: { id: 's7', checksum: 'zzz', state: 'COMPLETE' } }
+    const d = diffAppleSubscriptions(
+      [sub([monthly({ screenshot: shot })])],
+      observed([obsGroup([obsPlan(monthly(), store)])]),
+      { replaceScreenshots: true },
+    )
+    expect(d.actions).toEqual([
+      {
+        store: 'apple',
+        id: 'pro',
+        kind: 'replace-screenshot',
+        summary: 'monthly: replace screenshot',
+        payload: { productId: 'app.pro.monthly', screenshotId: 's7', screenshot: shot },
+      },
+    ])
+    const same = diffAppleSubscriptions(
+      [sub([monthly({ screenshot: shot })])],
+      observed([obsGroup([obsPlan(monthly(), { screenshot: { id: 's7', checksum: 'abc' } })])]),
+      { replaceScreenshots: true },
+    )
+    expect(same.actions).toEqual([])
+    const locked = diffAppleSubscriptions(
+      [sub([monthly({ screenshot: shot })])],
+      observed([obsGroup([obsPlan(monthly(), { ...store, state: 'IN_REVIEW' })])]),
+      { replaceScreenshots: true },
+    )
+    expect(locked.actions).toEqual([])
+    expect(locked.rows[0]!.skippedScreenshots).toEqual([
+      { id: 'app.pro.monthly', reason: expect.stringContaining('IN_REVIEW') },
+    ])
+  })
 })
 
 describe('apple subscriptions adapter against the fake', () => {
@@ -455,11 +489,46 @@ describe('apple subscriptions adapter against the fake', () => {
   })
   afterEach(() => fakes.stop())
 
-  const adapter = (allowPriceChange = false) =>
+  const adapter = (allowPriceChange = false, replaceScreenshots = false) =>
     appleSubscriptionsAdapter(
       createClient({ store: 'apple', base: fakes.env().KIT_ASC_API_URL, token: async () => 'jwt' }),
-      { bundleId: 'app.example', allowPriceChange, today: TODAY, sleep: async () => {}, pollMs: 1 },
+      {
+        bundleId: 'app.example',
+        allowPriceChange,
+        replaceScreenshots,
+        today: TODAY,
+        sleep: async () => {},
+        pollMs: 1,
+      },
     )
+
+  test('--replace-screenshots deletes a plan screenshot that differs and uploads the file', async () => {
+    const list = [sub([monthly({ screenshot: shot })])]
+    expect((await sync(list)).failures).toEqual([])
+    const plan = fakes.asc.subs.byProductId('app.pro.monthly')!
+    const old = plan.screenshot!
+    fakes.asc.screenshots.get(old)!.checksum = 'f'.repeat(32)
+    fakes.log.length = 0
+    expect((await sync(list)).plan).toEqual([])
+
+    const a = adapter(false, true)
+    const actions = a.diff(list, await a.observe(list)).actions
+    expect(actions.map((x) => x.kind)).toEqual(['replace-screenshot'])
+    await a.apply(actions[0]!)
+    expect(
+      fakes
+        .writes('asc')
+        .filter((w) => w.method === 'DELETE')
+        .map((w) => w.path),
+    ).toEqual([`v1/subscriptionAppStoreReviewScreenshots/${old}`])
+    expect(plan.screenshot).not.toBe(old)
+    expect(fakes.asc.screenshots.get(plan.screenshot!)).toMatchObject({
+      checksum: shot.md5,
+      state: 'COMPLETE',
+    })
+    const b = adapter(false, true)
+    expect(b.diff(list, await b.observe(list)).actions).toEqual([])
+  })
 
   async function sync(list: AppleSubscriptionDesired[], allowPriceChange = false) {
     const a = adapter(allowPriceChange)

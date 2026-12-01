@@ -101,6 +101,12 @@ interface Doc {
       rows: { id: string; sync: string; fields?: string[] }[]
       actions: { id: string; kind: string; summary: string }[]
       results?: { id: string; kind: string; ok: boolean; skipped?: boolean; error?: string }[]
+      screenshots?: {
+        planned: string[]
+        replaced: string[]
+        skipped: { id: string; reason: string }[]
+        failed: { id: string; error: string }[]
+      }
     }
   >
 }
@@ -231,6 +237,150 @@ describe('kit iap', () => {
     const bad = await iap(['status', '--product', 'nope'])
     expect(bad.code).toBe(2)
     expect(bad.stderr).toContain('Not in the product file: nope')
+  })
+
+  describe('sync --replace-screenshots', () => {
+    const deletes = () => fakes.writes('asc').filter((w) => w.method === 'DELETE')
+    /** Everything synced, then the local review screenshot is regenerated. */
+    async function regenerated() {
+      expect((await iap(['sync', '--yes'])).code).toBe(0)
+      const pixels = new Uint8Array(8 * 8 * 3).fill(200)
+      writeFileSync(join(fx.dir, 'contract/review/membership_card.png'), encodePng(8, 8, pixels))
+      fakes.log.length = 0
+      return fakes.asc.byProductId('membership_card')!
+    }
+
+    test('without the flag: status names it, sync leaves the screenshot alone', async () => {
+      const card = await regenerated()
+      const old = card.screenshot
+      const status = await iap(['status', '--store', 'apple'])
+      expect(status.stderr).toMatch(/~ membership_card\s+differs \(screenshot\)/)
+      expect(status.stderr).toContain('kit never deletes')
+      expect(status.stderr).toContain('kit iap sync --replace-screenshots')
+      const r = await iap(['sync', '--yes', '--json'])
+      expect(r.code).toBe(0)
+      expect(doc(r.stdout).stores.apple!.actions).toEqual([])
+      expect(doc(r.stdout).stores.apple!.screenshots).toBeUndefined()
+      expect(fakes.writes()).toEqual([])
+      expect(card.screenshot).toBe(old)
+    })
+
+    test('--dry-run lists what it would replace and mutates nothing', async () => {
+      await regenerated()
+      const r = await iap(['sync', '--replace-screenshots', '--dry-run'])
+      expect(r.code).toBe(0)
+      expect(r.stderr).toMatch(/~ membership_card\s+replace screenshot/)
+      expect(r.stderr).toContain('Would delete and replace 1 review screenshot: membership_card')
+      expect(fakes.writes()).toEqual([])
+      const j = await iap(['sync', '--replace-screenshots', '--dry-run', '--json'])
+      expect(doc(j.stdout).stores.apple!.screenshots).toEqual({
+        planned: ['membership_card'],
+        replaced: [],
+        skipped: [],
+        failed: [],
+      })
+      expect(doc(j.stdout).stores.play!.screenshots).toBeUndefined()
+      expect(fakes.writes()).toEqual([])
+    })
+
+    test('--yes does not skip the confirmation: off a terminal nothing is deleted', async () => {
+      await regenerated()
+      const r = await iap(['sync', '--replace-screenshots', '--yes'], { GITHUB_ACTIONS: '' })
+      expect(r.code).toBe(2)
+      expect(r.stderr).toContain('1 review screenshot')
+      expect(r.stderr).toContain('membership_card')
+      expect(r.stderr).toContain('--yes does not skip it')
+      expect(fakes.writes()).toEqual([])
+    })
+
+    test('replaces only the screenshot that differs; --json names it', async () => {
+      const card = await regenerated()
+      const old = card.screenshot!
+      const r = await iap(['sync', '--replace-screenshots', '--json'], { GITHUB_ACTIONS: 'true' })
+      expect(r.code).toBe(0)
+      const d = doc(r.stdout)
+      expect(d.ok).toBe(true)
+      expect(d.stores.apple!.screenshots).toEqual({
+        planned: ['membership_card'],
+        replaced: ['membership_card'],
+        skipped: [],
+        failed: [],
+      })
+      expect(deletes().map((w) => w.path)).toEqual([`v1/inAppPurchaseAppStoreReviewScreenshots/${old}`])
+      expect(fakes.writes('play')).toEqual([])
+      expect(fakes.writes('rc')).toEqual([])
+      expect(fakes.asc.screenshots.get(card.screenshot!)!.state).toBe('COMPLETE')
+      const again = await iap(['sync', '--replace-screenshots', '--dry-run', '--json'])
+      expect(doc(again.stdout).stores.apple!.screenshots!.planned).toEqual([])
+    })
+
+    test('a product in review is skipped with the reason; exit 0', async () => {
+      const card = await regenerated()
+      card.state = 'IN_REVIEW'
+      const r = await iap(['sync', '--replace-screenshots', '--json'], { GITHUB_ACTIONS: 'true' })
+      expect(r.code).toBe(0)
+      expect(r.stderr).toContain('membership_card: review screenshot not replaced: the product is IN_REVIEW')
+      expect(doc(r.stdout).stores.apple!.screenshots).toMatchObject({ planned: [], replaced: [], failed: [] })
+      expect(doc(r.stdout).stores.apple!.screenshots!.skipped[0]!.id).toBe('membership_card')
+      expect(deletes()).toEqual([])
+    })
+
+    test('a delete Apple refuses is skipped, not failed', async () => {
+      const card = await regenerated()
+      const old = card.screenshot
+      fakes.asc.lockScreenshots = true
+      const r = await iap(['sync', '--replace-screenshots', '--json'], { GITHUB_ACTIONS: 'true' })
+      expect(r.code).toBe(0)
+      const shots = doc(r.stdout).stores.apple!.screenshots!
+      expect(shots.replaced).toEqual([])
+      expect(shots.failed).toEqual([])
+      expect(shots.skipped).toEqual([
+        { id: 'membership_card', reason: expect.stringContaining('cannot be deleted in the current state') },
+      ])
+      expect(r.stderr).toContain('skipped: App Store Connect refuses to delete the review screenshot')
+      expect(card.screenshot).toBe(old)
+    })
+
+    test('an upload that fails after the delete: the product is named, exit 1, a rerun uploads it', async () => {
+      const card = await regenerated()
+      fakes.asc.failUploads = 1
+      const r = await iap(['sync', '--replace-screenshots', '--json'], { GITHUB_ACTIONS: 'true' })
+      expect(r.code).toBe(1)
+      const shots = doc(r.stdout).stores.apple!.screenshots!
+      expect(shots.replaced).toEqual([])
+      expect(shots.failed).toHaveLength(1)
+      expect(shots.failed[0]!.id).toBe('membership_card')
+      expect(shots.failed[0]!.error).toContain('membership_card is left without a review screenshot')
+      expect(r.stderr).toContain('membership_card is left without a review screenshot')
+      expect(card.screenshot).toBeUndefined()
+      const again = await iap(['sync', '--yes', '--json'])
+      expect(again.code).toBe(0)
+      expect(doc(again.stdout).stores.apple!.actions.map((a) => a.kind)).toEqual(['screenshot'])
+      expect(fakes.asc.screenshots.get(card.screenshot!)!.state).toBe('COMPLETE')
+    })
+
+    test('does nothing for --store play or revenuecat', async () => {
+      await regenerated()
+      const r = await iap([
+        'sync',
+        '--replace-screenshots',
+        '--yes',
+        '--store',
+        'play',
+        '--store',
+        'revenuecat',
+      ])
+      expect(r.code).toBe(0)
+      expect(r.stderr).toContain('--replace-screenshots does nothing here')
+      expect(fakes.writes()).toEqual([])
+    })
+
+    test('--product narrows it', async () => {
+      await regenerated()
+      const r = await iap(['sync', '--replace-screenshots', '--dry-run', '--json', '--product', 'tokens_10'])
+      expect(doc(r.stdout).stores.apple!.screenshots!.planned).toEqual([])
+      expect(fakes.writes()).toEqual([])
+    })
   })
 
   test('without a terminal, sync needs --yes', async () => {

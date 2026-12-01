@@ -1,10 +1,16 @@
 import { z } from 'zod'
 import { ExitCode, KitError } from '../errors'
 import { type AppleAction, type AppleIap, type AppleObserved, DRAFT, diffApple } from './apple-diff'
-import { uploadReviewScreenshot } from './apple-screenshot'
+import { replaceReviewScreenshot, uploadReviewScreenshot } from './apple-screenshot'
 import type { Client } from './http'
 import { type AppleDesired, samePrice } from './model'
-import { ERROR_KIND, errorAction, type StoreAdapter } from './types'
+import {
+  ERROR_KIND,
+  errorAction,
+  REPLACE_SCREENSHOT_KIND,
+  type ReplaceScreenshotPayload,
+  type StoreAdapter,
+} from './types'
 
 export * from './apple-diff'
 
@@ -12,7 +18,8 @@ export * from './apple-diff'
  * App Store Connect, one-time in-app purchases (plan-4 §5 Apple). Localizations live on an IAP
  * **version** (API 4.4.1+): kit edits the PREPARE_FOR_SUBMISSION version and creates one when
  * there is none. Prices are a schedule kit always sends whole (current + dated changes).
- * Never deletes anything: a review screenshot that differs is reported for a manual replace.
+ * Never deletes anything but a review screenshot under `--replace-screenshots`; without the flag
+ * one that differs is reported for a manual replace.
  */
 
 // ---- response shapes ------------------------------------------------------------------------------
@@ -92,6 +99,8 @@ const anyJson = z.unknown()
 export interface AppleAdapterOptions {
   bundleId: string
   today: string
+  /** `--replace-screenshots`. */
+  replaceScreenshots?: boolean
   sleep?: (ms: number) => Promise<void>
   /** Screenshot processing: poll every `pollMs` up to `pollLimitMs`. */
   pollMs?: number
@@ -299,7 +308,11 @@ export function appleAdapter(
       return observed
     },
 
-    diff: (desired, o, diffOpts) => diffApple(desired, o, diffOpts),
+    diff: (desired, o, diffOpts) =>
+      diffApple(desired, o, {
+        extras: diffOpts?.extras ?? true,
+        replaceScreenshots: opts.replaceScreenshots,
+      }),
 
     async prepare(actions, o) {
       // A price must be one of Apple's points. Existing IAPs list their own; a new one is checked
@@ -477,6 +490,18 @@ export function appleAdapter(
             (p as { screenshot: NonNullable<AppleDesired['screenshot']> }).screenshot,
           )
           return
+        case REPLACE_SCREENSHOT_KIND: {
+          const { productId, screenshotId, screenshot } = p as unknown as ReplaceScreenshotPayload
+          await replaceReviewScreenshot(
+            client,
+            'inAppPurchase',
+            ascId(action.id),
+            { productId, screenshotId },
+            screenshot,
+            { sleep, pollMs: opts.pollMs, pollLimitMs: opts.pollLimitMs },
+          )
+          return
+        }
         default:
           throw new Error(`unknown Apple action ${action.kind}`)
       }
