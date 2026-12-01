@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.20.0 (2026-12-01)
+
+### Features
+
+- **deps:** `kit deps` lists the Kotlin side of a Kotlin toolchain app: the versions in `libs.versions.toml` (`[libraries]` and `[plugins]`, by `version.ref` or inline `version`), in each `module.yaml` and the templates it applies (`settings.kotlin.version`, `settings.compose.version`, `settings.ktor.version`, `settings.kotlin.serialization.version`, raw `group:artifact:version` coordinates, compiler plugin dependencies), and `kotlin_cli_version` in the wrapper. Each is shown as current, latest stable and latest prerelease, from Maven Central and Google Maven; `KIT_MAVEN_REPOS` replaces both. A prerelease is never offered as the stable update, and a suffix that is not a prerelease marker (`-0.6.x-compat`, `-jre`) is part of the version's line, so only versions on the same line are compared. It is a listing: `update` and `latest` still change npm packages only. A lookup that fails is a warning on its row. `--json` adds `kotlin`. See [Dependencies](docs/deps.md).
+- **deps:** a target takes `afterDeps`, a command (or a list) run in its `dir` after `kit deps update` or `kit deps latest` changed a package it installs. With none set, in a repo with no root `package.json`, a Worker target whose wrangler moved gets its own script that calls `wrangler types`, found by what it runs and never one that passes `--check`; a target with no such script gets the command printed (`cd admin && bun x wrangler types`). `afterDeps: false` turns that off. A repo with a root `package.json` runs `afterDeps` commands only. `--dry-run` lists the commands and `--json` reports them under `after`.
+- **deps:** after `update` and `latest`, a package just moved that `bun.lock` still resolves a second time under a dependent, on another version, is warned about, with `bun why <pkg>` as the next step. `--json` lists them under `duplicates`.
+- **doctor:** the `bun` check warns when the bun on PATH, the `bun` pin in `mise.toml` and `packageManager` (or `devEngines.packageManager`) disagree, and says which one CI installs.
+- **doctor:** `ios-scheme` warns when the shared schemes folder of the configured Xcode project (`app.ios` or `release.ios`) has scheme files but none named after the configured scheme, and names the file to rename or delete. The Kotlin toolchain writes its scheme only into a folder that has none, so a renamed copy (`ios.xcscheme`) made every iOS build fail with `does not contain a scheme named "app"` while the check reported ok.
+
+### Fixes
+
+- **deps:** `kit deps` works in a repo with no root `package.json`. It ran `bun outdated` at the root and printed `missing package.json, nothing outdated`, and `kit deps latest` stopped with `ENOENT` on the root manifest. `deps`, `update` and `latest` now run in each target's install directory that has a `package.json`, in config order, then in `.kit/`; a target name narrows the run (`kit deps latest wrangler api`, and `kit` for the install dir), and `latest` installs only where it changed a manifest. `--json` reports per directory under `dirs`. A repo with a root `package.json` is unchanged.
+- **setup action:** with `mise: true`, the action uses the bun pinned in `mise.toml` and skips `setup-bun`. It used to install its own resolved version (the `bun-version` input, `packageManager`, else 1.3.14) on top of the one mise installed, and that copy went first on PATH, so a repo that pins bun only in `mise.toml` ran 1.3.14 in CI and its pinned version locally. The order is now the `bun-version` input, the `mise.toml` pin, the manifest, then the default. The default is still 1.3.14, and falling back to it now warns that the repo pins no bun. The action prints the bun in use and where its version came from.
+- **deps:** `kit deps update` reads bun 1.4's `bun outdated` table. Its rows of dashes were read as a package, so the update ran `bun update ------------------`.
+- **deps:** `kit deps latest` on a range that is already at the latest version no longer counts as a change for `afterDeps`.
+
 ## 0.19.0 (2026-12-01)
 
 ### Features
