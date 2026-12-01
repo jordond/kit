@@ -264,6 +264,15 @@ describe('after a change', () => {
     expect(bunCalls()).toEqual(['api install'])
   })
 
+  test('a range that is already at the latest version moved nothing: no types run', async () => {
+    const api = root('api/package.json')
+    writeFileSync(api, readFileSync(api, 'utf8').replace('^4.170.0', '^5.0.0'))
+    const r = await fx.kit(['deps', 'latest', 'wrangler', 'api', '--json'], { env: env() })
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout).after).toBeUndefined()
+    expect(bunCalls()).toEqual(['api install'])
+  })
+
   test('afterDeps: the target command runs in its dir after any change there, and only then', async () => {
     config((t) => t.replace("dir: 'site' }", "dir: 'site', afterDeps: 'echo \"$PWD\" > .hook' }"))
     const r = await fx.kit(['deps', 'update', '--json'])
@@ -309,14 +318,17 @@ describe('after a change', () => {
   })
 
   test('a workspace root runs afterDeps commands only: no wrangler default there', async () => {
-    writeFileSync(
-      root('package.json'),
-      '{ "name": "ws", "workspaces": ["api"], "devDependencies": { "wrangler": "^4.170.0" } }\n',
-    )
+    const workspace = () =>
+      writeFileSync(
+        root('package.json'),
+        '{ "name": "ws", "workspaces": ["api"], "devDependencies": { "wrangler": "^4.170.0" } }\n',
+      )
+    workspace()
     const plain = await fx.kit(['deps', 'latest', 'wrangler', '--json'], { env: env() })
     expect(plain.code).toBe(0)
     expect(JSON.parse(plain.stdout).after).toBeUndefined()
     expect(bunCalls().filter((c) => c.includes(' run '))).toEqual([])
+    workspace()
     config((t) => t.replace("dir: 'api' }", "dir: 'api', afterDeps: 'touch .hook' }"))
     expect((await fx.kit(['deps', 'latest', 'wrangler'], { env: env() })).code).toBe(0)
     expect(existsSync(root('api/.hook'))).toBe(true)

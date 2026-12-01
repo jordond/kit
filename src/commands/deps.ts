@@ -746,9 +746,13 @@ async function latest({ ctx, root, perDir, dirs, after }: DepsRun, names: string
   const touched = new Set(edits.map((e) => e.path))
   const changed = spaces.filter((s) => s.files.some((f) => touched.has(f.path)))
   const scoped = perDir ? { dirs: changed.map((s) => s.dir) } : {}
-  // The packages each directory's manifests now declare differently.
+  // The packages each directory's manifests now declare differently: a range already at latest moved nothing.
   const moved = (s: (typeof spaces)[number]) => [
-    ...new Set(edits.filter((e) => s.files.some((f) => f.path === e.path)).map((e) => e.name)),
+    ...new Set(
+      edits
+        .filter((e) => e.change.from !== e.change.to && s.files.some((f) => f.path === e.path))
+        .map((e) => e.name),
+    ),
   ]
   if (ctx.flags.dryRun) {
     const planned = await after(new Map(changed.map((s) => [s.dir, moved(s)])))
