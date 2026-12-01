@@ -76,3 +76,8 @@ there is none, so the schemes folder can stay out of git (Android Studio's Kotli
 deletes the file when it opens the project). A release starts with fastlane, not a toolchain build, so on a
 fresh checkout `kit release ios` writes that same default scheme first: see the `scheme`
 [preflight](releases.md#preflight-checks).
+
+The toolchain writes the file only when the folder has no scheme at all. A scheme under another name left
+there (a renamed copy such as `ios.xcscheme`) makes every iOS build fail with
+`The project named "module" does not contain a scheme named "app"`. `kit doctor` warns about it
+(`ios-scheme`) and names the file: rename it to `app.xcscheme` or delete it.
