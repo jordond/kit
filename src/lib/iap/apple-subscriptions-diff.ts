@@ -1,11 +1,20 @@
 import { observedPrices, screenshotProblem } from './apple-diff'
+import { replaceBlocked } from './apple-screenshot'
 import { type AppleSubscriptionDesired, type AppleSubscriptionPlanDesired, samePrice } from './model'
-import { type Action, type Diff, errorAction, type StatusRow } from './types'
+import {
+  type Action,
+  type Diff,
+  errorAction,
+  REPLACE_SCREENSHOT_KIND,
+  type ReplaceScreenshotPayload,
+  type StatusRow,
+} from './types'
 
 /**
  * Pure half of the App Store Connect subscriptions adapter (plan-4 §5 Apple "Subscriptions",
  * §14): what is in the store (`AppleSubscriptionsObserved`) against what the file wants, as status
- * rows and ordered actions. Never deletes: a differing trial or screenshot is a note.
+ * rows and ordered actions. Never deletes: a differing trial or screenshot is a note, except a
+ * screenshot under `--replace-screenshots`.
  */
 
 export interface AppleSubPlan {
@@ -55,6 +64,8 @@ export interface AppleSubscriptionsDiffOptions {
   extras?: boolean
   /** `--allow-price-change`: a changed USA price on an existing plan becomes a price action. */
   allowPriceChange?: boolean
+  /** `--replace-screenshots`: a plan's review screenshot that differs becomes a delete and an upload. */
+  replaceScreenshots?: boolean
 }
 
 export type AppleSubscriptionAction = Action
@@ -84,6 +95,7 @@ export function diffAppleSubscriptions(
     const g = groups.get(d.id)
     const fields: string[] = []
     const notes: string[] = []
+    const skippedScreenshots: { id: string; reason: string }[] = []
     if (!approved) {
       notes.push(
         "the first auto-renewable subscription ships with the app's next version, with its group: submit it from App Store Connect",
@@ -149,6 +161,7 @@ export function diffAppleSubscriptions(
         observed.today,
         !!opts.allowPriceChange,
         observed.territories,
+        opts.replaceScreenshots ? skippedScreenshots : undefined,
       )
     }
 
@@ -169,6 +182,7 @@ export function diffAppleSubscriptions(
       ...(g && fields.length ? { fields } : {}),
       ...(states.length ? { storeState: states.join(' · ') } : {}),
       notes,
+      ...(skippedScreenshots.length ? { skippedScreenshots } : {}),
     })
   }
 
@@ -231,6 +245,8 @@ function existingPlan(
   today: string,
   allowPriceChange: boolean,
   territories?: string[],
+  /** Set under `--replace-screenshots`: collects the screenshots that cannot be replaced. */
+  skippedScreenshots?: { id: string; reason: string }[],
 ): void {
   const field = (f: string) => fields.push(`${short}: ${f}`)
   const productId = p.productId
@@ -369,7 +385,18 @@ function existingPlan(
       const problem = screenshotProblem(s, p.screenshot)
       if (problem) {
         field('screenshot')
-        notes.push(`${short}: ${problem}`)
+        const blocked = skippedScreenshots ? replaceBlocked(s, [o.state, o.version?.state]) : undefined
+        if (!skippedScreenshots) notes.push(`${short}: ${problem}`)
+        else if (blocked) {
+          notes.push(`${short}: review screenshot not replaced: ${blocked}`)
+          skippedScreenshots.push({ id: productId, reason: blocked })
+        } else {
+          act(d.id, REPLACE_SCREENSHOT_KIND, `${short}: replace screenshot`, {
+            productId,
+            screenshotId: s.id,
+            screenshot: p.screenshot,
+          } satisfies ReplaceScreenshotPayload)
+        }
       }
     }
   } else if (!o.screenshot) {

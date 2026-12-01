@@ -11,11 +11,16 @@ interface AscIap {
   reviewNote: string | null
   familySharable: boolean
   approved?: boolean
+  /** Overrides the computed state (WAITING_FOR_REVIEW, IN_REVIEW …); in review, the screenshot is locked. */
+  state?: string
   versions: string[]
   availability?: string
   screenshot?: string
   schedule?: string
 }
+
+/** States in which the fake refuses to delete a review screenshot. */
+export const ASC_IN_REVIEW = ['WAITING_FOR_REVIEW', 'IN_REVIEW']
 
 /** USA customer prices Apple offers in the fake: 0.99 … 99.99 and a few round ones. */
 const ASC_PRICES = [...Array.from({ length: 100 }, (_, i) => `${i}.99`), '1.49', '2.49', '100.0', '499.0']
@@ -47,6 +52,10 @@ export class FakeAsc {
     }
   >()
   territories = ['USA', 'CAN', 'GBR', 'DEU', 'JPN']
+  /** Refuse every review screenshot delete with a 409, whatever the product's state. */
+  lockScreenshots = false
+  /** Fail the next N screenshot part uploads (the pre-signed PUT). */
+  failUploads = 0
   private seq = 1000
   /** Auto-renewable subscriptions: groups, plans, prices, offers (own file). */
   readonly subs: FakeAscSubscriptions = new FakeAscSubscriptions(this)
@@ -64,6 +73,7 @@ export class FakeAsc {
     reviewNote?: string
     familySharable?: boolean
     approved?: boolean
+    state?: string
     localizations?: Record<string, { name: string; description: string }>
     versionState?: string
     prices?: { startDate: string | null; price: string }[]
@@ -79,6 +89,7 @@ export class FakeAsc {
       reviewNote: attrs.reviewNote ?? null,
       familySharable: attrs.familySharable ?? false,
       approved: attrs.approved,
+      state: attrs.state,
       versions: [],
     }
     this.iaps.set(id, iap)
@@ -119,6 +130,7 @@ export class FakeAsc {
   }
 
   private state(iap: AscIap): string {
+    if (iap.state) return iap.state
     if (iap.approved) return 'APPROVED'
     const locs = [...this.localizations.values()].filter((l) => iap.versions.includes(l.version))
     const ready = locs.length && iap.schedule && iap.availability && iap.screenshot
@@ -449,8 +461,20 @@ export class FakeAsc {
       if (s.state === 'UPLOAD_COMPLETE') s.state = 'COMPLETE'
       return json({ data: this.screenshotJson(m[1]!) })
     }
+    if (req.method === 'DELETE' && (m = p.match(/^v1\/inAppPurchaseAppStoreReviewScreenshots\/(\w+)$/))) {
+      const s = this.screenshots.get(m[1]!)
+      const iap = s && this.iaps.get(s.iap)
+      if (!s || !iap) return this.error(404, 'NOT_FOUND', 'no screenshot')
+      if (this.lockScreenshots || ASC_IN_REVIEW.includes(this.state(iap))) {
+        return this.error(409, 'STATE_ERROR', 'The screenshot cannot be deleted in the current state.')
+      }
+      this.screenshots.delete(m[1]!)
+      iap.screenshot = undefined
+      return new Response(null, { status: 204 })
+    }
     const sub = this.subs.handle(req)
     if (sub) return sub
+    // The one delete kit sends is a review screenshot (--replace-screenshots), handled above.
     if (req.method === 'DELETE') return this.error(500, 'FAKE', 'kit must never delete')
     return this.error(404, 'NOT_FOUND', `fake ASC: no route ${req.method} ${p}`)
   }
@@ -459,6 +483,10 @@ export class FakeAsc {
     if (auth) return new Response('no auth on upload URLs', { status: 400 })
     const s = this.screenshots.get(id)
     if (!s) return new Response('no reservation', { status: 404 })
+    if (this.failUploads > 0) {
+      this.failUploads--
+      return new Response('upload refused', { status: 403 })
+    }
     s.bytes += bytes
     return new Response(null, { status: 200 })
   }

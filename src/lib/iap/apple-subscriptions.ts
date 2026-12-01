@@ -3,7 +3,7 @@ import {
   type AppleSubscriptionsObserved,
   diffAppleSubscriptions,
 } from './apple-subscriptions-diff'
-import { uploadReviewScreenshot } from './apple-screenshot'
+import { replaceReviewScreenshot, uploadReviewScreenshot } from './apple-screenshot'
 import { createPager, DRAFT, observeSubscriptions, refused } from './apple-subscriptions-observe'
 import {
   anyJson,
@@ -15,7 +15,13 @@ import {
 } from './apple-subscriptions-schemas'
 import type { Client } from './http'
 import { type AppleScreenshot, type AppleSubscriptionDesired, samePrice } from './model'
-import { ERROR_KIND, errorAction, type StoreAdapter } from './types'
+import {
+  ERROR_KIND,
+  errorAction,
+  REPLACE_SCREENSHOT_KIND,
+  type ReplaceScreenshotPayload,
+  type StoreAdapter,
+} from './types'
 
 /**
  * App Store Connect, auto-renewable subscriptions (plan-4 §5 Apple "Subscriptions", §14). One
@@ -73,6 +79,8 @@ export interface AppleSubscriptionsAdapterOptions {
   bundleId: string
   /** `--allow-price-change`. */
   allowPriceChange: boolean
+  /** `--replace-screenshots`. */
+  replaceScreenshots?: boolean
   sleep?: (ms: number) => Promise<void>
   /** Screenshot processing: poll every `pollMs` up to `pollLimitMs`. */
   pollMs?: number
@@ -303,6 +311,7 @@ export function appleSubscriptionsAdapter(
       diffAppleSubscriptions(desired, o, {
         extras: diffOpts?.extras,
         allowPriceChange: opts.allowPriceChange,
+        replaceScreenshots: opts.replaceScreenshots,
       }),
 
     async prepare(actions) {
@@ -436,6 +445,18 @@ export function appleSubscriptionsAdapter(
         case 'screenshot': {
           const { plan, screenshot } = p as { plan: string; screenshot: AppleScreenshot }
           await uploadScreenshot(subId(plan), screenshot)
+          return
+        }
+        case REPLACE_SCREENSHOT_KIND: {
+          const { productId, screenshotId, screenshot } = p as unknown as ReplaceScreenshotPayload
+          await replaceReviewScreenshot(
+            client,
+            'subscription',
+            subId(productId),
+            { productId, screenshotId },
+            screenshot,
+            { sleep, pollMs: opts.pollMs, pollLimitMs: opts.pollLimitMs },
+          )
           return
         }
         default:

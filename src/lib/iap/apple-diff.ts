@@ -1,6 +1,13 @@
-import { reviewScreenshotProblem as screenshotProblem } from './apple-screenshot'
+import { replaceBlocked, reviewScreenshotProblem as screenshotProblem } from './apple-screenshot'
 import { type AppleDesired, samePrice } from './model'
-import { type Action, type Diff, errorAction, type StatusRow } from './types'
+import {
+  type Action,
+  type Diff,
+  errorAction,
+  REPLACE_SCREENSHOT_KIND,
+  type ReplaceScreenshotPayload,
+  type StatusRow,
+} from './types'
 
 /** The pure half of the App Store Connect one-time adapter: observed shapes and the diff (plan-4 §5 Apple). */
 
@@ -76,7 +83,15 @@ export type AppleAction =
   | Action<{ locales: Record<string, { name: string; description: string }> }>
   | Action<{ price: string; scheduled: { from: string; price: string }[]; points?: Record<string, string> }>
   | Action<{ screenshot: NonNullable<AppleDesired['screenshot']> }>
+  | Action<ReplaceScreenshotPayload>
   | Action
+
+export interface AppleDiffOptions {
+  /** False under a `--product` filter: leave out products the run did not ask about. */
+  extras: boolean
+  /** `--replace-screenshots`: a review screenshot that differs becomes a delete and an upload. */
+  replaceScreenshots?: boolean
+}
 
 const priceText = (price: string, scheduled: { from: string; price: string }[]) =>
   `${price}${scheduled.map((s) => ` (${s.price} from ${s.from})`).join('')}`
@@ -84,7 +99,7 @@ const priceText = (price: string, scheduled: { from: string; price: string }[]) 
 export function diffApple(
   desired: AppleDesired[],
   observed: AppleObserved,
-  opts: { extras: boolean } = { extras: true },
+  opts: AppleDiffOptions = { extras: true },
 ): Diff<AppleAction> {
   const rows: StatusRow[] = []
   const actions: AppleAction[] = []
@@ -96,6 +111,7 @@ export function diffApple(
   for (const d of desired) {
     const o = byId.get(d.productId)
     const notes: string[] = []
+    const skippedScreenshots: { id: string; reason: string }[] = []
     if (!approved.has(d.type)) {
       notes.push(
         `the first ${TYPE_WORD[d.type]} ships with the app's next version: submit it from App Store Connect`,
@@ -197,7 +213,18 @@ export function diffApple(
         const problem = screenshotProblem(s, d.screenshot)
         if (problem) {
           fields.push('screenshot')
-          notes.push(problem)
+          const blocked = opts.replaceScreenshots ? replaceBlocked(s, [o.state, o.version?.state]) : undefined
+          if (!opts.replaceScreenshots) notes.push(problem)
+          else if (blocked) {
+            notes.push(`review screenshot not replaced: ${blocked}`)
+            skippedScreenshots.push({ id: d.productId, reason: blocked })
+          } else {
+            act(d.productId, REPLACE_SCREENSHOT_KIND, 'replace screenshot', {
+              productId: d.productId,
+              screenshotId: s.id,
+              screenshot: d.screenshot,
+            } satisfies ReplaceScreenshotPayload)
+          }
         }
       }
     }
@@ -211,6 +238,7 @@ export function diffApple(
         .filter(Boolean)
         .join(' · '),
       notes,
+      ...(skippedScreenshots.length ? { skippedScreenshots } : {}),
     })
   }
 
