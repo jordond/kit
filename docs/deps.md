@@ -70,6 +70,19 @@ rewrote a range for. A command that fails makes `kit deps` exit with its code. `
 commands without running them, and `--json` reports them as
 `after: [{ target, dir, cmd, ran, ok? }]`, where `ran: false` is a command kit only printed.
 
+## Duplicates
+
+After `update` or `latest`, kit reads the directory's `bun.lock` for the packages it just moved. One that
+is still resolved a second time under a dependent, on another version, gets a warning:
+
+```
+▲ vite 8.0.1 is installed twice in site/bun.lock: astro keeps 7.3.0
+  › bun why vite  (in site)
+```
+
+That is how part of the tree stays on the old version after a bump. Often the dependent's own range
+requires it; `bun why` shows which. The run is not failed, and `--json` lists them under `duplicates`.
+
 ## Kotlin toolchain versions
 
 With `toolchain` in the config, `kit deps` also lists the versions the Kotlin side declares, each with

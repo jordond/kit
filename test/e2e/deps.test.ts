@@ -321,4 +321,22 @@ describe('after a change', () => {
     expect((await fx.kit(['deps', 'latest', 'wrangler'], { env: env() })).code).toBe(0)
     expect(existsSync(root('api/.hook'))).toBe(true)
   })
+
+  test('a package just moved that bun.lock still resolves twice is warned about', async () => {
+    writeFileSync(
+      root('api/bun.lock'),
+      '{\n  "packages": {\n    "wrangler": ["wrangler@5.0.0", "", {}, "sha"],\n\n    "miniflare/wrangler": ["wrangler@4.170.0", "", {}, "sha"],\n  }\n}\n',
+    )
+    const r = await fx.kit(['deps', 'latest', 'wrangler', 'api', '--json'], { env: env() })
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('wrangler 5.0.0 is installed twice in api/bun.lock: miniflare keeps 4.170.0')
+    expect(JSON.parse(r.stdout).duplicates).toEqual([
+      {
+        dir: 'api',
+        name: 'wrangler',
+        version: '5.0.0',
+        nested: [{ parent: 'miniflare', version: '4.170.0' }],
+      },
+    ])
+  })
 })
