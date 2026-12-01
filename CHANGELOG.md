@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0 (2026-12-01)
+
+### Features
+
+- **iap:** `kit iap sync --replace-screenshots` deletes an App Store review screenshot that differs from the local file and uploads the file, for one-time products and subscription plans. It is the only delete `kit iap` sends, and without the flag nothing changes. It shows the count and the product ids and has you type `prod`; `--yes` does not skip it, and without a terminal it exits 2. A product in review, or one App Store Connect answers 409 for, is skipped with the reason and the rest carry on. If the upload fails after the delete, the run names the product as left without a screenshot and exits 1; `kit iap sync` again uploads it. `--dry-run` lists what it would replace. `--json` gains `stores.apple.screenshots` with the `planned`, `replaced`, `skipped` and `failed` ids. The flag does nothing for Google Play or RevenueCat.
+- **release:** `kit release metadata push` with no platform pushes every platform that has `release.<platform>.metadata`, iOS first. All are checked before anything is uploaded, one confirmation covers them, and a lane that fails does not stop the other store's push. `--json` is then `{ action, dryRun, ok, platforms }`; with a platform named it is unchanged.
+- **release:** `kit release metadata push --all` sends the listing text and the screenshots (the same as `--screenshots`).
+
 ## 0.18.3 (2026-11-29)
 
 ### Fixes
