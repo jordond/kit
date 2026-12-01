@@ -1,0 +1,8 @@
+{
+  "name": "dirs-admin",
+  "private": true,
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "wrangler": "^4.170.0"
+  }
+}

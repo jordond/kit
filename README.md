@@ -117,6 +117,7 @@ A repo adds its own commands, or wraps a built-in, with a file in `.kit/commands
 | [Coding agents](docs/agents.md)                      | The `AGENTS.md` guide, `kit agents sync`, the Claude Code hook, `kit agents migrate`                    |
 | [Repo commands](docs/commands.md)                    | Adding commands, wrapping built-ins, checking `.kit/`                                                   |
 | [Doctor](docs/doctor.md)                             | What `kit doctor` checks and what `--fix` repairs                                                       |
+| [Dependencies](docs/deps.md)                         | `kit deps`: outdated npm packages, `update` and `latest`, repos with no root package.json               |
 | [Changelog](docs/changelog.md)                       | `kit changelog` from Conventional Commits                                                               |
 
 ## CI

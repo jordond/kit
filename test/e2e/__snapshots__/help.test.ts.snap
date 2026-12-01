@@ -1045,6 +1045,7 @@ Examples
   kit deps                     # list everything with a newer version
   kit deps update              # newest versions the declared ranges allow (bun.lock only)
   kit deps latest wrangler     # rewrite ranges to latest (catalog entry first), then install
+  kit deps latest wrangler api # no root package.json: in the api target only
 
 Options
   -h, --help     Show help

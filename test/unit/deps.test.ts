@@ -5,8 +5,10 @@ import { join } from 'node:path'
 import {
   CATALOG_REF,
   catalogRefs,
+  depsScope,
   inRangeOutdated,
   manifestPaths,
+  narrowDirs,
   nextRange,
   type OpenManifest,
   type PackageManifest,
@@ -215,5 +217,75 @@ describe('manifestPaths', () => {
       'package.json',
       'tools/x/package.json',
     ])
+  })
+})
+
+describe('depsScope', () => {
+  const targets = {
+    app: { kind: 'kotlin', dir: '.' },
+    api: { kind: 'worker', dir: 'api' },
+    admin: { kind: 'vite', dir: 'apps/admin' },
+    web: { kind: 'astro', dir: 'apps/web' },
+    docs: { kind: 'custom', dir: 'docs' },
+  } as const
+  const scope = (files: string[]) => depsScope('/repo', { targets }, (p) => files.includes(p))
+
+  test('a root package.json is the one place to run, whatever the targets hold', () => {
+    expect(scope(['package.json', 'api/package.json', '.kit/package.json'])).toEqual({
+      perDir: false,
+      dirs: [{ dir: '.', names: [] }],
+    })
+  })
+
+  test('without one: each target directory with a package.json, then the kit install dir', () => {
+    expect(scope(['api/package.json', 'apps/admin/package.json', '.kit/package.json'])).toEqual({
+      perDir: true,
+      dirs: [
+        { dir: 'api', names: ['api'] },
+        { dir: 'apps/admin', names: ['admin'] },
+        { dir: '.kit', names: ['kit'] },
+      ],
+    })
+  })
+
+  test('targets under one lockfile share its directory', () => {
+    const files = ['apps/package.json', 'apps/bun.lock', 'apps/admin/package.json', 'apps/web/package.json']
+    expect(scope(files).dirs).toEqual([{ dir: 'apps', names: ['admin', 'web'] }])
+  })
+
+  test('a lockfile with no manifest beside it is not an install directory', () => {
+    expect(scope(['bun.lock', 'api/package.json']).dirs).toEqual([{ dir: 'api', names: ['api'] }])
+  })
+
+  test('nothing to run in a repo with no package.json at all', () => {
+    expect(scope([])).toEqual({ perDir: true, dirs: [] })
+  })
+})
+
+describe('narrowDirs', () => {
+  const perDir = {
+    perDir: true,
+    dirs: [
+      { dir: 'api', names: ['api'] },
+      { dir: 'packages/shared', names: ['shared'] },
+      { dir: '.kit', names: ['kit'] },
+    ],
+  }
+
+  test('target names and directories pick; every other word is a package', () => {
+    expect(narrowDirs(perDir, ['wrangler', 'shared', 'api'])).toEqual({
+      dirs: [perDir.dirs[0]!, perDir.dirs[1]!],
+      rest: ['wrangler'],
+    })
+    expect(narrowDirs(perDir, ['.kit']).dirs).toEqual([perDir.dirs[2]!])
+  })
+
+  test('no name: every directory', () => {
+    expect(narrowDirs(perDir, ['zod'])).toEqual({ dirs: perDir.dirs, rest: ['zod'] })
+  })
+
+  test('a workspace root reads no target names', () => {
+    const rootOnly = { perDir: false, dirs: [{ dir: '.', names: [] }] }
+    expect(narrowDirs(rootOnly, ['api', 'zod'])).toEqual({ dirs: rootOnly.dirs, rest: ['api', 'zod'] })
   })
 })

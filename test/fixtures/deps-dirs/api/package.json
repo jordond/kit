@@ -1,0 +1,14 @@
+{
+  "name": "dirs-api",
+  "private": true,
+  "scripts": {
+    "types": "wrangler types --strict-vars false",
+    "typecheck": "wrangler types --strict-vars false --check && tsc --noEmit"
+  },
+  "dependencies": {
+    "hono": "^4.13.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

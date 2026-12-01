@@ -1,12 +1,20 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { defineCommand, type KitContext } from '../cli/command'
+import { installDir } from '../config/load'
+import type { KitConfig } from '../config/schema'
+import { KIT_TARGET } from '../lib/kit-target'
+import { detectPackageManager, installDirOf } from '../lib/pm'
 
 /**
  * `kit deps [update|latest]`, ported from brewd `cli deps` (+ `lib/manifests.ts`). What is out of
  * date across the bun workspace, and the two ways to move: `update` stays inside the declared
  * ranges (bun.lock only), `latest` rewrites the ranges themselves, the catalog entry first.
  * Both defend the root manifest's `catalog:` references, which `bun update` unpins.
+ *
+ * A repo with no root package.json (a Kotlin toolchain app, whose packages install per directory)
+ * has no workspace to ask: the same three commands then run in each target directory that has a
+ * package.json and in kit's install dir, and a target name narrows the run.
  */
 
 // ── manifests ────────────────────────────────────────────────────────────────
@@ -141,6 +149,71 @@ export function manifestPaths(root: string): string[] {
   return paths
 }
 
+// ── where to run ─────────────────────────────────────────────────────────────
+
+/** One directory `bun` runs in: the repo root of a workspace, or one install directory. */
+export interface DepsDir {
+  /** Repo-relative; `.` is the root. */
+  readonly dir: string
+  /** Target names that select it (`kit` for kit's install dir). */
+  readonly names: readonly string[]
+}
+
+export interface DepsScope {
+  /** False for a root package.json: one run at the root, and no target names. */
+  readonly perDir: boolean
+  readonly dirs: readonly DepsDir[]
+}
+
+/**
+ * Where `kit deps` runs. A root package.json is the whole answer (`perDir: false`). Without one:
+ * each target's install directory (the nearest lockfile or package.json at or above its `dir`), in
+ * config order, then kit's install dir. A target with no package.json is left out.
+ */
+export function depsScope(
+  root: string,
+  config: Pick<KitConfig, 'targets'>,
+  exists: (repoPath: string) => boolean = (p) => existsSync(join(root, p)),
+): DepsScope {
+  if (exists('package.json')) return { perDir: false, dirs: [{ dir: '.', names: [] }] }
+  const names = new Map<string, string[]>()
+  const add = (dir: string, name: string) => {
+    if (!exists(join(dir, 'package.json'))) return
+    const known = names.get(dir) ?? []
+    if (!known.includes(name)) known.push(name)
+    names.set(dir, known)
+  }
+  const kitDir = installDir(root, (p) => exists(relative(root, p)))
+  for (const [name, t] of Object.entries(config.targets ?? {})) {
+    // A lockfile left above a directory with no manifest beside it installs nothing: look below it.
+    const at = installDirOf(t.dir, exists)?.dir
+    const dir = at !== undefined && exists(join(at, 'package.json')) ? at : manifestDirOf(t.dir, exists)
+    if (dir !== undefined && dir !== kitDir) add(dir, name)
+  }
+  if (kitDir !== '.') add(kitDir, KIT_TARGET)
+  return { perDir: true, dirs: [...names].map(([dir, n]) => ({ dir, names: n })) }
+}
+
+/** Split `words` into the directories they name and the rest (package names), keeping scope order. */
+export function narrowDirs(
+  scope: DepsScope,
+  words: readonly string[],
+): { dirs: readonly DepsDir[]; rest: string[] } {
+  if (!scope.perDir) return { dirs: scope.dirs, rest: [...words] }
+  const named = (d: DepsDir, w: string) => d.names.includes(w) || d.dir === w
+  const rest = words.filter((w) => !scope.dirs.some((d) => named(d, w)))
+  const picked = scope.dirs.filter((d) => words.some((w) => named(d, w)))
+  return { dirs: picked.length ? picked : scope.dirs, rest }
+}
+
+/** The nearest directory at or above `dir` (never the root) that has a package.json. */
+function manifestDirOf(dir: string, exists: (repoPath: string) => boolean): string | undefined {
+  for (let d = join(dir, '.'); d !== '.' && dirname(d) !== d; d = dirname(d)) {
+    if (exists(join(d, 'package.json'))) return d
+  }
+  return undefined
+}
+
 // ── command ──────────────────────────────────────────────────────────────────
 
 const OUTDATED_CMD = ['bun', 'outdated', '--filter', '*']
@@ -222,62 +295,127 @@ export default defineCommand({
     'kit deps                     # list everything with a newer version',
     'kit deps update              # newest versions the declared ranges allow (bun.lock only)',
     'kit deps latest wrangler     # rewrite ranges to latest (catalog entry first), then install',
+    'kit deps latest wrangler api # no root package.json: in the api target only',
   ].join('\n'),
   async run(ctx) {
     const { requireProject } = await import('../cli/command')
     const { ExitCode, KitError } = await import('../lib/errors')
-    const { detectPackageManager } = await import('../lib/pm')
-    const { root } = requireProject(ctx)
-    if (detectPackageManager(root, root) !== 'bun') {
-      throw new KitError('kit deps supports bun workspaces only', undefined, ExitCode.usage)
+    const { root, config } = requireProject(ctx)
+    const all = depsScope(root, config)
+    // bun only: a directory another package manager installs is not kit's to update.
+    const scope: DepsScope = {
+      ...all,
+      dirs: all.dirs.filter((d) => detectPackageManager(join(root, d.dir), root) === 'bun'),
     }
-    const [sub, ...names] = ctx.positionals
+    if (!scope.dirs.length) {
+      throw new KitError(
+        all.dirs.length ? 'kit deps supports bun workspaces only' : 'No package.json to check',
+        all.dirs.length
+          ? undefined
+          : 'kit deps reads the root package.json, or each target directory that has one',
+        ExitCode.usage,
+      )
+    }
+    const [first, ...others] = ctx.positionals
+    const sub = first === 'update' || first === 'latest' ? first : undefined
+    const { dirs, rest } = narrowDirs(scope, sub ? others : ctx.positionals)
+    const run: DepsRun = { ctx, root, perDir: scope.perDir, dirs: dirs.map((d) => d.dir) }
     switch (sub) {
       case undefined:
-        return await list(ctx, root)
+        if (rest.length) {
+          const targets = scope.dirs.flatMap((d) => d.names)
+          throw new KitError(
+            `Unknown deps command "${rest[0]}"`,
+            scope.perDir
+              ? `Use \`kit deps\`, \`update\` or \`latest\`, or name a target: ${targets.join(', ')}`
+              : 'Use `kit deps`, `update` or `latest`',
+            ExitCode.usage,
+          )
+        }
+        return await list(run)
       case 'update':
-        if (names.length) {
+        if (rest.length) {
           throw new KitError(
             'kit deps update takes no package names',
             'To move a range, use `kit deps latest <pkgs…>`',
             ExitCode.usage,
           )
         }
-        return await update(ctx, root)
+        return await update(run)
       case 'latest':
-        if (!names.length) {
+        if (!rest.length) {
           throw new KitError(
             'kit deps latest needs package names',
             'e.g. `kit deps latest wrangler astro`',
             ExitCode.usage,
           )
         }
-        return await latest(ctx, root, names)
-      default:
-        throw new KitError(
-          `Unknown deps command "${sub}"`,
-          'Use `kit deps`, `update` or `latest`',
-          ExitCode.usage,
-        )
+        return await latest(run, rest)
     }
   },
 })
 
-async function list(ctx: KitContext, root: string): Promise<void> {
+/** One invocation: the directories it covers, and whether they are reported per directory. */
+interface DepsRun {
+  readonly ctx: KitContext
+  readonly root: string
+  readonly perDir: boolean
+  /** Repo-relative. */
+  readonly dirs: readonly string[]
+}
+
+async function list({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
   const { run, runCapture } = await import('../lib/proc')
   const { emitJson } = await import('../lib/log')
   if (ctx.flags.dryRun) {
-    if (ctx.flags.json) emitJson({ dryRun: true, cmd: OUTDATED_CMD })
-    else ctx.log.step(OUTDATED_CMD.join(' '))
+    if (ctx.flags.json) emitJson({ dryRun: true, cmd: OUTDATED_CMD, ...(perDir ? { dirs } : {}) })
+    else
+      for (const dir of dirs)
+        ctx.log.step(perDir ? `${OUTDATED_CMD.join(' ')}  (${dir})` : OUTDATED_CMD.join(' '))
     return
   }
   if (ctx.flags.json) {
-    const { code, stdout } = await runCapture(OUTDATED_CMD, { cwd: root })
-    emitJson({ ok: code === 0, outdated: outdatedRows(stdout) })
-    if (code !== 0) process.exitCode = code
+    const found = []
+    for (const dir of dirs) {
+      const { code, stdout } = await runCapture(OUTDATED_CMD, { cwd: join(root, dir) })
+      found.push({ dir, ok: code === 0, outdated: outdatedRows(stdout), code })
+    }
+    const failed = found.find((f) => !f.ok)
+    if (perDir) {
+      emitJson({ ok: !failed, dirs: found.map(({ dir, ok, outdated }) => ({ dir, ok, outdated })) })
+    } else emitJson({ ok: !failed, outdated: found[0]!.outdated })
+    if (failed) process.exitCode = failed.code
     return
   }
-  process.exitCode = await run(OUTDATED_CMD, { cwd: root })
+  for (const dir of dirs) {
+    if (perDir) ctx.log.step(dir)
+    const code = await run(OUTDATED_CMD, { cwd: join(root, dir) })
+    if (code !== 0) process.exitCode ||= code
+  }
+}
+
+interface DirUpdate {
+  ok: boolean
+  packages: string[]
+  cmds?: string[][]
+  code: number
+}
+
+async function update({ ctx, root, perDir, dirs }: DepsRun): Promise<void> {
+  const { emitJson } = await import('../lib/log')
+  const done: (DirUpdate & { dir: string })[] = []
+  for (const dir of dirs) {
+    if (perDir) ctx.log.step(dir)
+    done.push({ dir, ...(await updateDir(ctx, join(root, dir))) })
+  }
+  const failed = done.find((d) => !d.ok)
+  if (ctx.flags.json) {
+    const doc = ({ ok, packages, cmds }: DirUpdate) => ({ ok, packages, ...(cmds ? { cmds } : {}) })
+    if (perDir) {
+      emitJson({ dryRun: ctx.flags.dryRun, ok: !failed, dirs: done.map((d) => ({ dir: d.dir, ...doc(d) })) })
+    } else emitJson({ dryRun: ctx.flags.dryRun, ...doc(done[0]!) })
+  }
+  if (failed) process.exitCode = failed.code
 }
 
 /**
@@ -285,26 +423,17 @@ async function list(ctx: KitContext, root: string): Promise<void> {
  * manifest, so every manifest goes back byte-for-byte and only the lockfile survives. A plain
  * install then re-settles the lockfile against the restored manifests.
  */
-async function update(ctx: KitContext, root: string): Promise<void> {
+async function updateDir(ctx: KitContext, cwd: string): Promise<DirUpdate> {
   const { run, runCapture, runToStderr } = await import('../lib/proc')
   const { onCleanup } = await import('../lib/cleanup')
-  const { emitJson } = await import('../lib/log')
   // --json: bun's output goes to stderr and the one document comes last.
   const exec = ctx.flags.json ? runToStderr : run
-  const report = (doc: { ok: boolean; packages: string[]; cmds?: string[][] }) => {
-    if (ctx.flags.json) emitJson({ dryRun: ctx.flags.dryRun, ...doc })
-  }
-  const listed = await runCapture(OUTDATED_CMD, { cwd: root })
-  if (listed.code !== 0) {
-    report({ ok: false, packages: [] })
-    process.exitCode = listed.code
-    return
-  }
+  const listed = await runCapture(OUTDATED_CMD, { cwd })
+  if (listed.code !== 0) return { ok: false, packages: [], code: listed.code }
   const names = inRangeOutdated(listed.stdout)
   if (!names.length) {
-    report({ ok: true, packages: [] })
     ctx.log.success('Every declared range already has its newest match installed')
-    return
+    return { ok: true, packages: [], code: 0 }
   }
   ctx.log.dim(`in range: ${names.join(', ')}`)
   // Two passes: named packages are the only way to move a member's dependency, yet bun won't move
@@ -315,11 +444,10 @@ async function update(ctx: KitContext, root: string): Promise<void> {
     ['bun', 'install'],
   ]
   if (ctx.flags.dryRun) {
-    report({ ok: true, packages: names, cmds })
     if (!ctx.flags.json) for (const c of cmds) ctx.log.step(c.join(' '))
-    return
+    return { ok: true, packages: names, cmds, code: 0 }
   }
-  const before = manifestPaths(root).map((path) => ({ path, text: readFileSync(path, 'utf8') }))
+  const before = manifestPaths(cwd).map((path) => ({ path, text: readFileSync(path, 'utf8') }))
   const restore = () => {
     for (const { path, text } of before) writeFileSync(path, text)
   }
@@ -328,36 +456,42 @@ async function update(ctx: KitContext, root: string): Promise<void> {
   let code = 0
   try {
     for (const cmd of cmds.slice(0, 2)) {
-      code = await exec(cmd, { cwd: root })
+      code = await exec(cmd, { cwd })
       if (code !== 0) break
     }
   } finally {
     off()
     restore()
   }
-  if (code === 0) code = await exec(cmds[2]!, { cwd: root })
-  report({ ok: code === 0, packages: names })
-  if (code !== 0) process.exitCode = code
+  if (code === 0) code = await exec(cmds[2]!, { cwd })
+  return { ok: code === 0, packages: names, code }
 }
 
-async function latest(ctx: KitContext, root: string, names: string[]): Promise<void> {
+async function latest({ ctx, root, perDir, dirs }: DepsRun, names: string[]): Promise<void> {
   const pc = (await import('picocolors')).default
   const { ExitCode, KitError } = await import('../lib/errors')
   const { emitJson } = await import('../lib/log')
   const { run, runToStderr } = await import('../lib/proc')
-  const rootManifest = join(root, 'package.json')
-  const files = manifestPaths(root).map((path) => ({ path, manifest: readManifest(path) }))
-  const pinned = catalogRefs(readManifest(rootManifest))
+  // Each directory is a workspace of its own: its root manifest, its members, its catalog.
+  const spaces = dirs.map((dir) => {
+    const rootManifest = join(root, dir, 'package.json')
+    return {
+      dir,
+      rootManifest,
+      files: manifestPaths(join(root, dir)).map((path) => ({ path, manifest: readManifest(path) })),
+      pinned: catalogRefs(readManifest(rootManifest)),
+    }
+  })
   const planned = await Promise.all(
-    names.map(async (name) => ({ name, edits: planEdits(files, name, await latestVersion(name)) })),
+    names.map(async (name) => {
+      const version = await latestVersion(name)
+      return { name, edits: spaces.flatMap((s) => planEdits(s.files, name, version)) }
+    }),
   )
   const undeclared = planned.filter((p) => !p.edits.length).map((p) => p.name)
   if (undeclared.length) {
-    throw new KitError(
-      `Not a dependency of this workspace: ${undeclared.join(', ')}`,
-      undefined,
-      ExitCode.usage,
-    )
+    const where = !perDir ? 'this workspace' : dirs.length === 1 ? dirs[0]! : 'any of ' + dirs.join(', ')
+    throw new KitError(`Not a dependency of ${where}: ${undeclared.join(', ')}`, undefined, ExitCode.usage)
   }
   const edits = planned.flatMap((p) => p.edits)
   const shown = edits.map((e) => ({ ...e, path: relative(root, e.path) || 'package.json' }))
@@ -367,21 +501,29 @@ async function latest(ctx: KitContext, root: string, names: string[]): Promise<v
       ctx.log.info(`  ${pc.bold(name)}  ${change.from} → ${pc.green(change.to)}  ${pc.dim(where)}`)
     }
   }
+  const touched = new Set(edits.map((e) => e.path))
+  const changed = spaces.filter((s) => s.files.some((f) => touched.has(f.path)))
+  const scoped = perDir ? { dirs: changed.map((s) => s.dir) } : {}
   if (ctx.flags.dryRun) {
-    if (ctx.flags.json) emitJson({ dryRun: true, edits: shown })
+    if (ctx.flags.json) emitJson({ dryRun: true, edits: shown, ...scoped })
     return
   }
-  const touched = new Set(edits.map((e) => e.path))
-  for (const { path, manifest } of files) if (touched.has(path)) writeManifest(path, manifest)
-
-  // --json: bun's output goes to stderr and the one document comes last.
-  const code = await (ctx.flags.json ? runToStderr : run)(['bun', 'install'], { cwd: root })
-  const manifest = readManifest(rootManifest)
-  const restored = restoreCatalogRefs(manifest, pinned)
-  if (restored.length) {
-    writeManifest(rootManifest, manifest)
-    ctx.log.dim(`re-pinned to the catalog: ${restored.join(', ')}`)
+  let failed = 0
+  const restored: string[] = []
+  for (const { dir, files, rootManifest, pinned } of changed) {
+    for (const { path, manifest } of files) if (touched.has(path)) writeManifest(path, manifest)
+    if (perDir) ctx.log.step(`bun install  (${dir})`)
+    // --json: bun's output goes to stderr and the one document comes last.
+    const code = await (ctx.flags.json ? runToStderr : run)(['bun', 'install'], { cwd: join(root, dir) })
+    const manifest = readManifest(rootManifest)
+    const repinned = restoreCatalogRefs(manifest, pinned)
+    if (repinned.length) {
+      writeManifest(rootManifest, manifest)
+      ctx.log.dim(`re-pinned to the catalog: ${repinned.join(', ')}`)
+      restored.push(...repinned)
+    }
+    if (code !== 0) failed ||= code
   }
-  if (ctx.flags.json) emitJson({ dryRun: false, ok: code === 0, edits: shown, restored })
-  if (code !== 0) process.exitCode = code
+  if (ctx.flags.json) emitJson({ dryRun: false, ok: failed === 0, edits: shown, restored, ...scoped })
+  if (failed !== 0) process.exitCode = failed
 }
