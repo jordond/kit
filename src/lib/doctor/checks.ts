@@ -36,8 +36,58 @@ const missing = (id: string, label: string, required: boolean, hint: string): Ch
   hint,
 })
 
-export function checkBun(version: string): Check {
-  return { id: 'bun', label: 'bun', status: 'ok', detail: version }
+/** Where a repo says which bun it expects. Each is optional; `checkBun` compares the ones present. */
+export interface BunPins {
+  /** The `bun` spec under `[tools]` in mise.toml. */
+  mise?: string
+  miseFile?: string
+  /** `packageManager` (`bun@x`) or `devEngines.packageManager` in the manifest the setup action reads. */
+  packageManager?: string
+  manifest?: string
+}
+
+/** The bun version a package.json pins: `packageManager: "bun@x"` (hash dropped), else `devEngines.packageManager`. */
+export function bunPin(pkg: { packageManager?: unknown; devEngines?: unknown }): string | undefined {
+  if (typeof pkg.packageManager === 'string' && pkg.packageManager.startsWith('bun@')) {
+    return pkg.packageManager.slice(4).replace(/\+.*$/, '') || undefined
+  }
+  const engines = (pkg.devEngines as { packageManager?: unknown } | undefined)?.packageManager
+  const bun = [engines].flat().find((e) => (e as { name?: unknown } | undefined)?.name === 'bun')
+  const version = (bun as { version?: unknown } | undefined)?.version
+  return typeof version === 'string' ? version : undefined
+}
+
+/**
+ * The bun on PATH against the repo's pins. They are read by different tools (mise locally, the
+ * setup action in CI), so a disagreement means CI and this machine can run different buns and a
+ * failure in one stays hidden in the other. Warns; a mismatch is never fatal by itself.
+ */
+export function checkBun(version: string, pins: BunPins = {}): Check {
+  // A range (`>=1.3`) or tag pins nothing that can be compared.
+  const exact = (v: string | undefined) => (v !== undefined && /^\d+(\.\d+)*$/.test(v) ? v : undefined)
+  const pm = exact(pins.packageManager)
+  const mise = pins.mise
+  const agree = (a: string, b: string) => versionMatches(a, b) || versionMatches(b, a)
+  const drift =
+    (mise !== undefined && !versionMatches(mise, version)) ||
+    (pm !== undefined && pm !== version) ||
+    (mise !== undefined && pm !== undefined && !agree(mise, pm))
+  if (!drift) return { id: 'bun', label: 'bun', status: 'ok', detail: version }
+  const miseFile = pins.miseFile ?? 'mise.toml'
+  const parts = [`${version} on PATH`]
+  if (mise !== undefined) parts.push(`${miseFile} pins ${mise}`)
+  if (pm !== undefined) parts.push(`${pins.manifest ?? 'package.json'} packageManager pins ${pm}`)
+  const fixes: string[] = []
+  if (mise !== undefined && !versionMatches(mise, version))
+    fixes.push('Run `mise install` for the pinned bun')
+  if (mise !== undefined && pm !== undefined && !agree(mise, pm)) {
+    fixes.push(
+      `Pin one version in both: kit's setup action installs the ${miseFile} one with \`mise: true\` and the packageManager one without`,
+    )
+  } else if (pm !== undefined && pm !== version) {
+    fixes.push(`Install bun ${pm}, or move packageManager to the bun you use: CI installs ${pm}`)
+  }
+  return { id: 'bun', label: 'bun', status: 'warn', detail: parts.join(', '), hint: fixes.join('. ') }
 }
 
 /**

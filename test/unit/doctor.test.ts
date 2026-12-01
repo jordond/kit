@@ -3,7 +3,9 @@ import {
   CATALOG_KEYS,
   catalogPath,
   checkAdb,
+  bunPin,
   checkAndroidSdk,
+  checkBun,
   checkCatalogKeys,
   checkChrome,
   checkCiPin,
@@ -403,5 +405,61 @@ describe('.kit code', () => {
     expect(c.detail).toBe('typescript and vite-plus not installed: `kit check` skips .kit/')
     expect(c.hint).toBe('Run `cd .kit && bun add -d typescript vite-plus @types/bun`')
     expect(checkKitDir(facts({ builtin: false, missing: ['vite-plus'] })).status).toBe('ok')
+  })
+})
+
+describe('checkBun', () => {
+  test('ok with no pin, and when every pin agrees with the bun on PATH', () => {
+    expect(checkBun('1.4.5')).toEqual({ id: 'bun', label: 'bun', status: 'ok', detail: '1.4.5' })
+    expect(
+      checkBun('1.4.5', { mise: '1.4.5', packageManager: '1.4.5', manifest: 'package.json' }).status,
+    ).toBe('ok')
+    // mise matches by prefix, and `latest` is whatever is installed.
+    expect(checkBun('1.4.5', { mise: '1.4' }).status).toBe('ok')
+    expect(checkBun('1.4.5', { mise: 'latest' }).status).toBe('ok')
+  })
+
+  test('warns when the bun on PATH is not the mise.toml pin', () => {
+    const c = checkBun('1.3.14', { mise: '1.4.5', miseFile: 'mise.toml' })
+    expect(c.status).toBe('warn')
+    expect(c.detail).toBe('1.3.14 on PATH, mise.toml pins 1.4.5')
+    expect(c.hint).toContain('mise install')
+  })
+
+  test('warns when mise.toml and packageManager pin different versions, naming what CI installs', () => {
+    const c = checkBun('1.4.5', {
+      mise: '1.4.5',
+      miseFile: 'mise.toml',
+      packageManager: '1.3.14',
+      manifest: '.kit/package.json',
+    })
+    expect(c.status).toBe('warn')
+    expect(c.detail).toBe('1.4.5 on PATH, mise.toml pins 1.4.5, .kit/package.json packageManager pins 1.3.14')
+    expect(c.hint).toContain('mise: true')
+  })
+
+  test('warns when the bun on PATH is not the packageManager pin', () => {
+    const c = checkBun('1.4.5', { packageManager: '1.3.14', manifest: 'package.json' })
+    expect(c.status).toBe('warn')
+    expect(c.detail).toBe('1.4.5 on PATH, package.json packageManager pins 1.3.14')
+  })
+
+  test('a range in devEngines is not a pin to compare', () => {
+    expect(checkBun('1.4.5', { packageManager: '>=1.3' }).status).toBe('ok')
+  })
+})
+
+describe('bunPin', () => {
+  test('reads packageManager without its hash, then devEngines', () => {
+    expect(bunPin({ packageManager: 'bun@1.3.12+sha512.abc' })).toBe('1.3.12')
+    expect(bunPin({ devEngines: { packageManager: { name: 'bun', version: '1.3.11' } } })).toBe('1.3.11')
+    expect(
+      bunPin({ devEngines: { packageManager: [{ name: 'npm' }, { name: 'bun', version: '1.3.10' }] } }),
+    ).toBe('1.3.10')
+  })
+
+  test('another package manager, or none, is no bun pin', () => {
+    expect(bunPin({ packageManager: 'pnpm@10.0.0' })).toBeUndefined()
+    expect(bunPin({})).toBeUndefined()
   })
 })
