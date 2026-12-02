@@ -11,7 +11,7 @@ app-jvm-target = "21"
 app-android-version = "0.1.0"
 app-ios-version = "0.1.0"
 #####################
-agp = "9.4.1"
+agp = "9.5.3"
 kotlin = "2.4.21"
 compose-multiplatform = "1.12.2"
 
