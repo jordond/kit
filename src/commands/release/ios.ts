@@ -19,7 +19,7 @@ export default defineCommand({
     listing: {
       type: 'boolean',
       description:
-        'prod: also send the store listing (text and screenshots) in the upload that submits for review',
+        'prod: also send the store listing (text, and the screenshots the repo has) in the upload that submits',
     },
     skip: { type: 'string', description: 'Skip release.preflight checks by skipFlag (comma-separated)' },
   },

@@ -8,6 +8,7 @@ import { emitJson, withStdoutOnStderr } from '../log'
 import { runPiped } from '../proc'
 import { runSteps, type Step, type StepResult, summarize } from '../steps'
 import { onGitHubActions } from './creds'
+import { releaseListing } from './metadata'
 import { checkBranch, confirmTrack, laneConfigEnv, laneStep, type Platform } from './mobile'
 import { clampNotes, mobileTag, PLAY_NOTES_MAX } from './notes'
 import { loadPreflights } from './preflight'
@@ -66,6 +67,10 @@ export interface PromoteResult {
   tagExisted?: boolean
   /** When the tag is missing: the command to run on the commit the build was made from. */
   tagCommand?: string
+  /** With `--listing`: what the promotion sends to the store listing. */
+  listing?: Record<string, unknown>
+  /** Android with `--listing`: whether the listing push after the promotion went through. */
+  listingPushed?: boolean
 }
 
 const APP_STORE_WHATS_NEW_MAX = 4000
@@ -163,9 +168,7 @@ export async function promoteMobile(
       `The store listing is public whatever the track. \`kit release metadata push ${platform}\` sends it on its own`,
     )
   }
-  const listing = opts.listing
-    ? (await import('./metadata')).releaseListing(root, config, platform)
-    : undefined
+  const listing = opts.listing ? releaseListing(root, config, platform) : undefined
   const rollout = opts.rollout ?? android?.prodRollout ?? 0.1
   if (!(rollout > 0 && rollout <= 1)) throw usage(`--rollout must be in (0, 1], got ${rollout}`)
   if (opts.build !== undefined && !(Number.isInteger(opts.build) && opts.build > 0)) {
@@ -215,6 +218,7 @@ export async function promoteMobile(
     // iOS always asks: --build is checked against the source group too.
     ...(platform === 'ios' || opts.build === undefined ? [`fastlane ${platform} ${lookup}`] : []),
     `fastlane ${platform} ${lane}`,
+    ...(listing && platform === 'android' ? ['fastlane android metadata_push'] : []),
   ]
   const result = (): PromoteResult => ({
     platform,
@@ -225,6 +229,7 @@ export async function promoteMobile(
     dryRun: flags.dryRun,
     promoted: false,
     plan: plan(),
+    ...(listing ? { listing: listing.json } : {}),
   })
 
   // ---- dry run: the plan, and nothing else
@@ -235,6 +240,11 @@ export async function promoteMobile(
         `\n${pc.bold(describe())}${pc.yellow('  [dry run: nothing runs]')}\n${pc.dim(`branch ${branch}`)}\n\n`,
       )
       for (const p of plan()) ctx.log.step(p)
+      if (listing) {
+        ctx.log.step(`with the store listing: ${listing.what}`)
+        for (const l of listing.lines) ctx.log.dim(`  ${l}`)
+        for (const w of listing.warnings) ctx.log.warn(w)
+      }
     }
     return
   }
@@ -371,6 +381,7 @@ export async function promoteMobile(
       ],
       flags,
     )
+    out.listingPushed = pushed.length === 1 && pushed[0]!.ok === true
     for (const p of pushed.filter((x) => !x.ok)) {
       const msg = `${p.title} failed after the promotion (it stands): ${p.error ?? ''}`
       ctx.log.warn(msg)

@@ -48,6 +48,27 @@ const run = (args: string[], env: Record<string, string> = {}) =>
     env: { ...SECRETS, GITHUB_ACTIONS: '', KIT_TEST_LOG: join(f.dir, '.gradle.log'), ...env },
   })
 
+// release.<platform>.metadata with one text file each, committed.
+function withListings() {
+  const config = join(f.dir, 'kit.config.ts')
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8')
+      .replace("output: 'App.ipa',", "output: 'App.ipa',\n      metadata: 'client/fastlane/metadata',")
+      .replace(
+        "module: ':android',",
+        "module: ':android',\n      metadata: 'client/fastlane/metadata/android',",
+      ),
+  )
+  for (const file of ['en-US/description.txt', 'android/en-US/title.txt']) {
+    mkdirSync(join(f.dir, 'client/fastlane/metadata', file, '..'), { recursive: true })
+    writeFileSync(join(f.dir, 'client/fastlane/metadata', file), 'Text\n')
+  }
+  sh(['git', 'add', '-A'])
+  sh(['git', 'commit', '-qm', 'chore: listings'])
+  sh(['git', 'push', '-q', 'origin', 'main'])
+}
+
 beforeEach(() => {
   f = fixture('release', ['bundle'])
   laneLog = join(f.dir, '.lanes.log')
@@ -224,6 +245,55 @@ describe('kit release android', () => {
     expect(r.stderr).toContain('boom')
     expect(sh(['git', 'tag'])).toBe('')
   })
+  test('android prod --listing pushes the listing once the build is in', async () => {
+    withListings()
+    const r = await run(['release', 'android', '-t', 'prod', '--code', '100', '--listing', '--json'], {
+      GITHUB_ACTIONS: 'true',
+    })
+    expect(r.code).toBe(0)
+    const calls = lanes()
+    expect(calls.map((c) => c.argv.slice(2).join(' '))).toEqual([
+      'android build',
+      'android upload_play',
+      'android metadata_push',
+    ])
+    expect(calls[2]!.env).toMatchObject({
+      KIT_METADATA_PATH: expect.stringMatching(/client\/fastlane\/metadata\/android$/),
+      KIT_METADATA_TEXT: '1',
+      KIT_METADATA_SCREENSHOTS: '0',
+    })
+  })
+
+  test('--listing needs prod, and a metadata directory', async () => {
+    const beta = await run(['release', 'android', '-t', 'beta', '--listing', '--yes'])
+    expect(beta.code).toBe(2)
+    expect(beta.stderr).toContain('--listing needs --track prod')
+    const none = await run(['release', 'android', '-t', 'prod', '--listing'], { GITHUB_ACTIONS: 'true' })
+    expect(none.code).toBe(2)
+    expect(none.stderr).toContain('No release.android.metadata')
+    expect(lanes()).toEqual([])
+  })
+
+  test('a failed listing push warns: the release stands, tagged, and --json reports it', async () => {
+    withListings()
+    f.script(
+      'bundle',
+      `echo "{\\"argv\\":[\\"exec\\",\\"fastlane\\",\\"$3\\",\\"$4\\"]}" >> "${laneLog}"
+case "$*" in
+  *"android build"*) echo "KIT_ARTIFACT_AAB=/tmp/app.aab" ;;
+  *"android metadata_push"*) echo "Google Api Error"; exit 1 ;;
+esac
+exit 0`,
+    )
+    const r = await run(['release', 'android', '-t', 'prod', '--code', '100', '--listing', '--json'], {
+      GITHUB_ACTIONS: 'true',
+    })
+    expect(r.code).toBe(0)
+    const json = JSON.parse(r.stdout)
+    expect(json).toMatchObject({ ok: true, uploaded: true, tag: 'android/v1.4.0+100' })
+    expect(json.post).toEqual([expect.objectContaining({ title: 'push Google Play listing', ok: false })])
+    expect(r.stderr).toContain('push Google Play listing failed after the upload (the release stands)')
+  })
 })
 
 describe.if(process.platform === 'darwin')('kit release ios', () => {
@@ -262,82 +332,29 @@ describe.if(process.platform === 'darwin')('kit release ios', () => {
     expect(lanes()).toEqual([])
   })
 
-  // release.<platform>.metadata with one text file each, committed.
-  function withListings() {
-    const config = join(f.dir, 'kit.config.ts')
-    writeFileSync(
-      config,
-      readFileSync(config, 'utf8')
-        .replace("output: 'App.ipa',", "output: 'App.ipa',\n      metadata: 'client/fastlane/metadata',")
-        .replace(
-          "module: ':android',",
-          "module: ':android',\n      metadata: 'client/fastlane/metadata/android',",
-        ),
-    )
-    for (const file of ['en-US/description.txt', 'android/en-US/title.txt']) {
-      mkdirSync(join(f.dir, 'client/fastlane/metadata', file, '..'), { recursive: true })
-      writeFileSync(join(f.dir, 'client/fastlane/metadata', file), 'Text\n')
-    }
-    sh(['git', 'add', '-A'])
-    sh(['git', 'commit', '-qm', 'chore: listings'])
-    sh(['git', 'push', '-q', 'origin', 'main'])
-  }
-
-  test.skipIf(process.platform !== 'darwin')(
-    'ios prod --listing sends the listing in the upload that submits',
-    async () => {
-      withListings()
-      const args = ['release', 'ios', '-t', 'prod', '--notes', 'New things', '--json']
-      const r = await run([...args, '--listing'], { GITHUB_ACTIONS: 'true', KIT_METADATA_SCREENSHOTS: '1' })
-      expect(r.code).toBe(0)
-      const upload = lanes().find((c) => c.argv.slice(2).join(' ') === 'ios upload_appstore')!
-      expect(upload.env).toMatchObject({
-        KIT_RELEASE_LISTING: '1',
-        KIT_METADATA_PATH: expect.stringMatching(/client\/fastlane\/metadata$/),
-        KIT_SCREENSHOTS_PATH: expect.stringMatching(/client\/fastlane\/screenshots$/),
-        KIT_METADATA_TEXT: '1',
-        // No screenshots in the repo: the store's stay, whatever the shell says.
-        KIT_METADATA_SCREENSHOTS: '0',
-      })
-      expect(JSON.parse(r.stdout).listing.files).toEqual(['client/fastlane/metadata/en-US/description.txt'])
-
-      // Without the flag, a stray value in the shell does not turn it on.
-      writeFileSync(laneLog, '')
-      const plain = await run(args, { GITHUB_ACTIONS: 'true', KIT_RELEASE_LISTING: '1' })
-      expect(plain.code).toBe(0)
-      const again = lanes().find((c) => c.argv.slice(2).join(' ') === 'ios upload_appstore')!
-      expect(again.env.KIT_RELEASE_LISTING).toBe('0')
-      expect(again.env.KIT_METADATA_PATH).toBeUndefined()
-    },
-  )
-
-  test('android prod --listing pushes the listing once the build is in', async () => {
+  test('ios prod --listing sends the listing in the upload that submits', async () => {
     withListings()
-    const r = await run(['release', 'android', '-t', 'prod', '--code', '100', '--listing', '--json'], {
-      GITHUB_ACTIONS: 'true',
-    })
+    const args = ['release', 'ios', '-t', 'prod', '--notes', 'New things', '--json']
+    const r = await run([...args, '--listing'], { GITHUB_ACTIONS: 'true', KIT_METADATA_SCREENSHOTS: '1' })
     expect(r.code).toBe(0)
-    const calls = lanes()
-    expect(calls.map((c) => c.argv.slice(2).join(' '))).toEqual([
-      'android build',
-      'android upload_play',
-      'android metadata_push',
-    ])
-    expect(calls[2]!.env).toMatchObject({
-      KIT_METADATA_PATH: expect.stringMatching(/client\/fastlane\/metadata\/android$/),
+    const upload = lanes().find((c) => c.argv.slice(2).join(' ') === 'ios upload_appstore')!
+    expect(upload.env).toMatchObject({
+      KIT_RELEASE_LISTING: '1',
+      KIT_METADATA_PATH: expect.stringMatching(/client\/fastlane\/metadata$/),
+      KIT_SCREENSHOTS_PATH: expect.stringMatching(/client\/fastlane\/screenshots$/),
       KIT_METADATA_TEXT: '1',
+      // No screenshots in the repo: the store's stay, whatever the shell says.
       KIT_METADATA_SCREENSHOTS: '0',
     })
-  })
+    expect(JSON.parse(r.stdout).listing.files).toEqual(['client/fastlane/metadata/en-US/description.txt'])
 
-  test('--listing needs prod, and a metadata directory', async () => {
-    const beta = await run(['release', 'android', '-t', 'beta', '--listing', '--yes'])
-    expect(beta.code).toBe(2)
-    expect(beta.stderr).toContain('--listing needs --track prod')
-    const none = await run(['release', 'android', '-t', 'prod', '--listing'], { GITHUB_ACTIONS: 'true' })
-    expect(none.code).toBe(2)
-    expect(none.stderr).toContain('No release.android.metadata')
-    expect(lanes()).toEqual([])
+    // Without the flag, a stray value in the shell does not turn it on.
+    writeFileSync(laneLog, '')
+    const plain = await run(args, { GITHUB_ACTIONS: 'true', KIT_RELEASE_LISTING: '1' })
+    expect(plain.code).toBe(0)
+    const again = lanes().find((c) => c.argv.slice(2).join(' ') === 'ios upload_appstore')!
+    expect(again.env.KIT_RELEASE_LISTING).toBe('0')
+    expect(again.env.KIT_METADATA_PATH).toBeUndefined()
   })
 
   test('prod needs --notes', async () => {

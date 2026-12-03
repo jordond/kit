@@ -26,7 +26,8 @@ export default defineCommand({
     },
     listing: {
       type: 'boolean',
-      description: 'prod: also push the store listing (text, images and screenshots) once the build is in',
+      description:
+        'prod: also push the store listing (text, and the images the repo has) once the build is in',
     },
     skip: { type: 'string', description: 'Skip release.preflight checks by skipFlag (comma-separated)' },
   },

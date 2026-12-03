@@ -196,27 +196,34 @@ end
 # can live, and a release must not upload it unasked.
 #
 # With it, deliver reads a copy of KIT_METADATA_PATH without
-# review_information/ (as in metadata_push) and without any release_notes.txt:
-# What's New comes from KIT_RELEASE_NOTES alone, never from a stale file.
+# review_information/ (as in metadata_push). Each locale's release_notes.txt
+# is its What's New, except en-US: the lane passes KIT_RELEASE_NOTES for it as
+# an option, and deliver reads a file only where no option is set. The other
+# locales keep theirs, since an update needs What's New in every locale it has.
 # KIT_METADATA_SCREENSHOTS=1 adds the screenshots in KIT_SCREENSHOTS_PATH and
 # replaces the store's. The listing goes up in the deliver run that submits,
 # because App Store Connect locks a version's listing once it is in review.
+#
+# skip_metadata and sync_screenshots are always set: unset, deliver reads them
+# from DELIVER_* in the shell or a root .env. skip_metadata must stay false in
+# every case: deliver applies automatic_release and phased_release in its
+# metadata step.
 def kit_release_listing_options(tmp)
   metadata = File.join(tmp, "metadata")
   unused = File.join(tmp, "screenshots")
+  fixed = { skip_metadata: false, sync_screenshots: false }
   unless kit_flag?("KIT_RELEASE_LISTING")
-    return { metadata_path: metadata, screenshots_path: unused, skip_screenshots: true }
+    return fixed.merge(metadata_path: metadata, screenshots_path: unused, skip_screenshots: true)
   end
 
   kit_metadata_for_push(kit_require_file("KIT_METADATA_PATH"), metadata)
-  Dir.glob(File.join(metadata, "**", "release_notes.txt")).each { |file| FileUtils.rm_f(file) }
   images = kit_flag?("KIT_METADATA_SCREENSHOTS")
-  {
+  fixed.merge(
     metadata_path: metadata,
     screenshots_path: images ? kit_require_file("KIT_SCREENSHOTS_PATH") : unused,
     skip_screenshots: !images,
     overwrite_screenshots: images
-  }
+  )
 end
 
 # "the App Store listing and screenshots", "the Play screenshots", …
@@ -354,8 +361,8 @@ platform :ios do
         automatic_release: false, # the operator releases from App Store Connect after approval
         phased_release: kit_flag?("KIT_APPSTORE_PHASED", default: true),
         precheck_include_in_app_purchases: false,
-        # No skip_metadata: deliver applies automatic_release and phased_release
-        # inside its metadata step, so skipping it silently drops both. Without
+        # The metadata step always runs (kit_release_listing_options): deliver
+        # applies automatic_release and phased_release inside it. Without
         # KIT_RELEASE_LISTING, What's New is the only listing field this writes.
         release_notes: { "en-US" => whats_new },
         force: true, # skip the interactive HTML preview

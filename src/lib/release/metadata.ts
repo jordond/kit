@@ -466,7 +466,13 @@ export function releaseListing(root: string, config: KitConfig, platform: Platfo
       ...(dirs.screenshotsDir ? { KIT_SCREENSHOTS_PATH: dirs.screenshotsDir } : {}),
       ...partsEnv(true, screenshots),
     },
-    json: { dir: job.base.dir, screenshots, files: job.plan.files, images: job.base.images },
+    json: {
+      dir: job.base.dir,
+      screenshots,
+      files: job.plan.files,
+      images: job.base.images,
+      warnings: job.warnings,
+    },
   }
 }
 

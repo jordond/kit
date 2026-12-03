@@ -650,6 +650,41 @@ describe('kit release promote', () => {
       KIT_METADATA_SCREENSHOTS: '0',
     })
   })
+
+  test('android --listing: the listing is pushed after the promotion, and --json says so', async () => {
+    const config = join(f.dir, 'kit.config.ts')
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8').replace(
+        "module: ':android',",
+        "module: ':android',\n      metadata: 'client/fastlane/metadata/android',",
+      ),
+    )
+    mkdirSync(join(f.dir, 'client/fastlane/metadata/android/en-US'), { recursive: true })
+    writeFileSync(join(f.dir, 'client/fastlane/metadata/android/en-US/title.txt'), 'Title\n')
+    const promote = ['release', 'promote', 'android', '--from', 'beta', '--to', 'prod', '--build', '41']
+    const dry = await run([...promote, '--listing', '--dry-run', '--json'])
+    expect(JSON.parse(dry.stdout).plan).toEqual([
+      'fastlane android promote',
+      'fastlane android metadata_push',
+    ])
+    expect(lanes()).toEqual([])
+
+    const r = await run([...promote, '--listing', '--json'], { GITHUB_ACTIONS: 'true' })
+    expect(r.code).toBe(0)
+    expect(names()).toEqual(['android promote', 'android metadata_push'])
+    expect(lanes()[1]!.env).toMatchObject({
+      KIT_METADATA_PATH: expect.stringMatching(/client\/fastlane\/metadata\/android$/),
+      KIT_METADATA_TEXT: '1',
+      KIT_METADATA_SCREENSHOTS: '0',
+    })
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      ok: true,
+      promoted: true,
+      listingPushed: true,
+      listing: { files: ['client/fastlane/metadata/android/en-US/title.txt'] },
+    })
+  })
 })
 
 describe('lane inputs are kit’s, whatever the shell or a root .env holds', () => {

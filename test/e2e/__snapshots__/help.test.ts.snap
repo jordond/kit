@@ -1751,7 +1751,7 @@ Options
       --notes <string>    Release notes (default: commits since the last android/v* tag; clamped to 500)
       --rollout <number>  prod staged-rollout fraction, 0 < r <= 1 (default release.android.prodRollout or 0.1)
       --draft             Upload as a draft release (required while the Play app is a draft)
-      --listing           prod: also push the store listing (text, images and screenshots) once the build is in
+      --listing           prod: also push the store listing (text, and the images the repo has) once the build is in
       --skip <string>     Skip release.preflight checks by skipFlag (comma-separated)
 
 "
@@ -1805,7 +1805,7 @@ Options
   -t, --track <enum>    internal: TestFlight internal · alpha/beta: TestFlight group · prod: App Store
       --build <number>  Build number (default: max in App Store Connect + 1)
       --notes <string>  Release notes (default: commits since the last ios/v* tag); prod: What's New, required
-      --listing         prod: also send the store listing (text and screenshots) in the upload that submits for review
+      --listing         prod: also send the store listing (text, and the screenshots the repo has) in the upload that submits
       --skip <string>   Skip release.preflight checks by skipFlag (comma-separated)
 
 "
@@ -1897,7 +1897,7 @@ Options
       --rollout <number>      Android prod staged-rollout fraction, 0 < r <= 1 (default release.android.prodRollout or 0.1)
       --notes <string>        Release notes; iOS prod: What's New, required (default: the build keeps its notes)
       --draft                 Android: promote as a draft release
-      --listing               --to prod: also send the store listing (text and screenshots) with the promotion
+      --listing               --to prod: also send the store listing (text, and the images the repo has) with the promotion
       --skip <string>         Skip release.preflight checks by skipFlag (comma-separated)
 
 "

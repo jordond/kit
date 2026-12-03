@@ -273,12 +273,18 @@ kit release android --track prod --listing
   With none in the repo, the store keeps its own.
 - The files are checked before the build, with the checks of `push`, and listed above the
   confirmation. An image the store would refuse stops the release before anything is built.
-- iOS: What's New is `--notes` alone. A `release_notes.txt` in the metadata directory is never sent,
-  and neither is `review_information/`.
+- iOS: What's New for `en-US` is `--notes`, whatever `en-US/release_notes.txt` holds. Every other
+  locale sends its own `release_notes.txt`: write those before the release, since App Store Connect
+  wants What's New in each locale of an update. `review_information/` is never sent.
+- iOS: the listing goes up before the build. If a screenshot fails, nothing is submitted, and the
+  version being prepared keeps the text and the screenshots that did go up: fix the file and release again.
 - Android: Play takes a listing at any time, so the listing goes up on its own once the build is in.
-  If that push fails, kit warns and the release stands: run `kit release metadata push android --all`.
+  If that push fails, kit warns and the release stands: run `kit release metadata push android`,
+  with `--screenshots` when the repo has images.
 - `--listing` on any other track is a usage error (exit 2): the listing is public whatever the track.
-- `--json` adds `listing` (`dir`, `screenshots`, `files`, `images`) to the release document.
+- `--json` adds `listing` (`dir`, `screenshots`, `files`, `images`, `warnings`) to the document. A
+  promotion on Android adds `listingPushed`; a release reports the push under `post`.
+- In the reusable workflow, set the `listing` input.
 
 ### Screenshots
 
@@ -374,11 +380,11 @@ jobs:
 
 The same workflow promotes and changes rollouts through `operation` (default `release`):
 
-| `operation` | Runs                                                        | Inputs                                                                                         |
-| ----------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `release`   | `kit release <platform> --track <track>`                    | `track`, `build`, `notes`, `rollout`, `draft`, `skip`                                          |
-| `promote`   | `kit release promote <platform> --from <from> --to <track>` | `from`, `track` (the destination), `build`, `app-version`, `notes`, `rollout`, `draft`, `skip` |
-| `rollout`   | `kit release rollout <platform> --<rollout-action>`         | `rollout-action` (`percent`, `halt`, `resume`, `complete`), `percent`, `build`                 |
+| `operation` | Runs                                                        | Inputs                                                                                                    |
+| ----------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `release`   | `kit release <platform> --track <track>`                    | `track`, `build`, `notes`, `rollout`, `draft`, `listing`, `skip`                                          |
+| `promote`   | `kit release promote <platform> --from <from> --to <track>` | `from`, `track` (the destination), `build`, `app-version`, `notes`, `rollout`, `draft`, `listing`, `skip` |
+| `rollout`   | `kit release rollout <platform> --<rollout-action>`         | `rollout-action` (`percent`, `halt`, `resume`, `complete`), `percent`, `build`                            |
 
 ```yaml
 promote:

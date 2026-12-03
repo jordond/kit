@@ -28,7 +28,8 @@ export default defineCommand({
     draft: { type: 'boolean', description: 'Android: promote as a draft release' },
     listing: {
       type: 'boolean',
-      description: '--to prod: also send the store listing (text and screenshots) with the promotion',
+      description:
+        '--to prod: also send the store listing (text, and the images the repo has) with the promotion',
     },
     skip: { type: 'string', description: 'Skip release.preflight checks by skipFlag (comma-separated)' },
   },

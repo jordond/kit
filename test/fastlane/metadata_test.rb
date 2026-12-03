@@ -157,17 +157,21 @@ class MetadataTest < Minitest::Test
     assert_empty files
     assert_equal true, options[:skip_screenshots]
     refute options.key?(:overwrite_screenshots)
+    # Set either way, so DELIVER_SKIP_METADATA or DELIVER_SYNC_SCREENSHOTS in the shell decides nothing.
+    assert_equal({ skip_metadata: false, sync_screenshots: false }, options.slice(:skip_metadata, :sync_screenshots))
     refute File.exist?(options[:screenshots_path])
   end
 
-  def test_a_release_with_the_listing_sends_text_without_review_information_or_stale_notes
-    source = listing("en-US/release_notes.txt", "fr-FR/release_notes.txt", "review_information/demo_password.txt")
+  def test_a_release_with_the_listing_sends_text_without_review_information
+    source = listing("fr-FR/release_notes.txt", "review_information/demo_password.txt")
     options, files = release_listing("KIT_RELEASE_LISTING" => "1", "KIT_METADATA_PATH" => source)
-    assert_equal %w[copyright.txt en-US/description.txt], files
-    assert_equal({ skip_screenshots: true, overwrite_screenshots: false },
-                 options.slice(:skip_screenshots, :overwrite_screenshots))
+    # Another locale keeps its What's New: the lane's option covers en-US only.
+    assert_equal %w[copyright.txt en-US/description.txt fr-FR/release_notes.txt], files
+    assert_equal({ skip_metadata: false, sync_screenshots: false, skip_screenshots: true,
+                   overwrite_screenshots: false },
+                 options.slice(:skip_metadata, :sync_screenshots, :skip_screenshots, :overwrite_screenshots))
     # the repo's copy is left as it was
-    assert File.exist?(File.join(source, "en-US/release_notes.txt"))
+    assert File.exist?(File.join(source, "review_information/demo_password.txt"))
   end
 
   def test_a_release_with_the_listing_replaces_the_screenshots_when_asked
