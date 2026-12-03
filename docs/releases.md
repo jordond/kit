@@ -81,6 +81,8 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
 - `--dry-run` runs preflight and the build, never uploads or tags.
 - Notes default to commit subjects since the last `<platform>/v*` tag (else the last 20); Play notes
   are clamped to 500 chars. iOS `prod` requires `--notes` (App Store What's New).
+- `--listing` (`prod` only) sends the store listing with the release: see
+  [With a release](#with-a-release).
 
 Secrets (canonical names, from `.env` or the CI job): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`,
 `MATCH_PASSWORD`, `MATCH_GIT_URL`, `MATCH_GIT_BASIC_AUTHORIZATION` (CI), `ANDROID_KEYSTORE_BASE64`,
@@ -248,9 +250,35 @@ release: {
   uploads it. Edit those fields in App Store Connect.
 - Only the store key is needed: `ASC_*` for iOS, `PLAY_SERVICE_ACCOUNT_BASE64` for Android.
 - iOS edits the version being prepared in App Store Connect; with none, `push` fails at once: create
-  the next version there, or push after `kit release ios --track prod`. Android needs a
-  release on some Play track, and `changelogs/` is never sent: `kit release android` writes those.
+  the next version there, or send the listing with the release (`kit release ios --track prod
+  --listing`). Android needs a release on some Play track, and `changelogs/` is never sent:
+  `kit release android` writes those.
 - A missing key or directory is a usage error (exit 2) naming `release.<platform>.metadata`.
+
+### With a release
+
+App Store Connect takes a listing change only on the version being prepared, and takes none once
+that version is in review. `kit release ios --track prod` creates the version and submits it in one
+upload, so a `push` before it finds no version and a `push` after it is too late. `--listing` sends
+the listing in that same upload, before the submission:
+
+```sh
+kit release ios --track prod --notes "Bug fixes" --listing
+kit release promote ios --from beta --to prod --notes "Bug fixes" --listing
+kit release android --track prod --listing
+```
+
+- It sends the text in `release.<platform>.metadata`, and the screenshots when the repo has any
+  (Play: and the feature graphic and icon). Screenshots replace the store's, as in `push --screenshots`.
+  With none in the repo, the store keeps its own.
+- The files are checked before the build, with the checks of `push`, and listed above the
+  confirmation. An image the store would refuse stops the release before anything is built.
+- iOS: What's New is `--notes` alone. A `release_notes.txt` in the metadata directory is never sent,
+  and neither is `review_information/`.
+- Android: Play takes a listing at any time, so the listing goes up on its own once the build is in.
+  If that push fails, kit warns and the release stands: run `kit release metadata push android --all`.
+- `--listing` on any other track is a usage error (exit 2): the listing is public whatever the track.
+- `--json` adds `listing` (`dir`, `screenshots`, `files`, `images`) to the release document.
 
 ### Screenshots
 

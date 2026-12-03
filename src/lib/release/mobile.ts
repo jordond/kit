@@ -58,6 +58,11 @@ export interface MobileOptions {
   rollout?: number
   /** Android: upload as a draft release. */
   draft?: boolean
+  /**
+   * `--listing`, prod only: send the repo's store listing (text, and screenshots when there are any)
+   * with the release.
+   */
+  listing?: boolean
   /** `--skip` values: preflight skipFlags. */
   skip: string[]
 }
@@ -71,6 +76,8 @@ export interface MobileResult {
   dryRun: boolean
   artifacts: Record<string, string>
   uploaded: boolean
+  /** With `--listing`: what the release sends to the store listing. */
+  listing?: Record<string, unknown>
   tag?: string
   tagPushed?: boolean
 }
@@ -255,6 +262,17 @@ export async function releaseMobile(
       throw new KitError(`--notes is ${notes.length} chars; the App Store allows ${APP_STORE_WHATS_NEW_MAX}`)
     }
   }
+  if (opts.listing && track !== 'prod') {
+    throw new KitError(
+      `--listing needs --track prod, got ${track}`,
+      `The store listing is public whatever the track. \`kit release metadata push ${platform}\` sends it on its own`,
+      ExitCode.usage,
+    )
+  }
+  // Checked here, before the build: a listing the store would refuse must not cost a build.
+  const listing = opts.listing
+    ? (await import('./metadata')).releaseListing(root, config, platform)
+    : undefined
   const rollout = opts.rollout ?? android?.prodRollout ?? 0.1
   if (!(rollout > 0 && rollout <= 1)) {
     throw new KitError(`--rollout must be in (0, 1], got ${rollout}`, undefined, ExitCode.usage)
@@ -378,6 +396,12 @@ export async function releaseMobile(
     process.stderr.write(
       `\n${pc.bold(summary)}${flags.dryRun ? pc.yellow('  [dry run: build only, no upload]') : ''}\n${pc.dim(`branch ${branch}`)}\n${pc.dim(notes.replace(/^/gm, '  '))}\n\n`,
     )
+    if (listing) {
+      process.stderr.write(
+        `${pc.bold(`with the store listing: ${listing.what}`)}\n${pc.dim(listing.lines.map((l) => `  ${l}`).join('\n'))}\n\n`,
+      )
+      for (const w of listing.warnings) ctx.log.warn(w)
+    }
   }
   if (!(await confirmTrack(flags, track, summary))) {
     throw new KitError('Release cancelled', undefined, ExitCode.interrupted)
@@ -392,6 +416,8 @@ export async function releaseMobile(
    * the store already has.
    */
   const post: Step[] = []
+  /** After the tag of a release that went up. A failure warns like `post`. */
+  const after: Step[] = []
   // kit.release bakes BuildConstants.IS_INTERNAL from KIT_INTERNAL (Gradle and the Xcode script phase
   // inherit it). A build promoted from internal to a later track keeps it. Always explicit: the lane
   // inherits the shell and the root `.env`, and a stray KIT_INTERNAL=1 there must not mark a prod build.
@@ -431,6 +457,10 @@ export async function releaseMobile(
             KIT_IOS_IPA: required(artifacts.ipa, 'ipa'),
             KIT_TESTFLIGHT_GROUPS: groups,
             KIT_RELEASE_NOTES: notes!,
+            // Explicit either way, so an inherited value never decides it. deliver sends the
+            // listing in the run that submits: the version's listing is locked once in review.
+            KIT_RELEASE_LISTING: listing ? '1' : '0',
+            ...listing?.env,
           }),
         ),
       )
@@ -507,6 +537,15 @@ export async function releaseMobile(
           KIT_RELEASE_NOTES: notes!,
         })),
       )
+      // Play takes a listing at any time, so it goes up on its own once the build is in.
+      if (listing) {
+        after.push(
+          laneStep('push Google Play listing', appRoot, 'android', 'metadata_push', () => ({
+            ...common,
+            ...listing.env,
+          })),
+        )
+      }
       if (sentry && proguardUuid) {
         post.push(
           laneStep('upload R8 mapping', appRoot, 'android', 'upload_mapping', () => ({
@@ -530,12 +569,13 @@ export async function releaseMobile(
     dryRun: flags.dryRun,
     artifacts,
     uploaded: false,
+    ...(listing ? { listing: listing.json } : {}),
   }
-  const runPost = async (after: string): Promise<StepResult[]> => {
-    if (!post.length) return []
-    const postResults = await runSteps([{ title: 'post', steps: post }], flags)
+  const runPost = async (when: string, todo: Step[] = post): Promise<StepResult[]> => {
+    if (!todo.length) return []
+    const postResults = await runSteps([{ title: 'post', steps: todo }], flags)
     for (const p of postResults.filter((x) => !x.ok)) {
-      const msg = `${p.title} failed ${after}: ${p.error ?? ''}`
+      const msg = `${p.title} failed ${when}: ${p.error ?? ''}`
       ctx.log.warn(msg)
       if (onGitHubActions())
         process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
@@ -577,7 +617,7 @@ export async function releaseMobile(
     }
   }
 
-  const postResults = await runPost('after the upload (the release stands)')
+  const postResults = await runPost('after the upload (the release stands)', [...post, ...after])
 
   if (flags.json)
     emitJson({

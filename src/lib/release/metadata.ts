@@ -425,6 +425,51 @@ function planPush(
   }
 }
 
+/** What `--listing` adds to a release or a promotion. */
+export interface ReleaseListing {
+  /** The files and what they replace, for the card above the confirmation. */
+  lines: string[]
+  /** "8 text files and 14 images". */
+  what: string
+  warnings: string[]
+  /** Lane inputs: the directories and the two listing switches. No credentials. */
+  env: Record<string, string>
+  /** The `listing` part of the `--json` document. */
+  json: Record<string, unknown>
+}
+
+/**
+ * Check the listing a release sends with `--listing`, before anything is built: the text, and the
+ * screenshots when the repo has any. Throws when the store would refuse an image, as a push does.
+ *
+ * On iOS the release lane uploads it in the deliver run that submits for review: App Store Connect
+ * locks a version's listing once it is in review, so a push after the release is refused. On
+ * Android the caller runs `metadata_push` with this `env` once the build is uploaded.
+ */
+export function releaseListing(root: string, config: KitConfig, platform: Platform): ReleaseListing {
+  const dirs = metadataDirs(root, config, platform)
+  const screenshots = listingFiles(platform, dirs).images.length > 0
+  const job = planPush(root, config, platform, { withText: true, screenshots, flag: '--listing' })
+  if (job.problems.length) {
+    throw new KitError(
+      `${STORE[platform]} would refuse these images:\n${job.problems.map((p) => `    ${p}`).join('\n')}`,
+      'Fix the files, or release without --listing: kit does not rewrite or move them',
+      ExitCode.precondition,
+    )
+  }
+  return {
+    lines: [...job.plan.files, ...job.card],
+    what: job.what,
+    warnings: job.warnings,
+    env: {
+      KIT_METADATA_PATH: dirs.dir,
+      ...(dirs.screenshotsDir ? { KIT_SCREENSHOTS_PATH: dirs.screenshotsDir } : {}),
+      ...partsEnv(true, screenshots),
+    },
+    json: { dir: job.base.dir, screenshots, files: job.plan.files, images: job.base.images },
+  }
+}
+
 /**
  * Upload listing text (and images with `screenshots`); `onlyScreenshots` sends the images and
  * leaves the store's text alone. Checks every image first, then confirms: it changes the public

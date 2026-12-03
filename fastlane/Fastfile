@@ -187,6 +187,38 @@ def kit_supply_listing_options(parts = kit_listing_parts)
   }
 end
 
+# What deliver reads of the listing during an App Store release, as its
+# metadata_path, screenshots_path and screenshot switches. `tmp` is a scratch
+# directory the caller removes.
+#
+# Without KIT_RELEASE_LISTING=1 both paths are empty directories: deliver
+# defaults metadata_path to <app>/fastlane/metadata, where the repo's listing
+# can live, and a release must not upload it unasked.
+#
+# With it, deliver reads a copy of KIT_METADATA_PATH without
+# review_information/ (as in metadata_push) and without any release_notes.txt:
+# What's New comes from KIT_RELEASE_NOTES alone, never from a stale file.
+# KIT_METADATA_SCREENSHOTS=1 adds the screenshots in KIT_SCREENSHOTS_PATH and
+# replaces the store's. The listing goes up in the deliver run that submits,
+# because App Store Connect locks a version's listing once it is in review.
+def kit_release_listing_options(tmp)
+  metadata = File.join(tmp, "metadata")
+  unused = File.join(tmp, "screenshots")
+  unless kit_flag?("KIT_RELEASE_LISTING")
+    return { metadata_path: metadata, screenshots_path: unused, skip_screenshots: true }
+  end
+
+  kit_metadata_for_push(kit_require_file("KIT_METADATA_PATH"), metadata)
+  Dir.glob(File.join(metadata, "**", "release_notes.txt")).each { |file| FileUtils.rm_f(file) }
+  images = kit_flag?("KIT_METADATA_SCREENSHOTS")
+  {
+    metadata_path: metadata,
+    screenshots_path: images ? kit_require_file("KIT_SCREENSHOTS_PATH") : unused,
+    skip_screenshots: !images,
+    overwrite_screenshots: images
+  }
+end
+
 # "the App Store listing and screenshots", "the Play screenshots", …
 def kit_listing_summary(parts, images)
   [parts[:text] ? "listing" : nil, parts[:images] ? images : nil].compact.join(" and ")
@@ -200,7 +232,8 @@ def kit_require_editable_version(app, platform, bundle_id)
 
   UI.user_error!(
     "#{bundle_id} has no editable App Store version, so there is no listing to update. " \
-    "Create the next version in App Store Connect, or push after `kit release ios --track prod`."
+    "Create the next version in App Store Connect, or send the listing with the release: " \
+    "`kit release ios --track prod --listing`."
   )
 end
 
@@ -300,7 +333,8 @@ platform :ios do
 
   desc "Upload a built .ipa to the App Store and submit it for review."
   desc "In: KIT_IOS_IPA, KIT_IOS_BUNDLE_ID, KIT_RELEASE_NOTES (What's New, en-US), KIT_APPSTORE_PHASED (default 1), " \
-       "KIT_APPSTORE_SUBMIT (default 1), ASC_*, KIT_SKIP_UPLOAD."
+       "KIT_APPSTORE_SUBMIT (default 1), KIT_RELEASE_LISTING (1: also the listing in KIT_METADATA_PATH, and with " \
+       "KIT_METADATA_SCREENSHOTS=1 the screenshots in KIT_SCREENSHOTS_PATH), ASC_*, KIT_SKIP_UPLOAD."
   lane :upload_appstore do
     ipa = kit_ios_ipa
     whats_new = kit_env_opt("KIT_RELEASE_NOTES", "")
@@ -308,11 +342,10 @@ platform :ios do
 
     UI.user_error!("KIT_RELEASE_NOTES is empty: App Store Connect will not submit an update without What's New.") if whats_new.empty?
 
-    # deliver defaults metadata_path to <app>/fastlane/metadata, where the
-    # repo's store listing can live (`kit metadata pull`): a release must not
-    # upload that listing or its stale per-locale release notes. An empty dir
+    # The repo's listing goes up only with KIT_RELEASE_LISTING=1
+    # (kit_release_listing_options). Otherwise deliver reads an empty dir, which
     # loads nothing; the metadata step still runs (see below).
-    Dir.mktmpdir("kit-deliver") do |empty|
+    Dir.mktmpdir("kit-deliver") do |tmp|
       upload_to_app_store(
         api_key: kit_asc_api_key,
         app_identifier: kit_ios_bundle_id,
@@ -322,13 +355,11 @@ platform :ios do
         phased_release: kit_flag?("KIT_APPSTORE_PHASED", default: true),
         precheck_include_in_app_purchases: false,
         # No skip_metadata: deliver applies automatic_release and phased_release
-        # inside its metadata step, so skipping it silently drops both. What's New
-        # is the only listing field this writes.
+        # inside its metadata step, so skipping it silently drops both. Without
+        # KIT_RELEASE_LISTING, What's New is the only listing field this writes.
         release_notes: { "en-US" => whats_new },
-        metadata_path: File.join(empty, "metadata"),
-        screenshots_path: File.join(empty, "screenshots"),
-        skip_screenshots: true,
-        force: true # skip the interactive HTML preview
+        force: true, # skip the interactive HTML preview
+        **kit_release_listing_options(tmp)
       )
     end
     UI.success("Submitted to the App Store for review.")
@@ -929,15 +960,15 @@ platform :ios do
 
   desc "Submit a build from a TestFlight group for App Store review (no upload)."
   desc "In: KIT_IOS_BUNDLE_ID, KIT_IOS_VERSION, KIT_TESTFLIGHT_FROM_GROUP, KIT_IOS_BUILD (optional), " \
-       "KIT_RELEASE_NOTES (What's New, en-US), KIT_APPSTORE_PHASED (default 1), KIT_APPSTORE_SUBMIT (default 1), ASC_*."
+       "KIT_RELEASE_NOTES (What's New, en-US), KIT_APPSTORE_PHASED (default 1), KIT_APPSTORE_SUBMIT (default 1), " \
+       "KIT_RELEASE_LISTING, KIT_METADATA_PATH, KIT_SCREENSHOTS_PATH, KIT_METADATA_SCREENSHOTS (as upload_appstore), ASC_*."
   lane :promote_appstore do
     whats_new = kit_env_opt("KIT_RELEASE_NOTES", "")
     UI.user_error!("KIT_RELEASE_NOTES is empty: App Store Connect will not submit an update without What's New.") if whats_new.empty?
     _app, build = kit_ios_promote_build
 
-    # Same submit, phased and What's New rules as upload_appstore, and the same
-    # empty metadata dir: deliver must not load the repo's listing.
-    Dir.mktmpdir("kit-deliver") do |empty|
+    # Same submit, phased, What's New and listing rules as upload_appstore.
+    Dir.mktmpdir("kit-deliver") do |tmp|
       upload_to_app_store(
         api_key: kit_asc_api_key,
         app_identifier: kit_ios_bundle_id,
@@ -949,10 +980,8 @@ platform :ios do
         phased_release: kit_flag?("KIT_APPSTORE_PHASED", default: true),
         precheck_include_in_app_purchases: false,
         release_notes: { "en-US" => whats_new },
-        metadata_path: File.join(empty, "metadata"),
-        screenshots_path: File.join(empty, "screenshots"),
-        skip_screenshots: true,
-        force: true
+        force: true,
+        **kit_release_listing_options(tmp)
       )
     end
     UI.success("Submitted build #{build.version} to the App Store for review.")

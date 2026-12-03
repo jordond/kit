@@ -40,6 +40,11 @@ export interface PromoteOptions {
   notes?: string
   /** Android: promote as a draft release. */
   draft?: boolean
+  /**
+   * `--listing`, `--to prod` only: send the repo's store listing (text, and screenshots when there
+   * are any) with the promotion.
+   */
+  listing?: boolean
   /** `--skip` values: preflight skipFlags. */
   skip: string[]
 }
@@ -152,6 +157,15 @@ export async function promoteMobile(
     )
   }
   if (opts.draft && platform !== 'android') throw usage('--draft applies to Android only')
+  if (opts.listing && to !== 'prod') {
+    throw usage(
+      `--listing needs --to prod, got ${to}`,
+      `The store listing is public whatever the track. \`kit release metadata push ${platform}\` sends it on its own`,
+    )
+  }
+  const listing = opts.listing
+    ? (await import('./metadata')).releaseListing(root, config, platform)
+    : undefined
   const rollout = opts.rollout ?? android?.prodRollout ?? 0.1
   if (!(rollout > 0 && rollout <= 1)) throw usage(`--rollout must be in (0, 1], got ${rollout}`)
   if (opts.build !== undefined && !(Number.isInteger(opts.build) && opts.build > 0)) {
@@ -301,6 +315,12 @@ export async function promoteMobile(
     process.stderr.write(
       `\n${pc.bold(summary)}\n${pc.dim(`branch ${branch}`)}\n${notes ? `${pc.dim(notes.replace(/^/gm, '  '))}\n` : ''}\n`,
     )
+    if (listing) {
+      process.stderr.write(
+        `${pc.bold(`with the store listing: ${listing.what}`)}\n${pc.dim(listing.lines.map((l) => `  ${l}`).join('\n'))}\n\n`,
+      )
+      for (const w of listing.warnings) ctx.log.warn(w)
+    }
   }
   if (!(await confirmTrack(flags, to, summary))) {
     throw new KitError('Promotion cancelled', undefined, ExitCode.interrupted)
@@ -324,6 +344,10 @@ export async function promoteMobile(
           ...iosEnv(),
           ...(to === 'beta' ? { KIT_TESTFLIGHT_GROUPS: groups } : {}),
           KIT_RELEASE_NOTES: notes ?? '',
+          // Explicit either way, so an inherited value never decides it. deliver sends the listing
+          // in the run that submits: the version's listing is locked once in review.
+          KIT_RELEASE_LISTING: listing ? '1' : '0',
+          ...listing?.env,
         }
   const steps = [laneStep(`promote ${from} → ${to}`, appRoot, platform, lane, env)]
   const results = await runSteps([{ title: `${platform} promote`, steps }], flags, { bail: true })
@@ -334,6 +358,26 @@ export async function promoteMobile(
     return
   }
   out.promoted = true
+
+  // ---- Android listing: Play takes one at any time, so it goes up on its own after the promotion.
+  // A failure warns: the promotion stands.
+  if (listing && platform === 'android') {
+    const pushed = await runSteps(
+      [
+        laneStep('push Google Play listing', appRoot, 'android', 'metadata_push', () => ({
+          ...common,
+          ...listing.env,
+        })),
+      ],
+      flags,
+    )
+    for (const p of pushed.filter((x) => !x.ok)) {
+      const msg = `${p.title} failed after the promotion (it stands): ${p.error ?? ''}`
+      ctx.log.warn(msg)
+      if (onGitHubActions())
+        process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
+    }
+  }
 
   // ---- tag: a tag names a build, so the one from its first release stands. kit never creates it here:
   // HEAD is not the commit that built this build.

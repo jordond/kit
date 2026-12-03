@@ -24,6 +24,10 @@ export default defineCommand({
       type: 'boolean',
       description: 'Upload as a draft release (required while the Play app is a draft)',
     },
+    listing: {
+      type: 'boolean',
+      description: 'prod: also push the store listing (text, images and screenshots) once the build is in',
+    },
     skip: { type: 'string', description: 'Skip release.preflight checks by skipFlag (comma-separated)' },
   },
   examples:
@@ -39,6 +43,7 @@ export default defineCommand({
       notes: ctx.args.notes,
       rollout: ctx.args.rollout,
       draft: ctx.args.draft,
+      listing: ctx.args.listing,
       skip: (ctx.args.skip ?? '')
         .split(',')
         .map((s) => s.trim())
