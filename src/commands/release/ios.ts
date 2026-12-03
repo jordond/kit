@@ -16,6 +16,11 @@ export default defineCommand({
       type: 'string',
       description: "Release notes (default: commits since the last ios/v* tag); prod: What's New, required",
     },
+    listing: {
+      type: 'boolean',
+      description:
+        'prod: also send the store listing (text, and the screenshots the repo has) in the upload that submits',
+    },
     skip: { type: 'string', description: 'Skip release.preflight checks by skipFlag (comma-separated)' },
   },
   examples:
@@ -29,6 +34,7 @@ export default defineCommand({
       track: ctx.args.track,
       build: ctx.args.build,
       notes: ctx.args.notes,
+      listing: ctx.args.listing,
       skip: (ctx.args.skip ?? '')
         .split(',')
         .map((s) => s.trim())

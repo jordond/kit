@@ -140,6 +140,56 @@ class MetadataTest < Minitest::Test
     with_env("KIT_METADATA_SCREENSHOTS" => screenshots, "KIT_METADATA_TEXT" => text, &block)
   end
 
+  # What deliver is given during an App Store release (upload_appstore, promote_appstore).
+  def release_listing(env)
+    tmp = File.join(@dir, "deliver")
+    options = with_env({ "KIT_APP_ROOT" => @dir, "KIT_RELEASE_LISTING" => nil, "KIT_METADATA_PATH" => nil, "KIT_SCREENSHOTS_PATH" => nil,
+                         "KIT_METADATA_SCREENSHOTS" => nil }.merge(env)) { kit_release_listing_options(tmp) }
+    files = Dir.glob("**/*", base: options[:metadata_path]).select do |p|
+      File.file?(File.join(options[:metadata_path], p))
+    end
+    [options, files.sort]
+  end
+
+  def test_a_release_reads_no_listing_unless_asked
+    source = listing("en-US/release_notes.txt")
+    options, files = release_listing("KIT_METADATA_PATH" => source, "KIT_METADATA_SCREENSHOTS" => "1")
+    assert_empty files
+    assert_equal true, options[:skip_screenshots]
+    refute options.key?(:overwrite_screenshots)
+    # Set either way, so DELIVER_SKIP_METADATA or DELIVER_SYNC_SCREENSHOTS in the shell decides nothing.
+    assert_equal({ skip_metadata: false, sync_screenshots: false }, options.slice(:skip_metadata, :sync_screenshots))
+    refute File.exist?(options[:screenshots_path])
+  end
+
+  def test_a_release_with_the_listing_sends_text_without_review_information
+    source = listing("fr-FR/release_notes.txt", "review_information/demo_password.txt")
+    options, files = release_listing("KIT_RELEASE_LISTING" => "1", "KIT_METADATA_PATH" => source)
+    # Another locale keeps its What's New: the lane's option covers en-US only.
+    assert_equal %w[copyright.txt en-US/description.txt fr-FR/release_notes.txt], files
+    assert_equal({ skip_metadata: false, sync_screenshots: false, skip_screenshots: true,
+                   overwrite_screenshots: false },
+                 options.slice(:skip_metadata, :sync_screenshots, :skip_screenshots, :overwrite_screenshots))
+    # the repo's copy is left as it was
+    assert File.exist?(File.join(source, "review_information/demo_password.txt"))
+  end
+
+  def test_a_release_with_the_listing_replaces_the_screenshots_when_asked
+    shots = File.dirname(write("screenshots/en-US/01.png"))
+    options, = release_listing("KIT_RELEASE_LISTING" => "1", "KIT_METADATA_PATH" => listing,
+                               "KIT_SCREENSHOTS_PATH" => File.dirname(shots), "KIT_METADATA_SCREENSHOTS" => "1")
+    assert_equal File.dirname(shots), options[:screenshots_path]
+    assert_equal({ skip_screenshots: false, overwrite_screenshots: true },
+                 options.slice(:skip_screenshots, :overwrite_screenshots))
+  end
+
+  def test_a_release_with_the_listing_needs_its_directory
+    error = assert_raises(KitUserError) do
+      release_listing("KIT_RELEASE_LISTING" => "1", "KIT_METADATA_PATH" => File.join(@dir, "nowhere"))
+    end
+    assert_match(/KIT_METADATA_PATH/, error.message)
+  end
+
   SUPPLY_NEVER = { skip_upload_apk: true, skip_upload_aab: true, skip_upload_changelogs: true }.freeze
 
   def test_a_push_sends_text_only_by_default

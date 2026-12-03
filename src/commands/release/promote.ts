@@ -26,6 +26,11 @@ export default defineCommand({
       description: "Release notes; iOS prod: What's New, required (default: the build keeps its notes)",
     },
     draft: { type: 'boolean', description: 'Android: promote as a draft release' },
+    listing: {
+      type: 'boolean',
+      description:
+        '--to prod: also send the store listing (text, and the images the repo has) with the promotion',
+    },
     skip: { type: 'string', description: 'Skip release.preflight checks by skipFlag (comma-separated)' },
   },
   examples:
@@ -47,6 +52,7 @@ export default defineCommand({
       rollout: ctx.args.rollout,
       notes: ctx.args.notes,
       draft: ctx.args.draft,
+      listing: ctx.args.listing,
       skip: (ctx.args.skip ?? '')
         .split(',')
         .map((s) => s.trim())

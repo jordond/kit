@@ -90,6 +90,11 @@ on:
         required: false
         type: boolean
         default: false
+      listing:
+        description: release and promote, prod only. Also send the store listing (text, and the images the repo has)
+        required: false
+        type: boolean
+        default: false
       skip:
         description: Comma-separated release.preflight skipFlags
         required: false
@@ -286,6 +291,7 @@ jobs:
           NOTES: ${{ inputs.notes }}
           ROLLOUT: ${{ inputs.rollout }}
           DRAFT: ${{ inputs.draft }}
+          LISTING: ${{ inputs.listing }}
           SKIP: ${{ inputs.skip }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -310,6 +316,7 @@ jobs:
               [ -n "$NOTES" ] && args+=("--notes=$NOTES")
               [ -n "$ROLLOUT" ] && args+=("--rollout=$ROLLOUT")
               [ "$DRAFT" = true ] && args+=(--draft)
+              [ "$LISTING" = true ] && args+=(--listing)
               [ -n "$SKIP" ] && args+=("--skip=$SKIP")
               ;;
             promote)
@@ -319,6 +326,7 @@ jobs:
               [ -n "$NOTES" ] && args+=("--notes=$NOTES")
               [ -n "$ROLLOUT" ] && args+=("--rollout=$ROLLOUT")
               [ "$DRAFT" = true ] && args+=(--draft)
+              [ "$LISTING" = true ] && args+=(--listing)
               [ -n "$SKIP" ] && args+=("--skip=$SKIP")
               ;;
             rollout)
