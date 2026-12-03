@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0 (2026-12-03)
+
+### Features
+
+- **release:** `--listing` on `kit release ios`, `kit release android` and `kit release promote` sends the store listing with a production release: the text in `release.<platform>.metadata`, and the screenshots when the repo has any. `kit release ios --track prod` creates the App Store version and submits it in one upload, so `kit release metadata push ios` before it found no version to edit and after it found one in review: screenshots could not change with a release. On iOS the listing now goes up in the upload that submits; What's New for `en-US` is still `--notes`, every other locale sends its `release_notes.txt`, and `review_information/` is never sent. On Android the listing is pushed once the build is in, and a failed push warns while the release stands. The files are checked before the build, with the checks of `metadata push`, and listed above the confirmation. Any other track is a usage error. `--json` adds `listing`, and a promotion on Android adds `listingPushed`. The reusable `mobile-distribute.yml` takes a `listing` input. See [With a release](docs/releases.md#with-a-release).
+
+### Fixes
+
+- **release:** the App Store release and promotion lanes set deliver's `skip_metadata` and `sync_screenshots` themselves. A `DELIVER_SKIP_METADATA` in the shell or a root `.env` skipped deliver's metadata step, which dropped the phased and manual release settings while the release reported success.
+
 ## 0.20.1 (2026-12-01)
 
 ### Fixes
