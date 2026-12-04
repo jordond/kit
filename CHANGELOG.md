@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.1 (2026-12-04)
+
+### Fixes
+
+- **check:** `kit doctor` and `kit check kit` no longer ask for `vite-plus` when the config sets `workspace.lint`. That command runs the repo's own linter over the tree, `.kit/` included, so the warning that `kit check` skips `.kit/` was false, and installing `vite-plus` added a second linter and formatter on the same files. A missing `typescript` is still reported, and `workspace.lint: false` still asks for `vite-plus`.
+
 ## 0.21.0 (2026-12-03)
 
 ### Features
