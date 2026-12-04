@@ -21,7 +21,8 @@ nothing repairs it: the toolchain writes its scheme only into a folder that has 
 A repo with code under `.kit/` gets a `.kit code` check, warnings only: a `.kit/tsconfig.json` that sets
 nothing beyond `@jordond/kit/tsconfig.json`, a `paths` entry that pins zod (import `@jordond/kit/zod`
 instead), a `.kit/vite.config.ts` that is only kit's preset (delete it), and `typescript` or `vite-plus`
-missing from the install dir, which makes `kit check` skip that code. See
+missing from the install dir, which makes `kit check` skip that code (`vite-plus` only when
+`workspace.lint` is unset). See
 [Checking the commands](commands.md#checking-the-commands).
 
 When the config has an `iap` block, `kit doctor` warns for each configured store whose credentials are

@@ -166,7 +166,9 @@ The tools are the repo's: `typescript` and `vite-plus` (a Node program) in the i
 cd .kit && bun add -d typescript vite-plus @types/bun
 ```
 
-A verb whose tool is not installed is skipped; `kit check kit` and `kit doctor` name the install.
+A verb whose tool is not installed is skipped; `kit check kit` and `kit doctor` name the install. A repo
+whose `workspace.lint` runs its own linter (Biome, say) over the tree already covers `.kit/`, so neither
+asks for `vite-plus` there.
 
 ### tsconfig
 

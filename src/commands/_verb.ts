@@ -103,7 +103,7 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
   const kitTarget = config.targets[KIT_TARGET]
   if (names.includes(KIT_TARGET) && kitTarget && isKitTarget(kitTarget) && !ctx.flags.json) {
     // Named, so say why a verb has nothing to run: unnamed runs leave that to `kit doctor`.
-    const missing = missingKitTools(root)
+    const missing = missingKitTools(root, config)
     if (missing.length) {
       log.warn(`${KIT_TARGET}: ${missing.join(' and ')} not installed; the verbs that need them are skipped`)
       log.dim(`  › ${kitToolsInstall(root, missing)}`)

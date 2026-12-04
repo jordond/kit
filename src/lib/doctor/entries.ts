@@ -278,7 +278,7 @@ export function doctorEntries(
         viteRepeats = viteConfigRepeatsPreset(mod.default, await import('../../vite'))
       } catch {}
     }
-    const missing = missingKitTools(root)
+    const missing = missingKitTools(root, config)
     return checkKitDir({
       builtin: !!target && isKitTarget(target),
       missing,

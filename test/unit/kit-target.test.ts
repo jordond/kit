@@ -217,6 +217,12 @@ describe('the kit target commands', () => {
     expect(kitToolsInstall(root, ['vite-plus'])).toBe('bun add -d vite-plus')
   })
 
+  test('a workspace lint covers .kit/: vite-plus is not missing, typescript still is', () => {
+    put({ '.kit/commands/hello.ts': '', '.kit/package.json': '{}', '.kit/node_modules/': '' })
+    expect(missingKitTools(root, { workspace: { lint: 'bunx biome check .' } })).toEqual(['typescript'])
+    expect(missingKitTools(root, { workspace: { lint: false } })).toEqual(['typescript', 'vite-plus'])
+  })
+
   test('a tool the repo does not have plans nothing, and the hint names the install', () => {
     put({ '.kit/commands/hello.ts': '', '.kit/package.json': '{}', '.kit/node_modules/': '' })
     expect(plan(['lint', 'typecheck', 'format'])).toEqual([])

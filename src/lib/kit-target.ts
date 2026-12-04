@@ -156,9 +156,13 @@ export function kitTool(root: string, tool: KitTool): string | undefined {
   return undefined
 }
 
-/** The tool packages the repo lacks, for the hint that names the install. */
-export function missingKitTools(root: string): string[] {
-  return (Object.keys(KIT_TOOLS) as KitTool[]).filter((t) => !kitTool(root, t)).map((t) => KIT_TOOLS[t])
+/**
+ * The tool packages the repo lacks, for the hint that names the install. A repo whose workspace lint
+ * runs its own linter over the tree, `.kit/` included, does not need vite-plus.
+ */
+export function missingKitTools(root: string, config?: Pick<KitConfig, 'workspace'>): string[] {
+  const tools = (Object.keys(KIT_TOOLS) as KitTool[]).filter((t) => t !== 'vp' || !config?.workspace?.lint)
+  return tools.filter((t) => !kitTool(root, t)).map((t) => KIT_TOOLS[t])
 }
 
 /** `bun add` for the tools `.kit/` lacks, run in the install dir. */
