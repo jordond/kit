@@ -101,21 +101,24 @@ export default defineCommand({
     if (config.cloudflare?.accountId) (await import('../lib/cloudflare')).pinCloudflareAccount(root, config)
     // A fresh clone or a CI deploy job has no node_modules: the deploy tool (wrangler) is not there yet.
     const install = installGroup(root, config, names)
-    if (install && !ctx.flags.dryRun) {
-      const exec = ctx.flags.json ? runToStderr : run
-      for (const c of install.commands) {
-        ctx.log.step(c.title)
-        const code = await exec(c.cmd, { cwd: c.cwd })
-        if (code !== 0) {
-          throw new KitError(
-            `${c.title} failed (exit ${code}); not deploying`,
-            undefined,
-            ExitCode.precondition,
-          )
+    const installDeps = async () => {
+      if (install && !ctx.flags.dryRun) {
+        const exec = ctx.flags.json ? runToStderr : run
+        for (const c of install.commands) {
+          ctx.log.step(c.title)
+          const code = await exec(c.cmd, { cwd: c.cwd })
+          if (code !== 0) {
+            throw new KitError(
+              `${c.title} failed (exit ${code}); not deploying`,
+              undefined,
+              ExitCode.precondition,
+            )
+          }
         }
       }
     }
     if (ctx.args.preview) {
+      await installDeps()
       const { runPreview } = await import('./_preview')
       await runPreview(ctx, names, { env: ctx.args.env, comment: !!ctx.args.comment })
       return
@@ -147,6 +150,7 @@ export default defineCommand({
       return { name, env, before, cmds }
     })
 
+    await installDeps()
     if (ctx.flags.dryRun) {
       const plans = deploys.map((d, i) => ({
         target: d.name,
