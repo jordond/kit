@@ -31,6 +31,11 @@ compare: every target runs, with a warning, and `--json` adds `reason: "head-is-
 `--base HEAD~1` or the previous release tag there. With an explicit `--base`, no difference means
 nothing runs. When `kit.config.ts` sits below the git root, a change outside it counts as unclaimed.
 
+A target at the repo root (`dir: '.'`) with a positive `paths` entry is affected by those paths only (and
+by files no target claims), not by every change; without `paths` it is affected by every change. The
+top-level `affected.ignore` (dirs or globs, `!` to keep) drops matching changed files before selection, for
+`--affected` and `kit affected` but not `--staged`; see [CONFIG](CONFIG.md#affected).
+
 A changed file that no target claims (the root lockfile, `kit.config.ts`, `.kit/package.json`, CI
 workflows) affects every target, and the workspace commands run whenever anything changed. Nothing changed exits 0. Unlike
 `--staged`, tools get no file list: `--affected` only picks targets, and the two can't be combined.
@@ -48,10 +53,27 @@ exist, or HEAD being the default base with a clean tree, also reports every targ
 `--affected` runs everything; in a shallow clone the warning says to fetch the base. `--staged` uses the
 staged files and, as for the verbs, a file no target claims selects none.
 
-`--json` prints `{ base, affected, all, reasons }`: `all` is the named targets (or every target),
+**The base in GitHub Actions.** With no `--base`, when `GITHUB_ACTIONS=true` and the event payload
+(`GITHUB_EVENT_PATH`) is readable, the base comes from it: `pull_request` and `pull_request_target` use
+`pull_request.base.sha`, `push` uses `before`, `merge_group` uses `merge_group.base_sha`; any other event
+keeps the default above. This makes push builds of `main` compare against the previous tip, not
+against themselves. A `before` of all zeros is a new branch: every target, `reason: "new-branch"`.
+
+**No history.** When that base commit is not in the clone (a shallow or sparse checkout) and
+`GITHUB_REPOSITORY` plus `GITHUB_TOKEN` or `GH_TOKEN` are set, kit asks the GitHub compare API
+(`GITHUB_API_URL` is honoured, for GHES) and uses the changed files, a rename counting under both its
+paths. 300 files or more is more than the API lists: every target, `reason: "too-many-files"`. A failed
+request reports every target, as a missing base does. Without a token the warning says to use
+`fetch-depth: 0` or set `GH_TOKEN`.
+
+`--json` prints `{ base, baseSha, source, affected, all, reasons }`: `source` is `git` or `github-api`,
+`reason` is `base-not-found`, `head-is-base`, `new-branch` or `too-many-files`: `all` is the named targets (or every target),
 `reasons` maps each affected target to the changed files behind it (absent with `reason: "base-not-found"`
-or `"head-is-base"`, where nothing picked the targets). `--github-output` also appends `affected=<json array>`
+or any `reason`, where nothing picked the targets). `--github-output` also appends `affected=<json array>`
 and `<target>=true|false` for each of `all` to the file `$GITHUB_OUTPUT` names, and fails when it is unset.
+
+A `changes` job replaces a path-filter action (`dorny/paths-filter`): no `fetch-depth` is needed, because
+the base comes from the event and the files from the compare API.
 
 ```yaml
 jobs:
@@ -62,11 +84,12 @@ jobs:
       client: ${{ steps.kit.outputs.client }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 } # the base must be in the clone
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - id: kit
-        run: bunx kit affected --base origin/${{ github.base_ref || 'main' }} --github-output
+        run: bunx kit affected --github-output
+        env:
+          GH_TOKEN: ${{ github.token }}
   client:
     needs: changes
     if: needs.changes.outputs.client == 'true'

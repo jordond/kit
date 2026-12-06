@@ -1,0 +1,181 @@
+import { readFileSync } from 'node:fs'
+import { posix } from 'node:path'
+import type { KitConfig } from '../config/schema'
+import * as git from './git'
+import { matchesPaths } from './targets'
+
+/** The compare API lists at most this many files; at or past it the list is cut off. */
+export const COMPARE_FILE_LIMIT = 300
+
+export type AffectedReason = 'base-not-found' | 'head-is-base' | 'new-branch' | 'too-many-files'
+
+export interface Changes {
+  /** The ref or sha compared against; null when none was found. */
+  base: string | null
+  /** The base commit's sha, when known. */
+  baseSha?: string
+  /** Where the file list came from. */
+  source: 'git' | 'github-api'
+  /** Changed files, repo-relative, minus `affected.ignore`. Undefined when `reason` says every target counts. */
+  files?: string[]
+  /** Why every target counts as affected although no file picked it. */
+  reason?: AffectedReason
+  /** Notes for the caller to print (warning, then a dim hint). */
+  warn?: string
+  hint?: string
+}
+
+export interface ResolveOptions {
+  /** Prefix of warnings (`--affected: `). */
+  prefix?: string
+  /** Verb in the warnings: `running` or `reporting`. */
+  action?: string
+  env?: NodeJS.ProcessEnv
+  fetch?: typeof fetch
+}
+
+/** What the GitHub Actions event says to compare against, or undefined to use the default base. */
+export type EventBase = { base: string } | { newBranch: true } | undefined
+
+/** The base commit of the running GitHub Actions event (`GITHUB_EVENT_PATH`'s payload). */
+export function eventBase(env: NodeJS.ProcessEnv = process.env): EventBase {
+  if (env.GITHUB_ACTIONS !== 'true' || !env.GITHUB_EVENT_PATH) return undefined
+  let event: Record<string, any>
+  try {
+    event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
+  } catch {
+    return undefined
+  }
+  const name = env.GITHUB_EVENT_NAME
+  let sha: unknown
+  if (name === 'pull_request' || name === 'pull_request_target') sha = event.pull_request?.base?.sha
+  else if (name === 'push') sha = event.before
+  else if (name === 'merge_group') sha = event.merge_group?.base_sha
+  else return undefined
+  if (typeof sha !== 'string' || !sha) return undefined
+  return /^0+$/.test(sha) ? { newBranch: true } : { base: sha }
+}
+
+/** `affected.ignore` applied: changed files a target never sees. */
+export function dropIgnored(root: string, config: KitConfig, files: string[]): string[] {
+  const ignore = config.affected?.ignore ?? []
+  return ignore.length ? files.filter((f) => !matchesPaths(root, ignore, f)) : files
+}
+
+type Compared = { files: string[] } | { tooMany: true } | undefined
+
+/** GitHub's compare of `base...head`: the changed files (a move under both paths), or undefined on any failure. */
+async function compare(
+  env: NodeJS.ProcessEnv,
+  base: string,
+  head: string,
+  f: typeof fetch,
+): Promise<Compared> {
+  const repo = env.GITHUB_REPOSITORY
+  const token = env.GITHUB_TOKEN || env.GH_TOKEN
+  if (!repo || !token) return undefined
+  const api = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '')
+  try {
+    const res = await f(`${api}/repos/${repo}/compare/${encodeURIComponent(base)}...${head}`, {
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+      },
+    })
+    if (!res.ok) return undefined
+    const body = (await res.json()) as { files?: { filename?: string; previous_filename?: string }[] }
+    if (!Array.isArray(body.files)) return undefined
+    if (body.files.length >= COMPARE_FILE_LIMIT) return { tooMany: true }
+    const names = body.files.flatMap((x) => [x.filename, x.previous_filename])
+    return { files: [...new Set(names.filter((n): n is string => !!n))].sort() }
+  } catch {
+    return undefined
+  }
+}
+
+const SHA = /^[0-9a-f]{40}$/
+
+/**
+ * The files `--affected` and `kit affected` select by: from git when the base is in the local
+ * history, else (GitHub Actions, shallow clone) from the compare API. With no `base`, a GitHub
+ * Actions event names it: the PR's base, a push's `before`, a merge group's base.
+ */
+export async function resolveChanges(
+  root: string,
+  config: KitConfig,
+  base: string | undefined,
+  opts: ResolveOptions = {},
+): Promise<Changes> {
+  const env = opts.env ?? process.env
+  const prefix = opts.prefix ?? ''
+  const action = opts.action ?? 'reporting'
+  const event = base === undefined ? eventBase(env) : undefined
+  if (event && 'newBranch' in event) {
+    return {
+      base: null,
+      source: 'git',
+      reason: 'new-branch',
+      warn: `${prefix}a new branch has no commit to compare from; ${action} every target`,
+    }
+  }
+  const given = base ?? (event && 'base' in event ? event.base : undefined)
+  const changed = await git.changedFiles(root, given).catch(() => undefined)
+  if (changed) {
+    const baseSha = await git.resolveSha(changed.base, root)
+    if (!given && changed.headIsBase && !changed.files.length) {
+      return {
+        base: changed.base,
+        baseSha,
+        source: 'git',
+        reason: 'head-is-base',
+        warn: `${prefix}HEAD is the base (${changed.base}) and nothing is uncommitted; ${action} every target`,
+        hint: '  › For push builds pass --base HEAD~1, or the previous release tag',
+      }
+    }
+    return { base: changed.base, baseSha, source: 'git', files: dropIgnored(root, config, changed.files) }
+  }
+
+  const label = given ? `base "${given}"` : 'no base (origin/HEAD, origin/main, main)'
+  if (given && env.GITHUB_ACTIONS === 'true') {
+    const head = await git.headSha(root).catch(() => undefined)
+    const hasToken = !!(env.GITHUB_TOKEN || env.GH_TOKEN)
+    const result =
+      head && env.GITHUB_REPOSITORY && hasToken
+        ? await compare(env, given.replace(/^origin\//, ''), head, opts.fetch ?? fetch)
+        : undefined
+    const baseSha = SHA.test(given) ? given : undefined
+    if (result && 'tooMany' in result) {
+      return {
+        base: given,
+        baseSha,
+        source: 'github-api',
+        reason: 'too-many-files',
+        warn: `${prefix}${COMPARE_FILE_LIMIT} or more files changed, more than the GitHub compare lists; ${action} every target`,
+      }
+    }
+    if (result) {
+      const top = await git.showPrefix(root).catch(() => '')
+      const files = result.files.map((f) => (top ? posix.relative(top, f) : f))
+      return { base: given, baseSha, source: 'github-api', files: dropIgnored(root, config, files) }
+    }
+    return {
+      base: null,
+      source: 'git',
+      reason: 'base-not-found',
+      warn: `${prefix}${label} not found${hasToken ? ' and the GitHub compare failed' : ''}; ${action} every target`,
+      hint: hasToken
+        ? undefined
+        : '  › Fetch the base (actions/checkout fetch-depth: 0), or set GH_TOKEN: ${{ github.token }} so kit asks the GitHub compare API',
+    }
+  }
+  return {
+    base: null,
+    source: 'git',
+    reason: 'base-not-found',
+    warn: `${prefix}${label} not found; ${action} every target`,
+    hint: (await git.isShallow(root).catch(() => false))
+      ? '  › Shallow clone: fetch the base (fetch-depth: 0, or git fetch --unshallow)'
+      : undefined,
+  }
+}

@@ -24,6 +24,7 @@ export default defineCommand({
     const { affectedTargets, selectTargets, touches } = await import('../lib/targets')
     const { emitJson, log } = await import('../lib/log')
     const { withKitTarget } = await import('../lib/kit-target')
+    type AffectedReason = import('../lib/affected').AffectedReason
     const project = requireProject(ctx)
     const { root } = project
     // The repo's own kit code is a target like the verbs see it: it selects, and it is listed.
@@ -47,7 +48,9 @@ export default defineCommand({
     let ref: string | null = null
     let files: string[] | undefined
     let hit: string[]
-    let reason: 'base-not-found' | 'head-is-base' | undefined
+    let reason: AffectedReason | undefined
+    let baseSha: string | undefined
+    let source: 'git' | 'github-api' = 'git'
     if (staged) {
       const list = await git.stagedFiles(root)
       files = list
@@ -55,27 +58,19 @@ export default defineCommand({
         .filter(([, t]) => touches(root, t, list))
         .map(([n]) => n)
     } else {
-      const changed = await git.changedFiles(root, base).catch(() => undefined)
-      if (!changed) {
-        // Same as --affected: never silently report nothing; without a base everything counts as changed.
-        log.warn(
-          `${base ? `base "${base}"` : 'no base (origin/HEAD, origin/main, main)'} not found; reporting every target`,
-        )
-        if (await git.isShallow(root).catch(() => false)) {
-          log.dim('  › Shallow clone: fetch the base (fetch-depth: 0, or git fetch --unshallow)')
-        }
+      const { resolveChanges } = await import('../lib/affected')
+      const changed = await resolveChanges(root, config, base)
+      if (changed.warn) log.warn(changed.warn)
+      if (changed.hint) log.dim(changed.hint)
+      ref = changed.base
+      baseSha = changed.baseSha
+      source = changed.source
+      if (changed.reason || !changed.files) {
         hit = all
-        reason = 'base-not-found'
+        reason = changed.reason
       } else {
-        ref = changed.base
         files = changed.files
         hit = affectedTargets(root, config, files)
-        if (!base && changed.headIsBase && !files.length) {
-          log.warn(`HEAD is the base (${changed.base}) and nothing is uncommitted; reporting every target`)
-          log.dim('  › For push builds pass --base HEAD~1, or the previous release tag')
-          hit = all
-          reason = 'head-is-base'
-        }
       }
     }
     const hitSet = new Set(hit)
@@ -102,7 +97,15 @@ export default defineCommand({
       appendFileSync(out, `${lines.join('\n')}\n`)
     }
     if (ctx.flags.json) {
-      emitJson({ base: ref, affected, all, ...(reasons ? { reasons } : {}), ...(reason ? { reason } : {}) })
+      emitJson({
+        base: ref,
+        baseSha,
+        source,
+        affected,
+        all,
+        ...(reasons ? { reasons } : {}),
+        ...(reason ? { reason } : {}),
+      })
     } else {
       for (const n of affected) console.log(n)
     }

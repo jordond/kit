@@ -67,6 +67,7 @@ export default defineConfig({
 | [`targets`](#targets)                | no (default `{}`) | What `kit lint`, `test`, `build`, `dev`, `deploy` run                            |
 | [`workspace`](#workspace)            | no                | Repo-wide commands for the same verbs                                            |
 | [`codegen`](#codegen)                | no                | Committed generated code: `kit codegen`, the drift check in `kit check`          |
+| [`affected`](#affected)              | no                | Changed files `--affected` and `kit affected` ignore                             |
 | [`env`](#env)                        | no                | `.env` schema, rendered outputs, secret destinations: `kit env`                  |
 | [`cloudflare`](#cloudflare)          | no                | Account id and D1 databases: `kit db`, worker commands                           |
 | [`app`](#app)                        | no                | The debug app `kit app`, `kit qa`, `kit shots` build and drive                   |
@@ -326,6 +327,35 @@ codegen: {
   command into `codegen.run`, list the generated files in `outputs`, and drop the workflow's
   `git diff --exit-code` step. Keep the file only with `override: true` when it does more than run the
   generator (it can call `ctx.builtin('codegen')`).
+
+## `affected`
+
+Changed files that select no target, for `--affected` and `kit affected`.
+
+```ts
+affected: {
+  ignore: ['**/*.md', 'docs/**', '.claude/**', '.github/**', '!.github/workflows/ci.yml', 'apps/cli/**'],
+},
+```
+
+| Field    | Type     | Meaning                                                                                                     |
+| -------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `ignore` | string[] | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed |
+
+- Without `ignore`, a changed file no target claims (workflow, lockfile, `kit.config.ts`) affects every
+  target. List what should not: docs, agent files, workflows that build nothing.
+- `--staged` ignores the list: pre-commit lint and format still see every staged file.
+
+A target at the repo root (`dir: '.'`) with at least one positive `paths` entry claims and is affected by
+those paths only, plus any file no target claims, as for every target. Without `paths` it stays affected by
+every change. `!` entries in `paths` exclude as usual.
+
+```ts
+targets: {
+  app: { kind: 'kotlin', dir: '.', paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml'] },
+  admin: { kind: 'vite', dir: 'admin' },
+},
+```
 
 ## `env`
 
