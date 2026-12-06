@@ -33,6 +33,7 @@
     "config",
     "dist",
     "fastlane",
+    "gradle/init",
     "gradle/maven",
     "schemas",
     "templates"

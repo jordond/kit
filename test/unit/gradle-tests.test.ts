@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
 import { configSchema } from '../../src/config/schema'
 import { dropUnrunnable, isAppleTest, type Skipped } from '../../src/lib/gradle-tests'
 import { targetCommands } from '../../src/lib/targets'
@@ -13,6 +14,7 @@ const make = (test?: string | string[]) =>
     gradle: { root: 'apps/client' },
     targets: { client: { kind: 'gradle', dir: 'apps/client', ...(test ? { test } : {}) } },
   })
+const INIT = join(import.meta.dir, '../../gradle/init/kit-host-test.init.gradle')
 const LIST = [':shared:testAndroidHostTest', ':shared:iosSimulatorArm64Test', ':android:test']
 
 function plan(config: ReturnType<typeof make>, host: typeof mac, extra: object = {}) {
@@ -76,8 +78,26 @@ describe('configured gradle test list', () => {
   })
 
   test('the default and an explicit -p are untouched', () => {
-    expect(plan(make(), linux).cmds![0]!.cmd.slice(1)).toEqual(['test'])
+    expect(plan(make(), linux).cmds![0]!.cmd.slice(1)).toEqual(['--init-script', INIT, 'kitHostTest'])
     const scoped = plan(make(LIST), linux, { platforms: ['iosSimulatorArm64'] })
     expect(scoped.cmds![0]!.cmd.slice(1)).toEqual(['iosSimulatorArm64Test'])
+  })
+})
+
+describe('kitHostTest default', () => {
+  test('-m without -p scopes it to the module, with kit init script', () => {
+    const cmd = plan(make(), linux, { modules: ['shared'] }).cmds![0]!.cmd
+    expect(cmd.slice(1)).toEqual(['--init-script', INIT, ':shared:kitHostTest'])
+  })
+  test('a configured test, and -p, run without the init script', () => {
+    expect(plan(make(LIST), mac).cmds![0]!.cmd).not.toContain('--init-script')
+    const scoped = plan(make(), mac, { modules: ['shared'], platforms: ['android'] })
+    expect(scoped.cmds![0]!.cmd.slice(1)).toEqual([':shared:testAndroidHostTest'])
+  })
+  test('the init script ships and registers kitHostTest over non-Release Test tasks', async () => {
+    const text = await Bun.file(INIT).text()
+    expect(text).toContain("register('kitHostTest')")
+    expect(text).toContain("!it.name.contains('Release')")
+    expect(text).toContain('gradle.lifecycle.beforeProject')
   })
 })

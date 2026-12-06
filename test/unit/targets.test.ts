@@ -76,9 +76,9 @@ describe('targetCommands', () => {
 
 describe('planVerbs', () => {
   test('staged: only targets with staged files; workspace gets the files', () => {
-    const groups = planVerbs(root, config, ['lint'], { staged: ['apps/web/src/a.astro'] })
+    const groups = planVerbs(root, config, ['lint', 'typecheck'], { staged: ['apps/web/src/a.astro'] })
     expect(groups.map((g) => g.title)).toEqual(['workspace', 'web'])
-    expect(groups[0]!.commands.at(-1)!.cmd).toEqual([
+    expect(groups[0]!.commands.find((c) => c.title.startsWith('biome'))!.cmd).toEqual([
       'sh',
       '-c',
       'biome check . "$@"',
@@ -201,7 +201,7 @@ describe('affected', () => {
         client: { kind: 'kotlin', dir: 'apps/client', paths: ['shared-kt/**'] },
       },
     })
-    const groups = planVerbs(root, c, ['lint'], { staged: ['packages/ui/Button.tsx'] })
+    const groups = planVerbs(root, c, ['lint', 'typecheck'], { staged: ['packages/ui/Button.tsx'] })
     expect(groups.map((g) => g.title)).toEqual(['workspace', 'web'])
     expect(groups[0]!.commands[0]!.cmd.slice(-1)).toEqual(['packages/ui/Button.tsx'])
     expect(groups[1]!.commands[0]!.cmd).toEqual(['bun', 'x', 'astro', 'check'])
@@ -227,7 +227,7 @@ describe('affected', () => {
 
   test('planVerbs: only affected targets, workspace whenever anything changed', () => {
     const titles = (affected: string[], targets?: string[]) =>
-      planVerbs(root, config, ['lint'], { affected, targets }).map((g) => g.title)
+      planVerbs(root, config, ['lint', 'typecheck'], { affected, targets }).map((g) => g.title)
     expect(titles(['apps/web/src/a.astro'])).toEqual(['workspace', 'web'])
     expect(titles(['apps/client/a.kt'])).toEqual(['workspace', 'client'])
     expect(titles(['bun.lock'])).toEqual(['workspace', 'web', 'client'])
@@ -235,7 +235,7 @@ describe('affected', () => {
   })
   test('planVerbs: named targets and affected intersect', () => {
     const titles = (affected: string[], targets: string[]) =>
-      planVerbs(root, config, ['lint'], { affected, targets }).map((g) => g.title)
+      planVerbs(root, config, ['lint', 'typecheck'], { affected, targets }).map((g) => g.title)
     expect(titles(['apps/web/a.astro', 'apps/client/a.kt'], ['client'])).toEqual(['client'])
     expect(titles(['apps/web/a.astro'], ['client'])).toEqual([])
     expect(titles(['apps/client/a.kt'], ['web'])).toEqual(['workspace'])
@@ -397,8 +397,10 @@ describe('workspace verbs replace the script-first default', () => {
     const c = make({ lint: 'biome check' }, { lint: 'eslint .' })
     expect(targetCommands(tmp, c, 'w', 'lint')![0]!.cmd).toEqual(['sh', '-c', 'eslint .'])
   })
-  test('astro keeps astro check when workspace.lint is set', () => {
+  test('astro: workspace.lint leaves nothing to lint, the typecheck script still runs', () => {
     const c = make({ lint: 'biome check' })
-    expect(targetCommands(tmp, c, 'a', 'lint')![0]!.cmd).toEqual(['bun', 'x', 'astro', 'check'])
+    expect(targetCommands(tmp, c, 'a', 'lint')).toBeUndefined()
+    expect(targetCommands(tmp, c, 'a', 'typecheck')![0]!.cmd).toEqual(['bun', 'run', 'typecheck'])
+    expect(targetCommands(tmp, make({ typecheck: 'tsc -b' }), 'a', 'typecheck')).toBeUndefined()
   })
 })

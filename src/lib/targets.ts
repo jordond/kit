@@ -17,6 +17,7 @@ import {
 } from './pm'
 import { currentHost, type Host, type Skipped, dropUnrunnable } from './gradle-tests'
 import { kitArgv, shell } from './proc'
+import { gradleCommand, gradleScopedTasks, HOST_TEST_TASK } from './gradle-plan'
 import { releaseAndroidModule, resolveModule } from './module'
 
 /**
@@ -110,24 +111,6 @@ export function nativeTargets(config: KitConfig, names: string[] = []): string[]
     )
   }
   return names
-}
-
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-/**
- * The Gradle task that builds or tests one Kotlin Multiplatform platform. Android is the AGP
- * `com.android.kotlin.multiplatform.library` target, which names its tasks differently.
- */
-function gradlePlatformTask(verb: 'build' | 'test', platform: string): string {
-  if (platform === 'android') return verb === 'test' ? 'testAndroidHostTest' : 'compileAndroidMain'
-  return verb === 'test' ? `${platform}Test` : `compileKotlin${capitalize(platform)}`
-}
-
-/** Gradle tasks of a `--module` / `--platform` run: each task, under each module's project path. */
-function gradleScopedTasks(c: Ctx, verb: 'build' | 'test'): string[] {
-  const names = c.opts.platforms?.length ? c.opts.platforms.map((p) => gradlePlatformTask(verb, p)) : [verb]
-  const projects = (c.opts.modules ?? []).map((m) => resolveModule(c.root, c.config, m, '--module', 'gradle'))
-  return projects.length ? projects.flatMap((m) => names.map((n) => `${m.name}:${n}`)) : names
 }
 
 /** `-m <name>` and `-p <platform>` arguments of a `--module` / `--platform` run, for `./kotlin`. */
@@ -278,13 +261,6 @@ function ktlintCommand(c: Ctx, target: TargetConfig, fix: boolean): PlannedComma
   ]
 }
 
-function gradleCommand(c: Ctx, target: TargetConfig, tasks: string[]): PlannedCommand {
-  const cwd = resolve(c.root, c.config.gradle?.root ?? target.dir)
-  const gradlew = existsSync(join(cwd, 'gradlew')) ? './gradlew' : 'gradle'
-  const extra = c.opts.extra ?? []
-  return { title: `gradle ${tasks.join(' ')}`, cmd: [gradlew, ...tasks, ...extra], cwd }
-}
-
 /** Config value → commands. Strings run through `sh -c`; on gradle targets task names run through gradlew. */
 function fromValue(c: Ctx, value: string | string[], cwd: string, target?: TargetConfig): PlannedCommand[] {
   const items = list(value)
@@ -347,7 +323,7 @@ function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): Planned
       if ((verb === 'build' || verb === 'test') && isScoped(c.opts)) {
         return [gradleCommand(c, t, gradleScopedTasks(c, verb))]
       }
-      const task = { lint: 'spotlessCheck', format: 'spotlessApply', test: 'test', build: 'build' }[
+      const task = { lint: 'spotlessCheck', format: 'spotlessApply', test: HOST_TEST_TASK, build: 'build' }[
         verb as string
       ]
       return task ? [gradleCommand(c, t, [task])] : undefined
@@ -386,9 +362,14 @@ function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): Planned
         return script(c, dir, pm, verb)
       return undefined
     case 'astro':
-      if (verb === 'lint') {
-        const own = script(c, dir, pm, 'lint')
-        return own.length ? own : bin(c, dir, pm, 'astro', 'check')
+      if (verb === 'typecheck') {
+        // `astro check` is the type check: the script, else nothing when the workspace type-checks
+        // every target, else the binary. (It takes no file list, so --staged runs it whole.)
+        const own = script(c, dir, pm, 'typecheck')
+        const owned = !!packageScripts(dir)?.typecheck
+        return own.length || owned || workspaceCovers(c, 'typecheck')
+          ? own
+          : bin(c, dir, pm, 'astro', 'check')
       }
       if (SCRIPT_VERBS.includes(verb) || verb === 'build' || verb === 'dev') return script(c, dir, pm, verb)
       if (verb === 'deploy') return script(c, dir, pm, env ? `deploy:${env}` : 'deploy')
