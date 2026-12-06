@@ -18,12 +18,13 @@ jobs:
     name: Publish to npm
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # contents: write is for the GitHub Release at the end; the workflow default stays read.
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Tag must equal the package.json version
         env:
           TAG: ${{ github.ref_name }}
@@ -77,7 +78,7 @@ jobs:
       - name: Changelog has this version
         env:
           TAG: ${{ github.ref_name }}
-        run: bun scripts/changelog-section.ts "${TAG#v}" "$RUNNER_TEMP/release-notes.md"
+        run: bun scripts/changelog-section.ts "${TAG#v}" > /dev/null
 
       - name: Check the tarball contents
         run: |
@@ -95,8 +96,25 @@ jobs:
       - name: Publish
         run: npm publish --access public
 
-      - name: GitHub Release
+  # Separate from publish: the job that installs dependencies and builds never holds contents: write.
+  github-release:
+    name: GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Create the release from the changelog section
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
+        run: |
+          version="${TAG#v}"
+          # The lines from `## <version> (` up to the next `## ` heading.
+          awk -v h="## $version (" 'index($0, h) == 1 { on = 1; print; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          [ -s "$RUNNER_TEMP/release-notes.md" ] || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
