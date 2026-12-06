@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { hostAbi } from '../../src/lib/devices'
 import { type Fixture, fixture } from '../helpers/fixture'
 
 let f: Fixture
@@ -149,7 +150,7 @@ describe('kit device boot (android)', () => {
     let sdk: string
     beforeEach(() => {
       sdk = mkdtempSync(join(tmpdir(), 'kit-sdk-'))
-      const dir = join(sdk, 'system-images', 'android-36', 'google_apis_playstore', 'arm64-v8a')
+      const dir = join(sdk, 'system-images', 'android-36', 'google_apis_playstore', hostAbi())
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'system.img'), '')
     })
