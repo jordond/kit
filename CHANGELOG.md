@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.24.0 (2026-12-06)
+
+### Breaking
+
+- **verbs:** a failing install or `before` step stops `kit lint`, `format`, `typecheck`, `test` and `build`, without `--bail`, as `kit deploy` and `kit dev` already did and as the docs said. In 0.23.0 the targets behind a failed `before` still ran.
+- **build:** `kit build --release` on a Gradle or Kotlin target has ignored the target's `build` since 0.23.0 and runs the kind's release task, unless `build.release` names one. That was listed as a feature; it is a breaking change for a `build` that was meant for release builds too (`['bun run codegen', ':android:bundleProdRelease']`). kit now warns on stderr when it skips such a `build`. A `build` of debug tasks only (`:android:assembleDebug`) is skipped without a warning.
+
+### Features
+
+- **affected:** `kit affected [targets…] [--base <ref>] [--staged]` prints the targets a change affects, one per line, and runs nothing, by the rules `--affected` uses (the built-in `kit` target included). `--json` prints `{ base, affected, all, reasons }`. `--github-output` appends `affected=<json array>` and `<target>=true|false` for every target to `$GITHUB_OUTPUT`, so a job can run `if: needs.changes.outputs.client == 'true'`. See [kit affected](docs/verbs.md).
+- **install:** under CI kit's install of a missing `node_modules` is frozen: `bun install --frozen-lockfile`, `pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` (Yarn 2+, by `.yarnrc.yml` or `packageManager`) or `yarn install --frozen-lockfile` (Yarn 1). An install root without a lockfile installs plainly. A target's local dependencies (`link:`, `file:`, relative paths) with a `package.json` of their own are installed first when their `node_modules` is missing.
+- **deploy:** `kit deploy` installs a missing `node_modules` like the other verbs, after it has checked `--env` and the deploy command. `deploy.run: ['bun install', …]` can go.
+- **build:** `kit build --release` with no target, or with several, release-builds the one Gradle or Kotlin target among them and builds the rest as usual. With none or several native targets it is still refused, and the error names them.
+- **test:** a Gradle target's configured `test` list drops the Apple test tasks off macOS (`iosSimulatorArm64Test`, `iosX64Test`, `macosArm64Test` and the like; aggregates such as `iosTest` and `allTests` are kept), with a note on stderr and `skipped` in `--json`. `kit test client` then runs on a Linux runner. A list with nothing left skips the target. The default `test` and `-p` are unchanged.
+
+### Fixes
+
+- **verbs:** a set `workspace.lint`, `format`, `typecheck` or `test` turns off the package-script default of 0.23.0 for that verb, so a workspace command that already covers every target does not run twice. A value on the target still runs. Astro's `lint` falls back to `astro check`, as before 0.23.0.
+- **verbs:** under `--staged`, `lint` and `format` run no package-script defaults: a script gets no file list and would rewrite unstaged files. Workspace commands and values on the target still run.
+- **config:** an empty `mute` (`''`, `[]`, or an empty entry) is refused; it matched every line and hid all output. `kit doctor` reads the object form of a verb, so `lint: { mute }` no longer counts as replacing ktlint.
+- **devices:** a simulator is an iPad by its device type, not its name, so `kit device shutdown ipad` and `kit device boot ios` find a simulator named `pvcr-ipad` correctly. `--device` with a UDID or adb serial (`emulator-5554`, `host:port`) that is not there is an error again, never a new device; a simulator by that name whose runtime is missing is an error, not a duplicate; and the create prompt names the device type and runtime kit will use. `kit device shutdown` takes `<ios|ipad|android>`.
+- **agents:** the Claude Code hook runs the repo's kit when it is there and `kit` on PATH otherwise (`p="$CLAUDE_PROJECT_DIR"/node_modules/.bin/kit; [ -x "$p" ] || p=kit; exec "$p" agents hook`), so a worktree without `node_modules` does not fail every Bash call. `kit agents sync` and `kit doctor --fix` rewrite only hook commands kit wrote; another command ending in `kit agents hook` is kept and counts as installed.
+- **agents:** `kit agents upgrade` asks before it runs `kit upgrade` itself; `--yes` skips the question. In CI, or with `--json`, it upgrades nothing without `--yes` and reports `{ ok: true, action: 'upgrade-available', from, latest }`. The prompt no longer lists `dev: { before }` or `test: { mute }` as overrides to remove.
+- **docs:** a muted `kit dev` or `kit deploy` target has no attached terminal, so a prompt it shows cannot be answered. A `wrangler dev` started outside `kit dev` uses wrangler's own registry unless `CLOUDFLARE_DEV_REGISTRY_PATH` is exported.
+
 ## 0.23.0 (2026-12-06)
 
 ### Breaking
