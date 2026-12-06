@@ -46,6 +46,8 @@ describe('object form', () => {
     expect(bad({ nope: 1 })).toBe(false)
     expect(bad({ mute: '(' })).toBe(false)
     expect(bad({ release: 'x' })).toBe(false)
+    // An empty `mute` would match every line.
+    for (const mute of ['', [], [''], ['ok', '']]) expect(bad({ run: 'x', mute })).toBe(false)
   })
   test('mute reaches the planned commands; a list matches any entry', () => {
     const c = parse({ a: { kind: 'custom', dir: '.', test: { run: 'go', mute: ['foo', 'ba+r'] } } })
@@ -174,5 +176,21 @@ describe('package scripts first', () => {
     }
     expect(targetCommands(root, c, 'a', 'dev')).toBeUndefined()
     expect(targetCommands(root, c, 'a', 'deploy')).toBeUndefined()
+  })
+})
+
+describe('doctor: the ktlint check', () => {
+  const entry = async (kotlin: object) => {
+    const c = parse({ app: { kind: 'kotlin', dir: '.', ...kotlin } })
+    const { doctorEntries } = await import('../../src/lib/doctor/entries')
+    return doctorEntries(root, c)
+      .entries.find((e) => e.id === 'ktlint')!
+      .run()
+  }
+  test('an object form without `run` (only `mute`) still uses ktlint', async () => {
+    expect(await entry({ lint: { mute: 'x' }, format: { mute: 'x' } })).toBeDefined()
+  })
+  test('both verbs overridden: ktlint is not needed', async () => {
+    expect(await entry({ lint: 'x', format: { run: 'y', mute: 'z' } })).toBeUndefined()
   })
 })

@@ -58,7 +58,7 @@ const verbOverrides = Object.fromEntries(verbs.map((v) => [v, command.optional()
 >
 
 /** A regex source, or a list joined as alternatives; it must compile. */
-const muteSource = z.union([z.string(), z.array(z.string())]).refine(
+const muteSource = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).refine(
   (v) =>
     (Array.isArray(v) ? v : [v]).every((s) => {
       try {

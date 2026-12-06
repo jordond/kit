@@ -36,6 +36,7 @@ import { preferredSystemImage, systemImagePackage } from '../devices/pick'
 import { findMaestro } from '../maestro/bin'
 import { detectPackageManager, hasBin, installRoot, pmExec } from '../pm'
 import { runQuiet } from '../proc'
+import { verbSpec } from '../targets'
 import { isWorker } from '../worker'
 import { globalInstaller, newerThan, readUpdateState, updateCheckOff } from '../self-update'
 import { checkGithubSecrets } from '../env/github'
@@ -146,7 +147,9 @@ export function doctorEntries(
   const worker = targets.find((t) => isWorker(root, t))
   // kotlin targets lint and format with ktlint unless both verbs are overridden or off.
   const ktlintUsed = targets.some(
-    (t) => t.kind === 'kotlin' && (t.lint === undefined || t.format === undefined),
+    (t) =>
+      t.kind === 'kotlin' &&
+      (verbSpec(t, 'lint').run === undefined || verbSpec(t, 'format').run === undefined),
   )
   const lefthookFile = LEFTHOOK_FILES.find((f) => existsSync(join(root, f)))
   const miseFile = ['mise.toml', '.mise.toml'].find((f) => existsSync(join(root, f)))
