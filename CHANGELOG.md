@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.23.0 (2026-12-06)
+
+### Breaking
+
+- **verbs:** `worker`, `vite` and `astro` targets run their own package script for `lint`, `format`, `typecheck` and `test` when `package.json` has one by that name. Worker and Vite targets had no default for the first three, so `kit check` skipped them; a repo with those scripts now sees them run. Astro's `lint` still falls back to `astro check` when there is no `lint` script. A value in `kit.config.ts` still wins, so `targets.<name>.lint: 'bun run lint'` and the like can go. See [Verbs](docs/verbs.md).
+- **devices:** `kit device boot --device <name>` creates a simulator or AVD by that name when none exists, after the same confirmation as an unnamed boot (`--yes` skips it), instead of failing with `No simulator named …`. A simulator gets the newest, largest iPhone or iPad on the newest iOS runtime; an AVD gets the newest Pixel with a Google Play image. A running adb serial (`emulator-5554`) is used as it is.
+
+### Features
+
+- **config:** every verb takes the object form `{ run?, before?, mute? }`, not only `deploy`. `run` absent means the kind's default. `before` lists kit commands to run first, once per invocation and only when a target that declares it is selected (`dev: { before: ['env sync'] }`). `mute` is a regex source, or a list, whose matching output lines are dropped (`test: { mute: 'built with -gmodules' }`), the same filter `ctx.builtin(…, { mute })` applies. A muted `dev` target runs through prefixed output rather than attached to the terminal. See [Configuration](docs/CONFIG.md).
+- **build:** `kit build --release` (and `--apk`) on a Gradle or Kotlin toolchain target runs the kind's release task, not the target's `build`, so a `build: ':android:assembleDebug'` no longer turns a release build into a debug one. `build: { release }` names a different release task or command, and `build: false` turns release builds off too. After a Gradle release build kit prints the path of the newest `.aab` or `.apk`.
+- **config:** `kind: 'package'` for a plain TypeScript package: `lint`, `format`, `typecheck`, `test` and `build` run the same-named package script when there is one, and it has no `dev` or `deploy`. `kit add target` offers it.
+- **commands:** `defineCommand({ cwd: 'root' })` runs a repo command from the repo root, wherever it was started; `ctx.callerCwd` is the directory it was started in (set in both modes), and `INIT_CWD` is set to it when unset. A passthrough command's child starts in the root too. See [Working directory](docs/commands.md).
+- **device:** `kit device shutdown [ios|ipad|android] [--device <name|id>]` shuts a simulator or emulator down. On Android it waits, up to 30s, until the serial has left `adb devices`, so the next emulator does not take it. Without `--device` it takes the one running simulator or emulator, lists them when there are several, and exits 0 when there are none. A physical device is refused. `--json` prints `{ id, name, platform, wasRunning }`.
+- **dev:** `kit dev` sets `CLOUDFLARE_DEV_REGISTRY_PATH` to `<root>/.wrangler/dev-registry` for every Worker target, unless it is already set. wrangler and the Cloudflare Vite plugin default to different registries, so a service binding from a Vite app could not find a Worker started by `wrangler dev`.
+
+### Fixes
+
+- **cloudflare:** a target of any kind with a wrangler config counts as a Worker for `kit doctor` (which then asks for wrangler) and for the account kit pins, as it already did for preview, rollback, logs and secrets. A Worker built by the Cloudflare Vite plugin is `kind: 'vite'` with its wrangler config beside it, and `kit init` runs `wrangler types` for it.
+
 ## 0.22.1 (2026-12-06)
 
 ### Fixes
