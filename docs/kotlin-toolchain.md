@@ -46,8 +46,8 @@ there is no reason to call the wrapper directly: see [Modules and platforms](CON
 temporary xcconfig containing `CODE_SIGNING_ALLOWED = NO`, after an `#include` of the xcconfig the environment
 already named. A runner has no signing identity, and an Xcode project on Automatic signing with entitlements
 cannot sign without one. A repo's own CI step that writes `CODE_SIGNING_ALLOWED = NO` into an xcconfig and exports
-it before `kit build app -p iosSimulatorArm64` is therefore unnecessary. Heap settings (`org.gradle.jvmargs`
-style lines in that same xcconfig) stay the repo's: kit does not set them, and an xcconfig you export is still
+it before `kit build app -p iosSimulatorArm64` is therefore unnecessary. A heap line
+in that same xcconfig stays the repo's: kit does not set them, and an xcconfig you export is still
 included. Only `kit build` does this: `kit app build` and `kit qa` run the app, which needs its entitlements.
 
 The toolchain (0.13.0) does not count the app module's `res/`, `assets/`, `jniLibs/`, `src/AndroidManifest.xml`

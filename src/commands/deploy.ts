@@ -118,9 +118,9 @@ export default defineCommand({
       }
     }
     if (ctx.args.preview) {
-      await installDeps()
+      // The install runs inside, once the env and the target have been checked.
       const { runPreview } = await import('./_preview')
-      await runPreview(ctx, names, { env: ctx.args.env, comment: !!ctx.args.comment })
+      await runPreview(ctx, names, { env: ctx.args.env, comment: !!ctx.args.comment, install: installDeps })
       return
     }
     const envs = envsFor(config, names, ctx.args.env)
