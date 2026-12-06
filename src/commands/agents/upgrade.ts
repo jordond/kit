@@ -5,8 +5,8 @@ import { defineCommand, requireProject } from '../../cli/command'
  * `kit agents upgrade`: a prompt on stdout for a coding agent that applies the changelog entries
  * between two kit releases to this repo. `--since` defaults to the pin committed at HEAD when
  * `kit upgrade` moved it, so after `kit upgrade` it is `claude "$(kit agents upgrade)"`. When the
- * pin has not moved and npm has a newer release, it runs `kit upgrade` itself and starts the new
- * copy to print the prompt, so an older kit can be upgraded in one step.
+ * pin has not moved and npm has a newer release, it offers to run `kit upgrade` and start the new
+ * copy to print the prompt (`--yes` accepts; without a terminal it only reports the release).
  */
 export default defineCommand({
   description: 'Print a prompt for a coding agent to apply the kit changelog since the last upgrade',
@@ -19,6 +19,7 @@ export default defineCommand({
     'kit upgrade && claude "$(kit agents upgrade)"',
     'kit agents upgrade --since 0.19.0',
     'kit agents upgrade --json',
+    'kit agents upgrade --yes       # when the pin has not moved: run kit upgrade first',
     'kit agents upgrade --dry-run   # when the pin has not moved: show the self-upgrade',
   ].join('\n'),
   async run(ctx) {
@@ -69,6 +70,7 @@ export default defineCommand({
     }
 
     // The newest release is only looked up when the pin has not moved and nothing says where from.
+    let latest: string | undefined
     const settled = since !== undefined || (committed !== undefined && committed !== working)
     const plan = planUpgrade({
       ...(since ? { since } : {}),
@@ -76,7 +78,7 @@ export default defineCommand({
       working,
       to,
       toAsked: toArg !== undefined,
-      ...(settled || toArg ? {} : { latest: await latestVersion() }),
+      ...(settled || toArg ? {} : { latest: (latest = await latestVersion()) }),
     })
 
     if (plan.action === 'nothing') return nothing(plan.version)
@@ -91,6 +93,19 @@ export default defineCommand({
         }
         return
       }
+      // It rewrites package.json, the lockfile and node_modules: never without a yes.
+      const next = toArg ?? latest
+      const { confirm } = await import('../../lib/prompt')
+      if (!ctx.flags.yes && !ctx.flags.interactive) {
+        if (ctx.flags.json)
+          emitJson({ ok: true, action: 'upgrade-available', from: plan.from, latest: next ?? null })
+        else {
+          ctx.log.info(`kit ${plan.from} → ${next ?? 'a newer release'} is available`)
+          ctx.log.dim('  kit agents upgrade --yes   (or kit upgrade, then kit agents upgrade)')
+        }
+        return
+      }
+      if (!(await confirm(ctx.flags, `Upgrade kit ${plan.from} → ${target} (runs \`kit upgrade\`)?`))) return
       if (!ctx.flags.json) ctx.log.step(`kit ${plan.from} → ${target}`)
       // Progress goes to stderr: stdout is the prompt.
       const code = await runToStderr(kitArgv('upgrade', ...(toArg ? [toArg] : [])), { cwd: root })
@@ -102,8 +117,8 @@ export default defineCommand({
         )
       }
       // The install replaced the copy in node_modules; the running one is the old kit. Start the new.
-      const next = repoKit(root)?.installed
-      const self = next ? [process.execPath, '--no-env-file', next.cli] : kitArgv()
+      const installed = repoKit(root)?.installed
+      const self = installed ? [process.execPath, '--no-env-file', installed.cli] : kitArgv()
       const again = [
         ...self,
         'agents',

@@ -516,6 +516,7 @@ Examples
   kit upgrade && claude "$(kit agents upgrade)"
   kit agents upgrade --since 0.19.0
   kit agents upgrade --json
+  kit agents upgrade --yes       # when the pin has not moved: run kit upgrade first
   kit agents upgrade --dry-run   # when the pin has not moved: show the self-upgrade
 
 Options
@@ -1195,7 +1196,7 @@ Options
 `;
 
 exports[`help kit device shutdown --help 1`] = `
-"Shut down a running simulator or emulator
+"Shut down a running simulator or emulator: shutdown <ios|ipad|android>
 
 Usage
   kit device shutdown [options]

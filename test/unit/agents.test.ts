@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { configSchema } from '../../src/config/schema'
 import { checkAgentGuide } from '../../src/lib/doctor/checks'
 import {
@@ -92,8 +95,46 @@ describe('AGENTS.md and CLAUDE.md', () => {
 
 describe('the Claude Code hook', () => {
   test('hookCommand: kit on PATH, or the repo copy in .kit/', () => {
-    expect(hookCommand('.')).toBe('"$CLAUDE_PROJECT_DIR"/node_modules/.bin/kit agents hook')
-    expect(hookCommand('.kit')).toBe('"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit agents hook')
+    expect(hookCommand('.')).toBe(
+      'p="$CLAUDE_PROJECT_DIR"/node_modules/.bin/kit; [ -x "$p" ] || p=kit; exec "$p" agents hook',
+    )
+    expect(hookCommand('.kit')).toBe(
+      'p="$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit; [ -x "$p" ] || p=kit; exec "$p" agents hook',
+    )
+  })
+  test('hookCommand falls back to kit on PATH when the repo copy is missing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kit-hook-'))
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'kit'), '#!/bin/sh\necho "path kit $*"\n', { mode: 0o755 })
+    const run = async (): Promise<string> => {
+      const proc = Bun.spawn(['sh', '-c', hookCommand('.')], {
+        env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_PROJECT_DIR: dir },
+        stdout: 'pipe',
+      })
+      return (await new Response(proc.stdout).text()).trim()
+    }
+    expect(await run()).toBe('path kit agents hook')
+    mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules/.bin/kit'), '#!/bin/sh\necho "repo kit $*"\n', { mode: 0o755 })
+    expect(await run()).toBe('repo kit agents hook')
+  })
+  test('withAgentHook rewrites only commands kit generated, and leaves custom ones counted as installed', () => {
+    const at = (command: string) =>
+      JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }] } })
+    const wanted = hookCommand('.')
+    for (const old of [
+      'kit agents hook',
+      '"$CLAUDE_PROJECT_DIR"/node_modules/.bin/kit agents hook',
+      '"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit agents hook',
+      hookCommand('.kit'),
+    ]) {
+      const out = JSON.parse(withAgentHook(at(old), wanted) as string)
+      expect(out.hooks.PreToolUse[0].hooks[0].command).toBe(wanted)
+    }
+    const custom = at('/opt/tools/kit agents hook')
+    expect(withAgentHook(custom, wanted)).toBeUndefined()
+    expect(hasAgentHook(custom)).toBe(true)
   })
   test('withAgentHook: adds to the settings it finds, updates its own entry, keeps the rest', () => {
     const fresh = JSON.parse(withAgentHook(undefined, 'kit agents hook') as string)
