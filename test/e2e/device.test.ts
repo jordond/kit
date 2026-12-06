@@ -610,6 +610,70 @@ exit 0`,
     expect(argv().some((l) => l.includes('simctl create'))).toBe(false)
   })
 
+  test('a simulator is an iPad by its device type, not its name', async () => {
+    const sim = (udid: string, name: string, type: string, extra: object = {}) => ({
+      udid,
+      name,
+      state: 'Booted',
+      isAvailable: true,
+      deviceTypeIdentifier: `com.apple.CoreSimulator.SimDeviceType.${type}`,
+      ...extra,
+    })
+    const on = JSON.stringify({
+      devices: {
+        'com.apple.CoreSimulator.SimRuntime.iOS-26-1': [
+          sim('UDID-PVPAD', 'pvcr-ipad', 'iPad-Pro-13-inch-M5'),
+          sim('UDID-PVPHONE', 'pvcr-phone', 'iPhone-17-Pro'),
+        ],
+      },
+    })
+    writeFileSync(join(f.dir, '.sims-on.json'), on)
+    writeFileSync(join(f.dir, '.up'), '')
+    const ipad = await run(['device', 'shutdown', 'ipad', '--json'])
+    expect(JSON.parse(ipad.stdout).id).toBe('UDID-PVPAD')
+    writeFileSync(join(f.dir, '.up'), '')
+    const ios = await run(['device', 'shutdown', 'ios', '--json'])
+    expect(JSON.parse(ios.stdout).id).toBe('UDID-PVPHONE')
+  })
+
+  test('boot ios --device with a UDID-shaped or serial-shaped name does not create a simulator', async () => {
+    for (const name of ['1B2C3D4E-0000-4000-8000-ABCDEF012345', 'emulator-5554', '192.168.1.5:5555']) {
+      const r = await run(['device', 'boot', 'ios', '--device', name, '--yes'])
+      expect(r.code).toBe(2)
+      expect(r.stderr).toContain(`No simulator named "${name}"`)
+    }
+    expect(argv().some((l) => l.includes('simctl create'))).toBe(false)
+  })
+
+  test('boot ios --device with an unavailable simulator of that name errors instead of duplicating', async () => {
+    writeFileSync(
+      join(f.dir, '.sims-off.json'),
+      JSON.stringify({
+        devices: {
+          'com.apple.CoreSimulator.SimRuntime.iOS-17-0': [
+            {
+              udid: 'UDID-OLD',
+              name: 'pvcr-iphone',
+              state: 'Shutdown',
+              isAvailable: false,
+              deviceTypeIdentifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-15',
+            },
+          ],
+        },
+      }),
+    )
+    const r = await run(['device', 'boot', 'ios', '--device', 'pvcr-iphone', '--yes'])
+    expect(r.code).not.toBe(0)
+    expect(r.stderr).toContain('unavailable')
+    expect(argv().some((l) => l.includes('simctl create'))).toBe(false)
+  })
+
+  test('boot ios --device that creates names the device type and runtime in the prompt', async () => {
+    const r = await run(['device', 'boot', 'ios', '--device', 'iPhone 17 Pro X', '--yes'])
+    expect(r.code).toBe(0)
+    expect(r.stderr + r.stdout).toContain('Create "iPhone 17 Pro X" as iPhone 17 Pro Max on iOS 26.1')
+  })
+
   test('shutdown ios shuts down the booted simulator', async () => {
     writeFileSync(join(f.dir, '.up'), '')
     const r = await run(['device', 'shutdown', 'ios', '--json'])

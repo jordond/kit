@@ -1,7 +1,7 @@
 import { defineCommand } from '../../cli/command'
 
 export default defineCommand({
-  description: 'Shut down a running simulator or emulator',
+  description: 'Shut down a running simulator or emulator: shutdown <ios|ipad|android>',
   group: 'Develop',
   args: {
     device: {

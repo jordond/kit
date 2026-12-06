@@ -212,6 +212,10 @@ const runtimeVersion = (runtime: string): string | undefined =>
 /** A paired Watch, an Apple TV or a Vision Pro simulator is not something an iOS app installs on. */
 const isIosRuntime = (runtime: string): boolean => /SimRuntime\.iOS-/.test(runtime)
 
+/** An iPad by device type (a simulator can carry any name); by name only when the type is missing. */
+const isIpadSim = (sim: { readonly name: string; readonly deviceTypeIdentifier?: string }): boolean =>
+  sim.deviceTypeIdentifier ? sim.deviceTypeIdentifier.includes('SimDeviceType.iPad') : isIpadName(sim.name)
+
 /** Running devices of a target: what a command can drive right now. */
 export async function listDevices(
   env: Pick<DeviceEnv, 'root' | 'config'>,
@@ -220,7 +224,7 @@ export async function listDevices(
   if (target === 'android') return await listAndroidDevices(env)
   return (await listSimulators())
     .filter((sim) => sim.state === 'Booted' && isIosRuntime(sim.runtime))
-    .filter((sim) => isIpadName(sim.name) === (target === 'ipad'))
+    .filter((sim) => isIpadSim(sim) === (target === 'ipad'))
     .map((sim) => ({ id: sim.udid, label: `${sim.name} (${sim.udid})` }))
 }
 
@@ -231,7 +235,7 @@ export async function listAllDevices(
 ): Promise<DeviceInfo[]> {
   if (target !== 'android') {
     return (await listSimulators())
-      .filter((sim) => sim.isAvailable && isIpadName(sim.name) === (target === 'ipad'))
+      .filter((sim) => sim.isAvailable && isIpadSim(sim) === (target === 'ipad'))
       .filter((sim) => isIosRuntime(sim.runtime))
       .map((sim): DeviceInfo => ({
         id: sim.udid,
@@ -514,6 +518,13 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
       }
       await confirmBoot(env, `Boot the ${label} emulator?`)
     } else {
+      if (looksLikeDeviceId(name)) {
+        throw new KitError(
+          `No emulator named "${name}"`,
+          'That looks like an adb serial, not an AVD name; see `kit device list`',
+          ExitCode.usage,
+        )
+      }
       const device = await pixelDevice()
       const image = playImage()
       create = { device, image }
@@ -608,6 +619,12 @@ interface SimctlDeviceType {
   readonly productFamily: string
 }
 
+/** A simulator UDID or an adb serial: an id a typo or a stale copy would leave behind, never a name to create. */
+const looksLikeDeviceId = (name: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(name) ||
+  /^emulator-\d+$/.test(name) ||
+  /^[^\s:]+:\d+$/.test(name)
+
 async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): Promise<string> {
   const sims = await listSimulators()
   let udid: string | undefined
@@ -646,11 +663,26 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
     const matches = sims.filter((s) => s.isAvailable && (s.udid === name || s.name === name))
     const sim = matches.find((s) => s.state === 'Booted') ?? latestRuntime(matches)
     if (sim === undefined) {
+      const stale = sims.find((s) => s.name === name)
+      if (stale !== undefined) {
+        throw new KitError(
+          `Simulator "${name}" exists but is unavailable (its runtime is missing)`,
+          'Install the runtime in Xcode ▸ Settings ▸ Components, or delete it with `xcrun simctl delete unavailable`',
+          ExitCode.precondition,
+        )
+      }
+      if (looksLikeDeviceId(name)) {
+        throw new KitError(
+          `No simulator named "${name}"`,
+          'That looks like a simulator UDID or adb serial, not a name; see `kit device list`',
+          ExitCode.usage,
+        )
+      }
       // Not there: create it under that name, from the same choice the unnamed boot makes.
       const { type, runtime } = await choice()
       label = `${type.name} on iOS ${runtime.version}`
       create = { name, type: type.identifier, runtime: runtime.identifier }
-      await confirmBoot(env, `No simulator named "${name}". Create an ${label} as "${name}" and boot it?`)
+      await confirmBoot(env, `No simulator named "${name}". Create "${name}" as ${label} and boot it?`)
     } else {
       udid = sim.udid
       label = `${sim.name}${runtimeVersion(sim.runtime) ? ` on iOS ${runtimeVersion(sim.runtime)}` : ''}`
