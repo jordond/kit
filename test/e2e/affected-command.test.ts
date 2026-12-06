@@ -91,6 +91,29 @@ describe('kit affected', () => {
     expect(r.stdout).toBe('client\n')
   })
 
+  test('--staged reasons: a file no target claims is a reason for none', async () => {
+    write('apps/client/a.kt')
+    write('notes.txt')
+    git('add', 'apps/client/a.kt', 'notes.txt')
+    const r = await fx.kit(['affected', '--staged', '--json'])
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      affected: ['client'],
+      reasons: { client: ['apps/client/a.kt'] },
+    })
+  })
+
+  test('the built-in kit target is listed and selected by a change under .kit/commands', async () => {
+    write('.kit/commands/x.ts')
+    git('add', '.kit/commands/x.ts')
+    git('commit', '-q', '-m', 'feat: kit code')
+    commit('.kit/commands/y.ts')
+    const r = await fx.kit(['affected', '--base', 'main', '--json'])
+    const doc = JSON.parse(r.stdout)
+    expect(doc.affected).toEqual(['kit'])
+    expect(doc.all).toEqual(['api', 'web', 'client', 'kit'])
+    expect(doc.reasons).toEqual({ kit: ['.kit/commands/x.ts', '.kit/commands/y.ts'] })
+  })
+
   test('a missing base reports every target and warns', async () => {
     const r = await fx.kit(['affected', '--base', 'nope'])
     expect(r.code).toBe(0)

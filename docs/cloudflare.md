@@ -14,7 +14,9 @@ kind.
 for every worker target's dev server, unless the variable is already set in the environment. wrangler
 and the Cloudflare Vite plugin otherwise register in different directories, so a service binding from
 a Vite app could not find a Worker run by `wrangler dev`. Delete the `CLOUDFLARE_DEV_REGISTRY_PATH=`
-prefix from your `dev` scripts. Add `.wrangler` to `.gitignore`.
+prefix from your `dev` scripts. Add `.wrangler` to `.gitignore`. The registry applies to `kit dev`
+only: a `wrangler dev` you start by hand uses wrangler's own default, unless you export
+`CLOUDFLARE_DEV_REGISTRY_PATH=<repo root>/.wrangler/dev-registry` first.
 
 | Command                                              | Does                                                                                                                                                            |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

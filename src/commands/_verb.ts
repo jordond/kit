@@ -8,6 +8,8 @@ import { emitJson, log } from '../lib/log'
 import { commandStep, printTimings, runSteps, type StepGroup, summarize } from '../lib/steps'
 import {
   affectedTargets,
+  BEFORE,
+  INSTALL,
   type PlannedGroup,
   type PlanOptions,
   planVerbs,
@@ -158,7 +160,19 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
       commandStep(c.title, c.cmd, { cwd: c.cwd, env: c.env, mute: joinMute(c.mute, ctx.mute) }),
     ),
   }))
-  const results = await runSteps(items, ctx.flags, { bail: ctx.flags.bail })
+  // A failed install or `before` group stops the run: the targets behind it need what it set up.
+  const gated = (g: StepGroup) => g.title === INSTALL || g.title === BEFORE
+  const gate = await runSteps(items.filter(gated), ctx.flags, { bail: true })
+  const results = gate.every((r) => r.ok)
+    ? [
+        ...gate,
+        ...(await runSteps(
+          items.filter((g) => !gated(g)),
+          ctx.flags,
+          { bail: ctx.flags.bail },
+        )),
+      ]
+    : gate
   const code = ctx.flags.json
     ? results.every((r) => r.ok)
       ? 0

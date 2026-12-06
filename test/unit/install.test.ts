@@ -96,7 +96,7 @@ describe('installs under CI', () => {
   const frozen = {
     'bun.lock': ['bun', 'install', '--frozen-lockfile'],
     'pnpm-lock.yaml': ['pnpm', 'install', '--frozen-lockfile'],
-    'yarn.lock': ['yarn', 'install', '--immutable'],
+    'yarn.lock': ['yarn', 'install', '--frozen-lockfile'],
     'package-lock.json': ['npm', 'ci'],
   } as const
   for (const [lock, cmd] of Object.entries(frozen)) {
@@ -105,6 +105,24 @@ describe('installs under CI', () => {
       expect(missingInstall(join(root, 'site'), root, true)?.cmd).toEqual([...cmd])
     })
   }
+  test('Yarn Berry (.yarnrc.yml, or packageManager yarn@2+) keeps --immutable; Yarn 1 does not', () => {
+    const berry = repo({ 'site/package.json': pkg, 'site/yarn.lock': '', 'site/.yarnrc.yml': '' })
+    expect(missingInstall(join(berry, 'site'), berry, true)?.cmd).toEqual(['yarn', 'install', '--immutable'])
+    const named = JSON.stringify({ dependencies: { astro: '^7' }, packageManager: 'yarn@4.5.0' })
+    const pinned = repo({ 'site/package.json': named, 'site/yarn.lock': '' })
+    expect(missingInstall(join(pinned, 'site'), pinned, true)?.cmd).toEqual([
+      'yarn',
+      'install',
+      '--immutable',
+    ])
+    const one = JSON.stringify({ dependencies: { astro: '^7' }, packageManager: 'yarn@1.22.22' })
+    const classic = repo({ 'site/package.json': one, 'site/yarn.lock': '' })
+    expect(missingInstall(join(classic, 'site'), classic, true)?.cmd).toEqual([
+      'yarn',
+      'install',
+      '--frozen-lockfile',
+    ])
+  })
   test('CI=true is read from the environment; no lockfile stays a plain install', () => {
     const root = repo({ 'site/package.json': pkg, 'site/bun.lock': '', 'bare/package.json': pkg })
     process.env.CI = 'true'

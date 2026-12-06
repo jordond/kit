@@ -23,7 +23,11 @@ export default defineCommand({
     const { ExitCode, KitError } = await import('../lib/errors')
     const { affectedTargets, selectTargets, touches } = await import('../lib/targets')
     const { emitJson, log } = await import('../lib/log')
-    const { root, config } = requireProject(ctx)
+    const { withKitTarget } = await import('../lib/kit-target')
+    const project = requireProject(ctx)
+    const { root } = project
+    // The repo's own kit code is a target like the verbs see it: it selects, and it is listed.
+    const config = withKitTarget(root, project.config)
     const { base, staged } = ctx.args
     const githubOutput = ctx.args['github-output'] === true
     const out = githubOutput ? process.env.GITHUB_OUTPUT : undefined
@@ -80,9 +84,15 @@ export default defineCommand({
     let reasons: Record<string, string[]> | undefined
     if (files && !reason) {
       reasons = {}
-      for (const n of affected) {
-        const own = files.filter((f) => affectedTargets(root, config, [f]).includes(n))
-        if (own.length) reasons[n] = own
+      const mine = new Set(affected)
+      for (const f of files) {
+        // --staged selects by `touches` (an unclaimed file selects none); --affected by `affectedTargets`.
+        const picked = staged
+          ? Object.entries(config.targets)
+              .filter(([, t]) => touches(root, t, [f]))
+              .map(([n]) => n)
+          : affectedTargets(root, config, [f])
+        for (const n of picked) if (mine.has(n)) (reasons[n] ??= []).push(f)
       }
     }
 
