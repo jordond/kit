@@ -30,6 +30,8 @@ export interface Flags {
 export interface KitContext<A extends Args = Args> {
   root: string | undefined
   config: KitConfig | undefined
+  /** Where the user ran kit (after `--cwd`). Same as `process.cwd()` unless the command sets `cwd: 'root'`. */
+  callerCwd: string
   args: ArgValues<A>
   /** Positional arguments after the command path (`kit test api web` → ['api', 'web']). */
   positionals: string[]
@@ -77,6 +79,12 @@ export interface KitCommand<A extends Args = Args> {
   override?: boolean
   /** Every token after the command path reaches `run` as `rest`, untouched (`kit gradle --help`); kit parses no flags. */
   passthrough?: boolean
+  /**
+   * Where `run` starts (a passthrough's child included): `'caller'` (default) is the directory the
+   * user ran kit from; `'root'` is the repo root, with the caller's directory in `ctx.callerCwd` and
+   * `INIT_CWD` (when unset). Resolve user-given paths against `ctx.callerCwd`.
+   */
+  cwd?: 'root' | 'caller'
   run(ctx: KitContext<A>): unknown | Promise<unknown>
 }
 
@@ -110,8 +118,25 @@ export async function guardRemote(
   addChildEnv({ [ACCOUNT_VARIABLE]: requireEnvAccount(ctx.root, `kit ${path.join(' ')}`) })
 }
 
-/** Complete a context with `builtin`. */
-export function withBuiltin(base: Omit<KitContext, 'builtin'>): KitContext {
+/** guardRemote, then enter the repo root for `cwd: 'root'` commands, then `run`. */
+export async function runCommand(
+  cmd: KitCommand<Args>,
+  ctx: KitContext,
+  path: readonly string[],
+): Promise<void> {
+  await guardRemote(cmd, ctx, path)
+  if (cmd.cwd === 'root' && ctx.root) {
+    process.env.INIT_CWD ??= ctx.callerCwd
+    process.chdir(ctx.root)
+  }
+  await cmd.run(ctx)
+}
+
+/** Complete a context with `builtin`; `callerCwd` defaults to the current directory. */
+export function withBuiltin(
+  input: Omit<KitContext, 'builtin' | 'callerCwd'> & { callerCwd?: string },
+): KitContext {
+  const base = { ...input, callerCwd: input.callerCwd ?? process.cwd() }
   return {
     ...base,
     async builtin(path, options = {}) {
@@ -216,8 +241,7 @@ export function toGunshi(name: string, cmd: KitCommand<Args>, rt: Runtime): KitG
         flags: computeFlags(ctx.values),
         log,
       })
-      await guardRemote(cmd, kitCtx, ctx.commandPath?.length ? ctx.commandPath : [name])
-      await cmd.run(kitCtx)
+      await runCommand(cmd, kitCtx, ctx.commandPath?.length ? ctx.commandPath : [name])
     },
   } as KitGunshiCommand
 }

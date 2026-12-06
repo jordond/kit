@@ -13,6 +13,18 @@ negation. A boolean without a default takes `--no-<flag>` only when it sets `neg
 args: { build: { type: 'boolean', default: true, description: 'Build the app first' } },   // --no-build
 ```
 
+## Working directory
+
+A repo command runs in the directory the user ran kit from. Set `cwd: 'root'` to start it (and a
+`passthrough: true` command's child) in the repo root instead, for code that resolves paths from the
+root. `ctx.callerCwd` is always the directory the user ran kit from, in both modes: resolve
+user-given paths against it (`resolve(ctx.callerCwd, args.out)`). With `cwd: 'root'` kit also sets
+`INIT_CWD` to that directory when unset, the convention bun and npm scripts use.
+
+`--cwd <dir>` moves kit before the repo is found, so `ctx.callerCwd` is that directory. `ctx.builtin(...)`
+behaves the same from either mode: built-ins resolve from `ctx.root`. Outside a repo (`ctx.root`
+undefined) `cwd: 'root'` changes nothing.
+
 ## Wrapping a built-in
 
 Set `override: true` to replace a built-in with the same path. The override can still run the

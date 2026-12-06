@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
 
 // override/.kit/commands/test.ts replaces `kit test` and calls the built-in with a `mute` regex.
@@ -33,4 +35,41 @@ test('muted lines stay out of the failure report and --json too', async () => {
 test('help shows the override in the built-in place', async () => {
   const r = await fx.kit(['--help'])
   expect(r.stdout).toContain('linker noise muted')
+})
+
+const report = (cwd: string) => `import { defineCommand } from '@jordond/kit'
+export default defineCommand({
+  description: 'Report the working directory',
+  ${cwd}
+  async run(ctx) {
+    console.log(JSON.stringify({ cwd: process.cwd(), caller: ctx.callerCwd, init: process.env.INIT_CWD ?? null }))
+    await ctx.builtin('test')
+  },
+})
+`
+
+describe('cwd', () => {
+  const real = (p: string) => realpathSync(p)
+  beforeEach(() => {
+    mkdirSync(join(fx.dir, 'sub/deep'), { recursive: true })
+    writeFileSync(join(fx.dir, '.kit/commands/at-root.ts'), report("cwd: 'root',"))
+    writeFileSync(join(fx.dir, '.kit/commands/at-caller.ts'), report(''))
+  })
+
+  test("cwd: 'root' runs in the repo root and exposes the caller", async () => {
+    const r = await fx.kit(['at-root'], { cwd: 'sub/deep' })
+    expect(r.code).toBe(0)
+    const out = JSON.parse(r.stdout.trim().split('\n')[0] as string)
+    expect(real(out.cwd)).toBe(real(fx.dir))
+    expect(real(out.caller)).toBe(real(join(fx.dir, 'sub/deep')))
+    expect(real(out.init)).toBe(real(out.caller))
+  })
+
+  test('the default keeps the invoker’s directory', async () => {
+    const r = await fx.kit(['at-caller'], { cwd: 'sub/deep' })
+    expect(r.code).toBe(0)
+    const out = JSON.parse(r.stdout.trim().split('\n')[0] as string)
+    expect(real(out.cwd)).toBe(real(join(fx.dir, 'sub/deep')))
+    expect(real(out.caller)).toBe(real(out.cwd))
+  })
 })
