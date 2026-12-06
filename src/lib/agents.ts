@@ -135,11 +135,13 @@ export function withClaudeImport(text: string | undefined): string | undefined {
 
 // ---- the hook ---------------------------------------------------------------------------------
 
-/** The hook command in `.claude/settings.json`: the repo's own kit when it lives in `.kit/`. */
+/**
+ * The hook command in `.claude/settings.json`: always the repo's own kit by path. Claude Code runs
+ * hooks without `node_modules/.bin` on PATH, so a bare `kit` works only where kit is also global.
+ */
 export function hookCommand(kitDir: string): string {
-  return kitDir === '.'
-    ? 'kit agents hook'
-    : `"$CLAUDE_PROJECT_DIR"/${kitDir}/node_modules/.bin/kit agents hook`
+  const bin = kitDir === '.' ? 'node_modules/.bin/kit' : `${kitDir}/node_modules/.bin/kit`
+  return `"$CLAUDE_PROJECT_DIR"/${bin} agents hook`
 }
 
 const isKitHook = (command: unknown): command is string =>

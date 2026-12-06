@@ -92,7 +92,7 @@ describe('AGENTS.md and CLAUDE.md', () => {
 
 describe('the Claude Code hook', () => {
   test('hookCommand: kit on PATH, or the repo copy in .kit/', () => {
-    expect(hookCommand('.')).toBe('kit agents hook')
+    expect(hookCommand('.')).toBe('"$CLAUDE_PROJECT_DIR"/node_modules/.bin/kit agents hook')
     expect(hookCommand('.kit')).toBe('"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit agents hook')
   })
   test('withAgentHook: adds to the settings it finds, updates its own entry, keeps the rest', () => {

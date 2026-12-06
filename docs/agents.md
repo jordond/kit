@@ -44,12 +44,20 @@ else the file holds:
 ```json
 {
   "hooks": {
-    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "kit agents hook" }] }]
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/kit agents hook" }
+        ]
+      }
+    ]
   }
 }
 ```
 
-With kit in `.kit/` the command is `"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit agents hook`. Once
+The command runs the repo's own kit by path, since Claude Code runs hooks without `node_modules/.bin` on
+PATH; with kit in `.kit/` it is `"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit agents hook`. Once
 installed, a later `kit agents sync` (or `kit doctor --fix`) keeps the command current without the flag.
 
 `kit agents hook` reads the tool call from stdin and exits 2, with the kit command on stderr, for a direct
