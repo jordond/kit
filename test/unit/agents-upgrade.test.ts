@@ -133,6 +133,22 @@ describe('scanOverrides', () => {
     })
   })
 
+  test('a verb object with only before or mute is not an override', () => {
+    const config = configSchema.parse({
+      name: 'app',
+      targets: {
+        web: {
+          kind: 'vite',
+          dir: 'web',
+          dev: { before: ['env sync'] },
+          test: { mute: ['noise'] },
+          build: { run: 'vite build' },
+        },
+      },
+    })
+    expect(scanOverrides(repo({}), config).targets).toEqual([{ name: 'web', custom: false, verbs: ['build'] }])
+  })
+
   test('no commands dir, no targets', () => {
     expect(scanOverrides(repo({}), undefined)).toEqual({ commands: [], targets: [] })
   })

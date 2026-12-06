@@ -6,6 +6,7 @@ import { verbs } from '../config/schema'
 import type { ChangelogSection } from './changelog-entries'
 import { compareVersions } from './kit-copy'
 import { bumpPin } from './kitref'
+import { verbSpec } from './targets'
 
 /**
  * `kit agents upgrade`: a prompt that has a coding agent apply the changelog entries between two
@@ -101,7 +102,7 @@ export function scanOverrides(root: string, config: KitConfig | undefined): Over
     .map(([name, t]) => ({
       name,
       custom: t.kind === 'custom',
-      verbs: verbs.filter((v) => (t as Record<string, unknown>)[v] !== undefined),
+      verbs: verbs.filter((v) => verbSpec(t, v).run !== undefined),
     }))
     .filter((t) => t.custom || t.verbs.length > 0)
   return { commands, targets }
