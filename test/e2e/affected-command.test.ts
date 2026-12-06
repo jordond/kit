@@ -60,6 +60,8 @@ describe('kit affected', () => {
     const r = await fx.kit(['affected', '--base', 'main', '--json'])
     expect(JSON.parse(r.stdout)).toEqual({
       base: 'main',
+      baseSha: git('rev-parse', 'main'),
+      source: 'git',
       affected: ['web'],
       all: ['api', 'web', 'client'],
       reasons: { web: ['apps/web/src/a.astro'] },
