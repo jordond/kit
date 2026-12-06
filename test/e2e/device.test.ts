@@ -26,7 +26,8 @@ case "$*" in
     echo "List of devices attached"
     [ -f "$UP" ] && echo "emulator-5554          device product:sdk_gphone64 model:sdk_gphone64_arm64 device:emu64a"
     exit 0;;
-  "-s emulator-5554 emu avd name") echo Pixel_Test; echo OK; exit 0;;
+  "-s emulator-5554 emu avd name") cat "$UP.avd" 2>/dev/null || echo Pixel_Test; echo OK; exit 0;;
+  "-s emulator-5554 emu kill") rm -f "$UP"; exit 0;;
   *getprop*) echo 1; exit 0;;
 esac
 exit 0`
@@ -34,7 +35,7 @@ exit 0`
 const emulatorFake = `
 case "$1" in
   -list-avds) echo Pixel_Test; echo Spare_AVD;;
-  -avd) touch "$UP";;
+  -avd) touch "$UP"; echo "$2" > "$UP.avd";;
 esac
 exit 0`
 
@@ -144,9 +145,127 @@ describe('kit device boot (android)', () => {
     expect(argv().some((l) => l.startsWith('emulator -avd'))).toBe(false)
   })
 
-  test('an unknown AVD is a usage error', async () => {
-    const r = await run(['device', 'boot', 'android', '--device', 'Nope', '--yes'])
+  describe('a name that does not exist', () => {
+    let sdk: string
+    beforeEach(() => {
+      sdk = mkdtempSync(join(tmpdir(), 'kit-sdk-'))
+      const dir = join(sdk, 'system-images', 'android-36', 'google_apis_playstore', 'arm64-v8a')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'system.img'), '')
+    })
+    afterEach(() => rmSync(sdk, { recursive: true, force: true }))
+    const named = ['device', 'boot', 'android', '--device', 'pvcr-pixel', '--yes', '--json']
+    const created = (): string | undefined => argv().find((l) => l.startsWith('avdmanager create avd'))
+
+    test('is created on the Play image under that name, then booted', async () => {
+      mkdirSync(join(avdHome, 'pvcr-pixel.avd'))
+      const r = await run(named, { ANDROID_HOME: sdk })
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout)).toEqual({ target: 'android', id: 'emulator-5554', booted: true })
+      expect(created()).toMatch(
+        /^avdmanager create avd -n pvcr-pixel -k system-images;android-36;google_apis_playstore;\S+ -d pixel_10_pro_xl$/,
+      )
+      expect(argv().some((l) => l.startsWith('emulator -avd pvcr-pixel'))).toBe(true)
+    })
+
+    test('--dry-run creates and boots nothing', async () => {
+      const r = await run([...named, '--dry-run'], { ANDROID_HOME: sdk })
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout)).toEqual({ target: 'android', id: 'pvcr-pixel', booted: false })
+      expect(created()).toBeUndefined()
+    })
+
+    test('without --yes in CI it refuses to confirm (exit 2)', async () => {
+      const r = await run(['device', 'boot', 'android', '--device', 'pvcr-pixel'], { ANDROID_HOME: sdk })
+      expect(r.code).toBe(2)
+      expect(created()).toBeUndefined()
+    })
+
+    test('with no system image installed it points at sdkmanager (exit 4)', async () => {
+      rmSync(join(sdk, 'system-images'), { recursive: true })
+      const r = await run(named, { ANDROID_HOME: sdk })
+      expect(r.code).toBe(4)
+      expect(r.stderr).toContain('sdkmanager')
+    })
+  })
+})
+
+describe('kit device shutdown (android)', () => {
+  test('kills the lone running emulator and waits for its serial to go', async () => {
+    writeFileSync(join(f.dir, '.up'), '')
+    const r = await run(['device', 'shutdown', 'android', '--json'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({
+      id: 'emulator-5554',
+      name: 'Pixel_Test',
+      platform: 'android',
+      wasRunning: true,
+    })
+    expect(argv()).toContain('adb -s emulator-5554 emu kill')
+  })
+
+  test('--dry-run kills nothing', async () => {
+    writeFileSync(join(f.dir, '.up'), '')
+    const r = await run(['device', 'shutdown', 'android', '--dry-run', '--json'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout).wasRunning).toBe(true)
+    expect(argv().some((l) => l.includes('emu kill'))).toBe(false)
+  })
+
+  test('with nothing running it exits 0 with a note', async () => {
+    const r = await run(['device', 'shutdown', 'android'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('No android simulator or emulator is running')
+    expect(argv().some((l) => l.includes('emu kill'))).toBe(false)
+  })
+
+  test('with nothing running --json says so', async () => {
+    const r = await run(['device', 'shutdown', 'android', '--json'])
+    expect(JSON.parse(r.stdout)).toEqual({ id: null, name: null, platform: 'android', wasRunning: false })
+  })
+
+  test('--device names an AVD that is not running: wasRunning false, nothing killed', async () => {
+    const r = await run(['device', 'shutdown', 'android', '--device', 'Spare_AVD', '--json'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout).wasRunning).toBe(false)
+    expect(argv().some((l) => l.includes('emu kill'))).toBe(false)
+  })
+
+  test('an unknown --device is a usage error', async () => {
+    expect((await run(['device', 'shutdown', 'android', '--device', 'Nope'])).code).toBe(2)
+  })
+
+  test('several running emulators are listed, not guessed', async () => {
+    f.script(
+      'adb',
+      `echo "adb $*" >> "${join(f.dir, '.argv.log')}"
+case "$*" in
+  "devices -l") echo "List of devices attached"; echo "emulator-5554 device model:a"; echo "emulator-5556 device model:b";;
+  "-s emulator-5554 emu avd name") echo One; echo OK;;
+  "-s emulator-5556 emu avd name") echo Two; echo OK;;
+esac
+exit 0`,
+    )
+    const r = await run(['device', 'shutdown', 'android'])
     expect(r.code).toBe(2)
+    expect(r.stderr).toContain('One (emulator-5554)')
+    expect(r.stderr).toContain('Two (emulator-5556)')
+    expect(argv().some((l) => l.includes('emu kill'))).toBe(false)
+  })
+
+  test('a physical device is refused', async () => {
+    f.script(
+      'adb',
+      `echo "adb $*" >> "${join(f.dir, '.argv.log')}"
+case "$*" in
+  "devices -l") echo "List of devices attached"; echo "R58M123ABC device model:Pixel_8";;
+esac
+exit 0`,
+    )
+    const r = await run(['device', 'shutdown', 'android', '--device', 'R58M123ABC'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('physical device')
+    expect(argv().some((l) => l.includes('emu kill'))).toBe(false)
   })
 })
 
@@ -355,12 +474,44 @@ describe.if(process.platform === 'darwin')('kit device (ios)', () => {
   beforeEach(() => {
     writeFileSync(join(f.dir, '.sims-off.json'), SIMS(false))
     writeFileSync(join(f.dir, '.sims-on.json'), SIMS(true))
+    writeFileSync(
+      join(f.dir, '.runtimes.json'),
+      JSON.stringify({
+        runtimes: [
+          {
+            identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-1',
+            version: '26.1',
+            platform: 'iOS',
+            isAvailable: true,
+          },
+        ],
+      }),
+    )
+    const type = (name: string, productFamily: string) => ({
+      identifier: `com.apple.CoreSimulator.SimDeviceType.${name.replaceAll(' ', '-')}`,
+      name,
+      productFamily,
+    })
+    writeFileSync(
+      join(f.dir, '.types.json'),
+      JSON.stringify({
+        devicetypes: [
+          type('iPhone 17 Pro', 'iPhone'),
+          type('iPhone 17 Pro Max', 'iPhone'),
+          type('iPad Pro 13-inch (M5)', 'iPad'),
+        ],
+      }),
+    )
     fake(
       'xcrun',
       `
 case "$*" in
   "simctl list devices -j") if [ -f "$UP" ]; then cat "${join(f.dir, '.sims-on.json')}"; else cat "${join(f.dir, '.sims-off.json')}"; fi;;
   "simctl boot "*) touch "$UP";;
+  "simctl shutdown "*) rm -f "$UP";;
+  "simctl list runtimes -j") cat "${join(f.dir, '.runtimes.json')}";;
+  "simctl list devicetypes -j") cat "${join(f.dir, '.types.json')}";;
+  "simctl create "*) echo UDID-NEW;;
 esac
 exit 0`,
     )
@@ -410,5 +561,83 @@ exit 0`,
   test('statusbar ipad finds no iPad running', async () => {
     writeFileSync(join(f.dir, '.up'), '')
     expect((await run(['device', 'statusbar', 'ipad'])).code).toBe(4)
+  })
+
+  test('boot --json prints only the JSON document on stdout', async () => {
+    const r = await run(['device', 'boot', 'ios', '--device', 'iPhone 17 Pro', '--yes', '--json'])
+    expect(r.stdout.trimStart().startsWith('{')).toBe(true)
+    expect(JSON.parse(r.stdout)).toEqual({ target: 'ios', id: 'UDID-PHONE', booted: true })
+  })
+
+  test('boot --json that creates a simulator still prints only JSON', async () => {
+    const r = await run(['device', 'boot', 'ios', '--device', 'pvcr-iphone', '--yes', '--json'])
+    expect(JSON.parse(r.stdout)).toEqual({ target: 'ios', id: 'UDID-NEW', booted: true })
+  })
+
+  test('list --json prints only the JSON document on stdout', async () => {
+    const r = await run(['device', 'list', '--json'])
+    expect(r.stdout.trimStart().startsWith('{')).toBe(true)
+    expect(Object.keys(JSON.parse(r.stdout))).toEqual(['devices'])
+  })
+
+  test('boot ios --device with an unknown name creates it from the newest, largest iPhone', async () => {
+    const r = await run(['device', 'boot', 'ios', '--device', 'pvcr-iphone', '--yes', '--json'])
+    expect(r.code).toBe(0)
+    expect(argv()).toContain(
+      'xcrun simctl create pvcr-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max com.apple.CoreSimulator.SimRuntime.iOS-26-1',
+    )
+    expect(argv()).toContain('xcrun simctl boot UDID-NEW')
+  })
+
+  test('boot ipad --device with an unknown name creates an iPad', async () => {
+    const r = await run(['device', 'boot', 'ipad', '--device', 'pvcr-ipad', '--yes'])
+    expect(r.code).toBe(0)
+    expect(argv().find((l) => l.startsWith('xcrun simctl create pvcr-ipad'))).toContain(
+      'SimDeviceType.iPad-Pro-13',
+    )
+  })
+
+  test('a new name with --dry-run creates and boots nothing', async () => {
+    const r = await run(['device', 'boot', 'ios', '--device', 'pvcr-iphone', '--yes', '--dry-run', '--json'])
+    expect(JSON.parse(r.stdout)).toEqual({ target: 'ios', id: 'pvcr-iphone', booted: false })
+    expect(argv().some((l) => l.includes('simctl create') || l.includes('simctl boot'))).toBe(false)
+  })
+
+  test('a new name without --yes in CI refuses to confirm (exit 2)', async () => {
+    const r = await run(['device', 'boot', 'ios', '--device', 'pvcr-iphone'])
+    expect(r.code).toBe(2)
+    expect(argv().some((l) => l.includes('simctl create'))).toBe(false)
+  })
+
+  test('shutdown ios shuts down the booted simulator', async () => {
+    writeFileSync(join(f.dir, '.up'), '')
+    const r = await run(['device', 'shutdown', 'ios', '--json'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({
+      id: 'UDID-PHONE',
+      name: 'iPhone 17 Pro',
+      platform: 'ios',
+      wasRunning: true,
+    })
+    expect(argv()).toContain('xcrun simctl shutdown UDID-PHONE')
+  })
+
+  test('shutdown ios --dry-run shuts nothing down', async () => {
+    writeFileSync(join(f.dir, '.up'), '')
+    const r = await run(['device', 'shutdown', 'ios', '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(argv().some((l) => l.includes('simctl shutdown'))).toBe(false)
+  })
+
+  test('shutdown ios with nothing booted exits 0 with a note', async () => {
+    const r = await run(['device', 'shutdown', 'ios'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('is running')
+  })
+
+  test('shutdown ios --device by name, already shut down: nothing to do', async () => {
+    const r = await run(['device', 'shutdown', 'ios', '--device', 'iPhone 17 Pro', '--json'])
+    expect(JSON.parse(r.stdout).wasRunning).toBe(false)
+    expect(argv().some((l) => l.includes('simctl shutdown'))).toBe(false)
   })
 })
