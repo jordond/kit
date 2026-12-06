@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.1 (2026-12-06)
+
+### Fixes
+
+- **agents:** the Claude Code hook that `kit agents sync --hooks` writes runs the repo's own kit by path, `"$CLAUDE_PROJECT_DIR"/node_modules/.bin/kit agents hook`, also when kit is installed at the root. It was a bare `kit agents hook`, and Claude Code runs hooks without `node_modules/.bin` on PATH, so the hook failed wherever kit was not also installed globally. `kit agents sync` and `kit doctor --fix` move an existing bare command to the new one.
+- **agents:** the `kit agents upgrade` prompt has the agent report every workaround still in the repo as a kit gap, not only the ones a release in the range mentions. Agents read the old wording as "nothing new in this range" and reported no gaps while overrides that exist for a missing kit option stayed.
+
 ## 0.22.0 (2026-12-06)
 
 ### Features
