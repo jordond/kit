@@ -7,6 +7,7 @@ import { isKitTarget, kitTargetCommands, kitTargetOwns } from './kit-target'
 import { MAESTRO_GROUP, maestroLintGroup } from './maestro/lint'
 import {
   detectPackageManager,
+  localDependencies,
   missingInstall,
   type PackageManager,
   packageScripts,
@@ -137,6 +138,21 @@ const PREPARES: readonly Verb[] = ['lint', 'typecheck', 'test', 'build']
 const JS_KINDS: readonly Kind[] = ['worker', 'vite', 'astro', 'package', 'custom']
 
 /**
+ * Directories `dir` depends on by `link:`, `file:` or a relative path, deepest first: they are
+ * installed ahead of the target that builds against them.
+ */
+function localDependencyDirs(root: string, dir: string, seen = new Set<string>()): string[] {
+  const out: string[] = []
+  for (const rel of localDependencies(root, relative(root, dir) || '.', true)) {
+    const abs = resolve(root, rel)
+    if (seen.has(abs) || abs === dir || !existsSync(join(abs, 'package.json'))) continue
+    seen.add(abs)
+    out.push(...localDependencyDirs(root, abs, seen), abs)
+  }
+  return out
+}
+
+/**
  * `<pm> install` for the JS targets in `names` (and the repo root with `workspace`) whose
  * node_modules is missing: a fresh clone runs without a manual install. One command per install
  * root; undefined when everything is installed.
@@ -152,7 +168,7 @@ export function installGroup(
     ...names
       .map((n) => config.targets[n])
       .filter((t): t is TargetConfig => !!t && JS_KINDS.includes(t.kind))
-      .map((t) => resolve(root, t.dir)),
+      .flatMap((t) => [...localDependencyDirs(root, resolve(root, t.dir)), resolve(root, t.dir)]),
   ]
   const commands = new Map<string, PlannedCommand>()
   for (const dir of dirs) {
@@ -276,6 +292,8 @@ function fromValue(c: Ctx, value: string | string[], cwd: string, target?: Targe
 }
 
 function script(c: Ctx, dir: string, pm: PackageManager, name: string): PlannedCommand[] {
+  // A workspace command for the verb already covers every target: no script-first default.
+  if (SCRIPT_VERBS.includes(name as Verb) && workspaceCovers(c, name as Verb)) return []
   const scripts = packageScripts(dir)
   if (!scripts?.[name]) return []
   const extra = c.opts.extra ?? []
@@ -289,6 +307,12 @@ function bin(c: Ctx, dir: string, pm: PackageManager, ...args: string[]): Planne
 
 /** Verbs a JS kind runs through the package script of the same name, when the target has one. */
 const SCRIPT_VERBS: readonly Verb[] = ['lint', 'format', 'typecheck', 'test']
+
+/** `workspace.<verb>` is set: the repo-wide command runs the verb for every target. */
+function workspaceCovers(c: Ctx, verb: Verb): boolean {
+  const value = c.config.workspace?.[verb]
+  return value !== undefined && value !== false
+}
 
 /** Default commands of a kind for a verb. `undefined` when the kind has none. */
 function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): PlannedCommand[] | undefined {

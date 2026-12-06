@@ -50,7 +50,22 @@ tools fail with errors like `astro: command not found`. The verbs (`lint`, `form
 - It only runs when `node_modules` is missing and the `package.json` has dependencies. An install
   that is out of date is not detected: run the package manager yourself after pulling.
 - The repo root is installed the same way when the run has `workspace` commands.
-- `kit deploy` never installs.
+- A target's local path dependencies (`link:`, `file:` or a relative path in `dependencies`,
+  `devDependencies` or `optionalDependencies`) that point at a directory with its own `package.json`
+  are installed first, when their own `node_modules` is missing. Members of the target's workspace share
+  its install and need none.
+- With `CI` set to `true` or `1` the install is frozen: `bun install --frozen-lockfile`, `npm ci`,
+  `pnpm install --frozen-lockfile`, `yarn install --immutable`. Without a lockfile it stays a plain
+  install. So a CI job needs no `bun install --frozen-lockfile` step ahead of kit.
+- `kit deploy` installs a missing `node_modules` the same way, ahead of its `before` steps. (It used to
+  skip this with no stated reason, so deploy jobs prefixed `bun install` to `deploy.run`.)
+
+## `workspace` and package scripts
+
+`worker`, `vite`, `astro` and `package` targets run their own `lint`, `format`, `typecheck` and `test`
+package script by default. When `workspace.<verb>` is set (and not `false`) that default is off for the
+verb: the workspace command covers every target, so it does not run twice. A target's own value still
+runs; `astro` lint keeps its `astro check` fallback. `gradle` and `kotlin` targets are unaffected.
 
 ## `before` and `mute`
 

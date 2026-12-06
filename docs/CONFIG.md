@@ -204,6 +204,10 @@ command and sets `KIT_ENV` for every command of that target. An unknown env is a
   scripts when its `package.json` has them (`astro` lint falls back to `astro check`); the tables above
   list only the other defaults. `package` is a plain TS or Bun package: each verb runs the script of the
   same name when there is one, nothing otherwise. Config on the target still wins.
+- When `workspace.<verb>` is set (and not `false`), the JS kinds get no script default for that verb: the
+  workspace command already covers every target. A value on the target still runs, and `astro` lint
+  still falls back to `astro check`, which the workspace linter does not do. `gradle` and `kotlin` are
+  unaffected.
 - The other kinds have no `typecheck` default: set it on the target or in `workspace`.
 - "script" is the `package.json` script of that name in the target's dir, run with the detected package
   manager; a missing script means the verb is skipped. `wrangler` and `astro` run through the package
@@ -212,6 +216,8 @@ command and sets `KIT_ENV` for every command of that target. An unknown env is a
   dir, not `kind: 'worker'`: it keeps the `build`, `dev` and `deploy` scripts, and still counts as a
   worker target, so preview, rollback, logs, secrets and D1 work for it ([Cloudflare](cloudflare.md)).
 - `worker` `dev` and `deploy` add `--env <env>`; `astro` deploy runs the `deploy:<env>` script.
+- `kit build --release` with no target (or several) builds the one `gradle` or `kotlin` target in the
+  selection for release and the others as usual; with more than one native target it is refused.
 - `kit build <target> --release` on `gradle` runs `<project path>:bundleRelease` (`assembleRelease` for an
   APK); on `kotlin`, `./kotlin package -m <module name>` (AAB only). Both need `release.android.module`,
   and take the name from it as [Modules](#modules) describes.
@@ -273,6 +279,10 @@ workspace: {
 The workspace runs when no target is named, when `workspace` is named (`kit lint workspace`), or when a
 named target is of kind `worker`, `vite`, `astro` or `custom`. With `--staged`, `lint` and `format` get
 the staged files appended. With `--affected`, it runs whenever anything changed.
+
+A `workspace` verb command also replaces the package-script default of `worker`, `vite`, `astro` and
+`package` targets for that verb (see [Targets](#targets)): no `lint: false` per target is needed. Targets
+that set the verb themselves still run it.
 
 ## `codegen`
 

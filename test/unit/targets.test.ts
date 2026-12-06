@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test'
-import { resolve } from 'node:path'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { builtins } from '../../src/cli/builtins'
 import { configSchema, RESERVED_SERVICE_NAMES } from '../../src/config/schema'
 import {
@@ -355,5 +357,48 @@ describe('--module and --platform', () => {
       modules: ['core'],
     })
     expect(groups.map((g) => g.title)).toEqual(['app'])
+  })
+})
+
+describe('workspace verbs replace the script-first default', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'kit-ws-'))
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+  const scripts = { lint: 'x', format: 'x', typecheck: 'x', test: 'x' }
+  for (const dir of ['w', 'v', 'a']) {
+    mkdirSync(join(tmp, dir), { recursive: true })
+    writeFileSync(join(tmp, dir, 'package.json'), JSON.stringify({ scripts }))
+  }
+  const make = (workspace: object, extra: object = {}) =>
+    configSchema.parse({
+      name: 'x',
+      workspace,
+      targets: {
+        w: { kind: 'worker', dir: 'w', ...extra },
+        v: { kind: 'vite', dir: 'v' },
+        a: { kind: 'astro', dir: 'a' },
+      },
+    })
+  test('without a workspace command the scripts run', () => {
+    expect(targetCommands(tmp, make({}), 'w', 'lint')![0]!.cmd).toEqual(['bun', 'run', 'lint'])
+  })
+  test('a workspace verb silences that verb only', () => {
+    const c = make({ lint: 'biome check', typecheck: 'tsc -b' })
+    for (const n of ['w', 'v', 'a']) {
+      expect(targetCommands(tmp, c, n, 'typecheck')).toBeUndefined()
+    }
+    expect(targetCommands(tmp, c, 'w', 'lint')).toBeUndefined()
+    expect(targetCommands(tmp, c, 'v', 'lint')).toBeUndefined()
+    expect(targetCommands(tmp, c, 'w', 'test')![0]!.cmd).toEqual(['bun', 'run', 'test'])
+  })
+  test('workspace: false does not count', () => {
+    expect(targetCommands(tmp, make({ lint: false }), 'w', 'lint')![0]!.cmd).toEqual(['bun', 'run', 'lint'])
+  })
+  test('an explicit target value still runs', () => {
+    const c = make({ lint: 'biome check' }, { lint: 'eslint .' })
+    expect(targetCommands(tmp, c, 'w', 'lint')![0]!.cmd).toEqual(['sh', '-c', 'eslint .'])
+  })
+  test('astro keeps astro check when workspace.lint is set', () => {
+    const c = make({ lint: 'biome check' })
+    expect(targetCommands(tmp, c, 'a', 'lint')![0]!.cmd).toEqual(['bun', 'x', 'astro', 'check'])
   })
 })

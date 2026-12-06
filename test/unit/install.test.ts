@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,7 +7,13 @@ import { missingInstall } from '../../src/lib/pm'
 import { installGroup, planVerbs } from '../../src/lib/targets'
 
 const dirs: string[] = []
+const ci = process.env.CI
+beforeEach(() => {
+  delete process.env.CI
+})
 afterEach(() => {
+  if (ci === undefined) delete process.env.CI
+  else process.env.CI = ci
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -83,5 +89,55 @@ describe('planVerbs', () => {
   test('no install for a target the verb does not run', () => {
     const root = repo({ 'site/package.json': pkg, 'site/bun.lock': '' })
     expect(planVerbs(root, config, ['test'], { targets: ['site'] })).toEqual([])
+  })
+})
+
+describe('installs under CI', () => {
+  const frozen = {
+    'bun.lock': ['bun', 'install', '--frozen-lockfile'],
+    'pnpm-lock.yaml': ['pnpm', 'install', '--frozen-lockfile'],
+    'yarn.lock': ['yarn', 'install', '--immutable'],
+    'package-lock.json': ['npm', 'ci'],
+  } as const
+  for (const [lock, cmd] of Object.entries(frozen)) {
+    test(`${lock}: ${cmd.join(' ')}`, () => {
+      const root = repo({ 'site/package.json': pkg, [`site/${lock}`]: '' })
+      expect(missingInstall(join(root, 'site'), root, true)?.cmd).toEqual([...cmd])
+    })
+  }
+  test('CI=true is read from the environment; no lockfile stays a plain install', () => {
+    const root = repo({ 'site/package.json': pkg, 'site/bun.lock': '', 'bare/package.json': pkg })
+    process.env.CI = 'true'
+    expect(missingInstall(join(root, 'site'), root)?.cmd).toEqual(['bun', 'install', '--frozen-lockfile'])
+    expect(missingInstall(join(root, 'bare'), root)?.cmd).toEqual(['bun', 'install'])
+    process.env.CI = '0'
+    expect(missingInstall(join(root, 'site'), root)?.cmd).toEqual(['bun', 'install'])
+  })
+})
+
+describe('local path dependencies', () => {
+  const app = (dep: string) => JSON.stringify({ dependencies: { shared: dep, astro: '^7' } })
+  const cfg = configSchema.parse({ name: 'app', targets: { site: { kind: 'astro', dir: 'site' } } })
+  for (const dep of ['link:../packages/shared', 'file:../packages/shared', '../packages/shared']) {
+    test(`${dep} is installed before the target`, () => {
+      const root = repo({
+        'site/package.json': app(dep),
+        'site/bun.lock': '',
+        'packages/shared/package.json': pkg,
+        'packages/shared/bun.lock': '',
+      })
+      const g = installGroup(root, cfg, ['site'])
+      expect(g?.commands.map((c) => c.cwd)).toEqual([join(root, 'packages/shared'), join(root, 'site')])
+    })
+  }
+  test('an installed dependency is left alone', () => {
+    const root = repo({
+      'site/package.json': app('link:../shared'),
+      'site/bun.lock': '',
+      'shared/package.json': pkg,
+      'shared/bun.lock': '',
+      'shared/node_modules/': '',
+    })
+    expect(installGroup(root, cfg, ['site'])?.commands.map((c) => c.cwd)).toEqual([join(root, 'site')])
   })
 })
