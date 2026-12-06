@@ -46,15 +46,15 @@ export async function runConcurrent(
     }
   }
 
-  const pump = async (stream: ReadableStream<Uint8Array>, prefix: string) => {
+  const pump = async (stream: ReadableStream<Uint8Array>, prefix: string, mute?: RegExp) => {
     const decoder = new TextDecoder()
     let carry = ''
     for await (const chunk of stream) {
       const lines = (carry + decoder.decode(chunk, { stream: true })).split(/\r?\n/)
       carry = lines.pop() ?? ''
-      for (const l of lines) write(`${prefix}${l}\n`)
+      for (const l of lines) if (!mute?.test(l)) write(`${prefix}${l}\n`)
     }
-    if (carry) write(`${prefix}${carry}\n`)
+    if (carry && !mute?.test(carry)) write(`${prefix}${carry}\n`)
   }
 
   const runLane = async (lane: Lane, i: number): Promise<LaneResult> => {
@@ -74,8 +74,8 @@ export async function runConcurrent(
       trackChild(proc, true)
       running.add(proc)
       await Promise.all([
-        pump(proc.stdout as ReadableStream<Uint8Array>, prefix),
-        pump(proc.stderr as ReadableStream<Uint8Array>, prefix),
+        pump(proc.stdout as ReadableStream<Uint8Array>, prefix, c.mute),
+        pump(proc.stderr as ReadableStream<Uint8Array>, prefix, c.mute),
       ])
       code = await proc.exited
       running.delete(proc)

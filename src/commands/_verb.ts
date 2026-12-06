@@ -123,6 +123,7 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
     targets: names,
     extra: ctx.rest,
     affected: affected?.files,
+    yes: !!ctx.flags.yes,
   })
   const unchanged = affected?.files?.length === 0
   if (affected && !unchanged && !ctx.flags.json && !ctx.flags.quiet) {
@@ -145,7 +146,9 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
 
   const items: StepGroup[] = groups.map((g) => ({
     title: g.title,
-    steps: g.commands.map((c) => commandStep(c.title, c.cmd, { cwd: c.cwd, env: c.env, mute: ctx.mute })),
+    steps: g.commands.map((c) =>
+      commandStep(c.title, c.cmd, { cwd: c.cwd, env: c.env, mute: joinMute(c.mute, ctx.mute) }),
+    ),
   }))
   const results = await runSteps(items, ctx.flags, { bail: ctx.flags.bail })
   const code = ctx.flags.json
@@ -171,6 +174,10 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
   }
   if (code) process.exitCode = code
 }
+
+/** Both mutes at once: a line either drops goes. */
+const joinMute = (a?: RegExp, b?: RegExp): RegExp | undefined =>
+  a && b ? new RegExp(`(?:${a.source})|(?:${b.source})`) : (a ?? b)
 
 const tail = (s: string | undefined, n = 50) => s?.split('\n').slice(-n).join('\n')
 

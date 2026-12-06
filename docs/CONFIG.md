@@ -133,6 +133,7 @@ targets: {
     envs: ['staging', 'production'],
     paths: ['packages/shared', 'schema/**/*.sql', '!**/*.md'],
     typecheck: 'tsc --noEmit',
+    dev: { before: ['env sync'] },
     deploy: { before: ['env sync'] },
   },
   site: { kind: 'astro', dir: 'apps/site', lint: false },
@@ -140,15 +141,14 @@ targets: {
 },
 ```
 
-| Field                                                 | Type                                                                            | Meaning                                                                                                                                                                                   |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`                                                | `'gradle' \| 'kotlin' \| 'worker' \| 'vite' \| 'astro' \| 'docker' \| 'custom'` | Picks the default command for each verb                                                                                                                                                   |
-| `dir`                                                 | `string`                                                                        | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                   |
-| `envs`                                                | `string[]`                                                                      | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                               |
-| `paths`                                               | `string[]`                                                                      | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`                 |
-| `lint`, `format`, `typecheck`, `test`, `build`, `dev` | command                                                                         | Overrides the kind's default for that verb                                                                                                                                                |
-| `deploy`                                              | command, or `{ run?, before? }`                                                 | Overrides the deploy command; `before` lists kit commands run first                                                                                                                       |
-| `afterDeps`                                           | command                                                                         | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change) |
+| Field                                                           | Type                                                                                         | Meaning                                                                                                                                                                                   |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`                                                          | `'gradle' \| 'kotlin' \| 'worker' \| 'vite' \| 'astro' \| 'package' \| 'docker' \| 'custom'` | Picks the default command for each verb                                                                                                                                                   |
+| `dir`                                                           | `string`                                                                                     | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                   |
+| `envs`                                                          | `string[]`                                                                                   | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                               |
+| `paths`                                                         | `string[]`                                                                                   | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`                 |
+| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }`                                                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                           |
+| `afterDeps`                                                     | command                                                                                      | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change) |
 
 **The `kit` target.** A repo with code under `.kit/` (`commands/`, `preflights/` or `test/`) has a
 built-in target named `kit`: `kit check kit` runs `vp lint`, `vp fmt --check` and `tsc --noEmit` there, and
@@ -165,26 +165,46 @@ it with the declared commands. See [Checking the commands](commands.md#checking-
 - `false` turns the kind's default off: the target does not support that verb.
 - A verb with no override and no kind default is skipped for that target.
 
-**`deploy`** as an object: `run` is the deploy command (default: the kind's), and `before` is a list of
-kit commands without the `kit` prefix (`'env sync'`), each run as a child kit process. A `before` step
-several targets share runs once.
+**The object form**, for every verb: `{ run?, before?, mute? }`.
+
+- `run` is the verb's command, a string, list or `false` as above. Absent, the kind's default runs, so
+  `dev: { before: ['env sync'] }` adds a step to the kind's `dev` and overrides nothing.
+- `before` is a list of kit commands without the `kit` prefix (`'env sync'`), each run as a child kit
+  process ahead of the verb. It runs once per verb invocation, if any selected target declares it
+  (with `--affected` or `--staged`, among the targets that run); a step several targets share runs once.
+  A failing `before` step stops the run. For `deploy`, the steps run ahead of each target's deploy.
+- `mute` is a regular expression source, or a list of them: child-output lines that match are dropped
+  from the step tree, failure output and `--json`, as `ctx.builtin(…, { mute })` does
+  ([Commands](commands.md)). `test: { mute: 'built with -gmodules' }`. In `kit dev` and `kit deploy` the
+  lines are filtered before they print; a muted `kit dev` of one target is prefixed like several.
+
+**`build.release`.** `kit build <target> --release` (and `--apk`) on a `gradle` or `kotlin` target runs the
+kind's release build, whatever `build` says: a debug `build: ':android:assembleDebug'` stays the debug
+build. `build: { release: '<task or command>' }` names the release build instead. A successful `gradle`
+release build prints the newest `outputs/bundle/release/*.aab` (`apk/release/*.apk` for `--apk`) under the
+release module.
 
 **`--env`.** With `envs` declared, `kit dev api --env staging` passes the env to the kind's default
 command and sets `KIT_ENV` for every command of that target. An unknown env is a usage error.
 
 ### Kind defaults
 
-| Kind     | lint            | format          | test            | build                               | dev                           | deploy            |
-| -------- | --------------- | --------------- | --------------- | ----------------------------------- | ----------------------------- | ----------------- |
-| `gradle` | `spotlessCheck` | `spotlessApply` | `test`          | `build`                             |                               |                   |
-| `kotlin` | `ktlint`        | `ktlint -F`     | `./kotlin test` | `./kotlin build`                    |                               |                   |
-| `worker` |                 |                 | `test` script   | `wrangler deploy --dry-run`         | `wrangler dev`                | `wrangler deploy` |
-| `vite`   |                 |                 | `test` script   | `build` script                      | `dev` script                  | `deploy` script   |
-| `astro`  | `astro check`   |                 |                 | `build` script                      | `dev` script                  | `deploy` script   |
-| `docker` |                 |                 |                 | `docker build -t <name>-<target> .` | `docker run --rm -it <image>` |                   |
-| `custom` |                 |                 |                 |                                     |                               |                   |
+| Kind      | lint            | format          | test            | build                               | dev                           | deploy            |
+| --------- | --------------- | --------------- | --------------- | ----------------------------------- | ----------------------------- | ----------------- |
+| `gradle`  | `spotlessCheck` | `spotlessApply` | `test`          | `build`                             |                               |                   |
+| `kotlin`  | `ktlint`        | `ktlint -F`     | `./kotlin test` | `./kotlin build`                    |                               |                   |
+| `worker`  |                 |                 | `test` script   | `wrangler deploy --dry-run`         | `wrangler dev`                | `wrangler deploy` |
+| `vite`    |                 |                 | `test` script   | `build` script                      | `dev` script                  | `deploy` script   |
+| `astro`   | `astro check`   |                 |                 | `build` script                      | `dev` script                  | `deploy` script   |
+| `package` | `lint` script   | `format` script | `test` script   | `build` script                      |                               |                   |
+| `docker`  |                 |                 |                 | `docker build -t <name>-<target> .` | `docker run --rm -it <image>` |                   |
+| `custom`  |                 |                 |                 |                                     |                               |                   |
 
-- No kind has a `typecheck` default: set it on the target or in `workspace`.
+- `worker`, `vite`, `astro` and `package` run the target's `lint`, `format`, `typecheck` and `test`
+  scripts when its `package.json` has them (`astro` lint falls back to `astro check`); the tables above
+  list only the other defaults. `package` is a plain TS or Bun package: each verb runs the script of the
+  same name when there is one, nothing otherwise. Config on the target still wins.
+- The other kinds have no `typecheck` default: set it on the target or in `workspace`.
 - "script" is the `package.json` script of that name in the target's dir, run with the detected package
   manager; a missing script means the verb is skipped. `wrangler` and `astro` run through the package
   manager's exec.

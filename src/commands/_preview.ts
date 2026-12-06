@@ -6,7 +6,7 @@ import { currentBranch } from '../lib/git'
 
 import { emitJson } from '../lib/log'
 import { runLines, runPiped, runToStderr } from '../lib/proc'
-import { targetCommands } from '../lib/targets'
+import { beforeCommands, targetCommands, verbSpec } from '../lib/targets'
 import {
   parsePr,
   parseVersionUpload,
@@ -17,7 +17,7 @@ import {
   versionsUploadArgs,
   workerName,
 } from '../lib/worker'
-import { beforeCommands, checkEnv } from './deploy'
+import { checkEnv } from './deploy'
 
 type CommentOutcome = 'created' | 'updated' | 'no-pr' | 'no-url' | 'failed'
 
@@ -113,7 +113,9 @@ export async function runPreview(
   const site = target.kind !== 'worker'
   const build =
     custom !== undefined || site ? (targetCommands(root, config, name, 'build', { env }) ?? []) : []
-  const hasBuild = site ? build.length > 0 : target.build !== undefined && target.build !== false
+  const hasBuild = site
+    ? build.length > 0
+    : verbSpec(target, 'build').run !== undefined && verbSpec(target, 'build').run !== false
   if ((custom !== undefined || site) && !hasBuild) {
     throw new KitError(
       `A preview of "${name}" needs targets.${name}.build`,
@@ -122,7 +124,7 @@ export async function runPreview(
     )
   }
   const self = [process.execPath, '--no-env-file', process.argv[1]!]
-  const before = beforeCommands(config, name).map((args) => ({
+  const before = beforeCommands(config, name, 'deploy').map((args) => ({
     title: `kit ${args.join(' ')}`,
     cmd: [...self, ...args, ...(ctx.flags.yes ? ['--yes'] : [])],
   }))

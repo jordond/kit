@@ -40,7 +40,7 @@ none (the workspace commands still get it), so pre-commit hooks stay fast.
 
 ## Missing installs
 
-In a fresh clone a JS target (`worker`, `vite`, `astro`, `custom`) has no `node_modules`, and its
+In a fresh clone a JS target (`worker`, `vite`, `astro`, `package`, `custom`) has no `node_modules`, and its
 tools fail with errors like `astro: command not found`. The verbs (`lint`, `format`, `typecheck`,
 `check`, `test`, `build`) and `kit dev` install first in that case: an `install` group runs
 `<pm> install` once per install root, ahead of the workspace and the targets. `--dry-run` lists it.
@@ -51,6 +51,14 @@ tools fail with errors like `astro: command not found`. The verbs (`lint`, `form
   that is out of date is not detected: run the package manager yourself after pulling.
 - The repo root is installed the same way when the run has `workspace` commands.
 - `kit deploy` never installs.
+
+## `before` and `mute`
+
+A target's verb can be `{ run?, before?, mute? }` ([Config](CONFIG.md#targets)). The `before` kit commands
+of the selected targets run once, in a `before` group after the installs and ahead of the workspace and
+the targets; a target `--affected` or `--staged` skips does not trigger them. `kit dev` runs them before
+the servers start, `kit deploy` before each target's deploy (a step several targets share runs once).
+`mute` drops matching output lines from the steps.
 
 ## Step timings
 

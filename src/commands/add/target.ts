@@ -10,7 +10,7 @@ export default defineCommand({
   description: 'Add a target to kit.config.ts; a new worker also gets a minimal scaffold',
   group: 'Setup',
   args: {
-    kind: { type: 'string', description: 'worker | vite | astro | docker | custom' },
+    kind: { type: 'string', description: 'worker | vite | astro | package | docker | custom' },
     dir: { type: 'string', description: 'Target directory, relative to the repo root' },
   },
   examples: [

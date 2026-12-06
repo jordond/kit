@@ -52,5 +52,13 @@ export default defineCommand({
       targets: scope.targets,
       plan: { release, ...scope.plan },
     })
+    if (release && !ctx.flags.dryRun && !ctx.flags.json && !process.exitCode) {
+      const { requireProject } = await import('../cli/command')
+      const { gradleReleaseArtifact } = await import('../lib/release-artifact')
+      const { root, config } = requireProject(ctx)
+      const t = config.targets[ctx.positionals[0]!]
+      const path = t?.kind === 'gradle' ? gradleReleaseArtifact(root, config, release) : undefined
+      if (path) ctx.log.info(`release artifact: ${path}`)
+    }
   },
 })

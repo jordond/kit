@@ -13,7 +13,7 @@ import {
   pmExec,
   runScript,
 } from './pm'
-import { shell } from './proc'
+import { kitArgv, shell } from './proc'
 import { releaseAndroidModule, resolveModule } from './module'
 
 /**
@@ -25,12 +25,16 @@ import { releaseAndroidModule, resolveModule } from './module'
 export const WORKSPACE = 'workspace'
 /** The group of package installs a run starts with when node_modules is missing. */
 export const INSTALL = 'install'
+/** The group of kit commands (`targets.<t>.<verb>.before`) that run before the targets. */
+export const BEFORE = 'before'
 
 export interface PlannedCommand {
   title: string
   cmd: string[]
   cwd: string
   env?: Record<string, string>
+  /** Child-output lines to drop (`targets.<t>.<verb>.mute`). */
+  mute?: RegExp
 }
 
 export interface PlannedGroup {
@@ -58,6 +62,8 @@ export interface PlanOptions {
   affected?: string[]
   /** Gradle and kotlin targets build the release artifact instead. */
   release?: 'aab' | 'apk'
+  /** `--yes`, passed on to the kit commands of `before`. */
+  yes?: boolean
   /**
    * `--module`: modules of the native build, for `build` and `test` on gradle and kotlin targets.
    * With this or `platforms` set, those targets run the kind's command and skip a config override.
@@ -128,7 +134,7 @@ function kotlinScopedArgs(c: Ctx): string[] {
 /** Verbs that run the workspace `prepare` commands first. */
 const PREPARES: readonly Verb[] = ['lint', 'typecheck', 'test', 'build']
 /** Kinds whose targets pull in the workspace when named. */
-const JS_KINDS: readonly Kind[] = ['worker', 'vite', 'astro', 'custom']
+const JS_KINDS: readonly Kind[] = ['worker', 'vite', 'astro', 'package', 'custom']
 
 /**
  * `<pm> install` for the JS targets in `names` (and the repo root with `workspace`) whose
@@ -281,6 +287,9 @@ function bin(c: Ctx, dir: string, pm: PackageManager, ...args: string[]): Planne
   return [{ title: args.join(' '), cmd, cwd: dir }]
 }
 
+/** Verbs a JS kind runs through the package script of the same name, when the target has one. */
+const SCRIPT_VERBS: readonly Verb[] = ['lint', 'format', 'typecheck', 'test']
+
 /** Default commands of a kind for a verb. `undefined` when the kind has none. */
 function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): PlannedCommand[] | undefined {
   const dir = resolve(c.root, t.dir)
@@ -335,18 +344,21 @@ function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): Planned
       return args ? [kotlinCommand(c, t, [...args, ...kotlinScopedArgs(c)])] : undefined
     }
     case 'worker':
-      if (verb === 'test') return script(c, dir, pm, 'test')
+      if (SCRIPT_VERBS.includes(verb)) return script(c, dir, pm, verb)
       if (verb === 'build') return bin(c, dir, pm, 'wrangler', 'deploy', '--dry-run')
       if (verb === 'dev') return bin(c, dir, pm, 'wrangler', 'dev', ...(env ? ['--env', env] : []))
       if (verb === 'deploy') return bin(c, dir, pm, 'wrangler', 'deploy', ...(env ? ['--env', env] : []))
       return undefined
     case 'vite':
-      if (verb === 'test' || verb === 'build' || verb === 'dev' || verb === 'deploy')
+      if (SCRIPT_VERBS.includes(verb) || verb === 'build' || verb === 'dev' || verb === 'deploy')
         return script(c, dir, pm, verb)
       return undefined
     case 'astro':
-      if (verb === 'lint') return bin(c, dir, pm, 'astro', 'check')
-      if (verb === 'build' || verb === 'dev') return script(c, dir, pm, verb)
+      if (verb === 'lint') {
+        const own = script(c, dir, pm, 'lint')
+        return own.length ? own : bin(c, dir, pm, 'astro', 'check')
+      }
+      if (SCRIPT_VERBS.includes(verb) || verb === 'build' || verb === 'dev') return script(c, dir, pm, verb)
       if (verb === 'deploy') return script(c, dir, pm, env ? `deploy:${env}` : 'deploy')
       return undefined
     case 'docker': {
@@ -357,16 +369,73 @@ function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): Planned
         return [{ title: `docker run ${image}`, cmd: ['docker', 'run', '--rm', '-it', image], cwd: dir }]
       return undefined
     }
+    case 'package':
+      return SCRIPT_VERBS.includes(verb) || verb === 'build' ? script(c, dir, pm, verb) : undefined
     case 'custom':
       return undefined
   }
 }
 
-function targetValue(t: TargetConfig, verb: Verb): CommandValue | undefined {
-  if (verb !== 'deploy') return t[verb]
-  const d = t.deploy
-  if (d === undefined || typeof d === 'string' || Array.isArray(d) || d === false) return d
-  return d.run
+/** What a target's config says about one verb, whichever form it is written in. */
+export interface VerbSpec {
+  /** Command override; undefined = the kind's default, false = the verb is off. */
+  run?: CommandValue
+  /** kit commands (without the `kit` prefix) run first. */
+  before: string[]
+  mute?: RegExp
+  /** `build` only: command of a `--release` / `--apk` build. */
+  release?: string | string[]
+}
+
+/** One regex out of `mute` sources: a list matches any of them. */
+export function muteRegExp(source: string | string[]): RegExp {
+  const all = list(source)
+  return new RegExp(all.length === 1 ? all[0]! : all.map((s) => `(?:${s})`).join('|'))
+}
+
+/** The verb's config as `{ run, before, mute, release }`: a string, list or `false` is just `run`. */
+export function verbSpec(t: TargetConfig, verb: Verb): VerbSpec {
+  const v = t[verb]
+  if (v === undefined || typeof v === 'string' || Array.isArray(v) || v === false) {
+    return { run: v, before: [] }
+  }
+  return {
+    run: v.run,
+    before: v.before ?? [],
+    mute: v.mute === undefined ? undefined : muteRegExp(v.mute),
+    release: v.release,
+  }
+}
+
+/** `before` entries of a target's verb as argv (`'env sync'` → `['env', 'sync']`). */
+export function beforeCommands(config: KitConfig, name: string, verb: Verb): string[][] {
+  const t = config.targets[name]
+  return (t ? verbSpec(t, verb).before : []).map((s) => s.trim().split(/\s+/))
+}
+
+/**
+ * The `before` steps of `verbs` over `names`, each distinct kit command once, in target order: one
+ * run ahead of the verb however many targets declare it.
+ */
+export function beforeSteps(
+  config: KitConfig,
+  names: string[],
+  verbs: Verb[],
+  yes = false,
+): PlannedCommand[] {
+  const seen = new Set<string>()
+  const out: PlannedCommand[] = []
+  for (const name of names) {
+    for (const verb of verbs) {
+      for (const args of beforeCommands(config, name, verb)) {
+        const key = args.join(' ')
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push({ title: `kit ${key}`, cmd: kitArgv(...args, ...(yes ? ['--yes'] : [])), cwd: '' })
+      }
+    }
+  }
+  return out
 }
 
 /** Commands for one target and verb. `undefined` = the target doesn't support the verb. */
@@ -387,12 +456,16 @@ export function targetCommands(
   }
   // A module or platform is a question for the build tool: an override command can't take it.
   const scoped = isScoped(opts) && NATIVE_KINDS.includes(t.kind) && (verb === 'build' || verb === 'test')
-  const value = scoped ? undefined : targetValue(t, verb)
+  const spec = verbSpec(t, verb)
+  // A release build is the kind's, whatever the debug `build` says, unless `build.release` names one.
+  const releasing = !!opts.release && verb === 'build' && NATIVE_KINDS.includes(t.kind)
+  const value = scoped ? undefined : releasing ? spec.release : spec.run
   if (value === false) return undefined
   const cmds =
     value !== undefined ? fromValue(c, value, resolve(root, t.dir), t) : kindDefault(c, name, t, verb)
   if (!cmds?.length) return undefined
   if (opts.env) for (const cmd of cmds) cmd.env = { ...cmd.env, KIT_ENV: opts.env }
+  if (spec.mute) for (const cmd of cmds) cmd.mute = spec.mute
   return cmds
 }
 
@@ -501,6 +574,17 @@ export function planVerbs(
     if (affected && !affected.has(name)) continue
     const commands = verbs.flatMap((v) => targetCommands(root, config, name, v, opts) ?? [])
     if (commands.length) groups.push({ title: name, commands })
+  }
+  // `before` runs once, ahead of the targets that got a command, after the installs.
+  const before = beforeSteps(
+    config,
+    groups.map((g) => g.title).filter((n) => n in config.targets),
+    verbs,
+    opts.yes,
+  )
+  if (before.length) {
+    const env = { KIT_ROOT: root }
+    groups.unshift({ title: BEFORE, commands: before.map((b) => ({ ...b, cwd: root, env })) })
   }
   const install = installGroup(
     root,
