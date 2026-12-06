@@ -74,12 +74,16 @@ export function packageScripts(dir: string): Record<string, string> | undefined 
 }
 
 /** Repo-relative directories `<dir>/package.json` depends on by `file:` or `link:`. */
-export function localDependencies(root: string, dir: string): string[] {
+export function localDependencies(root: string, dir: string, bare = false): string[] {
   try {
     const pkg = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) as Record<string, unknown>
     return ['dependencies', 'devDependencies', 'optionalDependencies']
       .flatMap((k) => Object.values((pkg[k] ?? {}) as Record<string, unknown>))
-      .flatMap((v) => (typeof v === 'string' ? (/^(?:file|link):(.+)$/.exec(v)?.[1] ?? []) : []))
+      .flatMap((v) =>
+        typeof v === 'string'
+          ? (/^(?:file|link):(.+)$/.exec(v)?.[1] ?? (bare ? (/^(\.{1,2}\/.*)$/.exec(v)?.[1] ?? []) : []))
+          : [],
+      )
       .map((path) => relative(root, resolve(root, dir, path)) || '.')
   } catch {
     return []
@@ -118,15 +122,41 @@ function hasDependencies(dir: string): boolean {
   }
 }
 
+/** `CI` is set to a truthy value: `true` or `1`. */
+export const isCI = (env: Record<string, string | undefined> = process.env): boolean =>
+  env.CI === 'true' || env.CI === '1'
+
+/** `<pm> install` as a CI run wants it: the lockfile is followed and never rewritten. */
+export function frozenInstall(pm: PackageManager): string[] {
+  switch (pm) {
+    case 'bun':
+      return ['bun', 'install', '--frozen-lockfile']
+    case 'pnpm':
+      return ['pnpm', 'install', '--frozen-lockfile']
+    case 'yarn':
+      return ['yarn', 'install', '--immutable']
+    case 'npm':
+      return ['npm', 'ci']
+  }
+}
+
 /**
  * `<pm> install` for `dir` when its packages were never installed: the install root (see
- * `installRoot`) has a package.json with dependencies and no node_modules. Undefined otherwise;
+ * `installRoot`) has a package.json with dependencies and no node_modules. Under CI (`ci`) the
+ * install is frozen. Undefined otherwise;
  * an install that is merely out of date is left alone.
  */
-export function missingInstall(dir: string, root: string): { cmd: string[]; cwd: string } | undefined {
+export function missingInstall(
+  dir: string,
+  root: string,
+  ci = isCI(),
+): { cmd: string[]; cwd: string } | undefined {
   const cwd = installRoot(dir, root)
   if (existsSync(join(cwd, 'node_modules')) || !hasDependencies(cwd)) return undefined
-  return { cmd: [detectPackageManager(dir, root), 'install'], cwd }
+  const pm = detectPackageManager(dir, root)
+  // A frozen install needs a lockfile in the install root to freeze against.
+  const locked = LOCKFILES.some(([file]) => existsSync(join(cwd, file)))
+  return { cmd: ci && locked ? frozenInstall(pm) : [pm, 'install'], cwd }
 }
 
 /**

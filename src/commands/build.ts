@@ -1,6 +1,24 @@
 import { defineCommand } from '../cli/command'
+import type { KitConfig } from '../config/schema'
+import { ExitCode, KitError } from '../lib/errors'
 import { affectedArgs } from './_affected'
 import { scopeArgs } from './_scope'
+
+/** The only gradle or kotlin target of the selection (named, else every target); a usage error otherwise. */
+function nativeTarget(targets: KitConfig['targets'], positionals: string[]): string {
+  const selected = positionals.length ? positionals : Object.keys(targets)
+  const native = selected.filter((n) => targets[n]?.kind === 'gradle' || targets[n]?.kind === 'kotlin')
+  if (native.length !== 1) {
+    throw new KitError(
+      'A release build is for one gradle or kotlin target',
+      native.length
+        ? `Name one of ${native.join(', ')}, e.g. \`kit build ${native[0]} --release\``
+        : 'Name it, e.g. `kit build client --release`',
+      ExitCode.usage,
+    )
+  }
+  return native[0]!
+}
 
 export default defineCommand({
   description: 'Build every target',
@@ -14,22 +32,12 @@ export default defineCommand({
   examples: 'kit build\nkit build api admin\nkit build -m core -p jvm\nkit build client --release',
   async run(ctx) {
     const { runVerb } = await import('./_verb')
-    const { ExitCode, KitError } = await import('../lib/errors')
     if (ctx.args.release && ctx.args.apk) {
       throw new KitError('--release and --apk build different artifacts; pick one', undefined, ExitCode.usage)
     }
     const release = ctx.args.release ? 'aab' : ctx.args.apk ? 'apk' : undefined
-    if (release) {
-      const name = ctx.positionals[0]
-      const t = name ? ctx.config?.targets[name] : undefined
-      if (ctx.positionals.length !== 1 || (t?.kind !== 'gradle' && t?.kind !== 'kotlin')) {
-        throw new KitError(
-          'A release build is for one gradle or kotlin target',
-          'Name it, e.g. `kit build client --release`',
-          ExitCode.usage,
-        )
-      }
-    }
+    // `--release` builds the one native target in the selection; the rest get their plain build.
+    const releaseTarget = release ? nativeTarget(ctx.config?.targets ?? {}, ctx.positionals) : undefined
     const { resolveScope } = await import('./_scope')
     const scope = await resolveScope(ctx)
     if (release && scope.targets) {
@@ -56,7 +64,7 @@ export default defineCommand({
       const { requireProject } = await import('../cli/command')
       const { gradleReleaseArtifact } = await import('../lib/release-artifact')
       const { root, config } = requireProject(ctx)
-      const t = config.targets[ctx.positionals[0]!]
+      const t = releaseTarget ? config.targets[releaseTarget] : undefined
       const path = t?.kind === 'gradle' ? gradleReleaseArtifact(root, config, release) : undefined
       if (path) ctx.log.info(`release artifact: ${path}`)
     }

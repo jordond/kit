@@ -82,6 +82,14 @@ describe('verbs', () => {
     expect((await fx.kit(['build', 'api', '--release'])).code).toBe(2)
   })
 
+  test('build --release with no target releases the one native target and builds the rest', async () => {
+    const r = await fx.kit(['build', '--release', '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('bundleRelease')
+    expect(r.stderr).not.toContain('gradlew build')
+    expect(r.stderr).toContain('apps/api $ bun run build')
+  })
+
   test('unknown target: exit 2 with a suggestion', async () => {
     const r = await fx.kit(['test', 'apu'])
     expect(r.code).toBe(2)

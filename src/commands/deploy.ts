@@ -78,7 +78,7 @@ export default defineCommand({
   ].join('\n'),
   async run(ctx) {
     const { requireProject } = await import('../cli/command')
-    const { beforeCommands, selectTargets, targetCommands } = await import('../lib/targets')
+    const { beforeCommands, installGroup, selectTargets, targetCommands } = await import('../lib/targets')
     const { kitArgv, run, runLines, runToStderr } = await import('../lib/proc')
     const { emitJson } = await import('../lib/log')
     const { root, config } = requireProject(ctx)
@@ -99,6 +99,22 @@ export default defineCommand({
       )
     }
     if (config.cloudflare?.accountId) (await import('../lib/cloudflare')).pinCloudflareAccount(root, config)
+    // A fresh clone or a CI deploy job has no node_modules: the deploy tool (wrangler) is not there yet.
+    const install = installGroup(root, config, names)
+    if (install && !ctx.flags.dryRun) {
+      const exec = ctx.flags.json ? runToStderr : run
+      for (const c of install.commands) {
+        ctx.log.step(c.title)
+        const code = await exec(c.cmd, { cwd: c.cwd })
+        if (code !== 0) {
+          throw new KitError(
+            `${c.title} failed (exit ${code}); not deploying`,
+            undefined,
+            ExitCode.precondition,
+          )
+        }
+      }
+    }
     if (ctx.args.preview) {
       const { runPreview } = await import('./_preview')
       await runPreview(ctx, names, { env: ctx.args.env, comment: !!ctx.args.comment })
@@ -132,10 +148,14 @@ export default defineCommand({
     })
 
     if (ctx.flags.dryRun) {
-      const plans = deploys.map((d) => ({
+      const plans = deploys.map((d, i) => ({
         target: d.name,
         env: d.env,
-        plan: [...d.before.map((b) => b.title), ...d.cmds.map((c) => c.cmd.join(' '))],
+        plan: [
+          ...(i === 0 && install ? install.commands.map((c) => c.title) : []),
+          ...d.before.map((b) => b.title),
+          ...d.cmds.map((c) => c.cmd.join(' ')),
+        ],
       }))
       if (ctx.flags.json) emitJson({ dryRun: true, deploys: plans })
       else for (const p of plans) for (const step of p.plan) ctx.log.step(`${p.target}  ${step}`)
