@@ -26,6 +26,8 @@ export interface VerbRun {
   /** Target names to run instead of the positionals (`--module` narrows to the native targets). */
   targets?: string[]
   plan?: Omit<PlanOptions, 'targets' | 'extra' | 'affected'>
+  /** Environment for the commands of `kotlin` targets only, applied to a real run (not `--dry-run`). */
+  kotlinEnv?: () => Record<string, string> | undefined
   /** Shown under a failure. */
   hint?: string
 }
@@ -154,10 +156,15 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
     return
   }
 
+  const kotlinEnv = v.kotlinEnv?.()
   const items: StepGroup[] = groups.map((g) => ({
     title: g.title,
     steps: g.commands.map((c) =>
-      commandStep(c.title, c.cmd, { cwd: c.cwd, env: c.env, mute: joinMute(c.mute, ctx.mute) }),
+      commandStep(c.title, c.cmd, {
+        cwd: c.cwd,
+        env: kotlinEnv && config.targets[g.title]?.kind === 'kotlin' ? { ...kotlinEnv, ...c.env } : c.env,
+        mute: joinMute(c.mute, ctx.mute),
+      }),
     ),
   }))
   // A failed install or `before` group stops the run: the targets behind it need what it set up.
