@@ -140,7 +140,10 @@ kit agents upgrade --since 0.19.0 --json       # { prompt, facts }
 
 The start is `--since`, else the kit pin committed at HEAD when `kit upgrade` moved it in the working
 tree; the end is `--to`, else the running kit. With the pin unchanged and a newer release on npm, the
-command runs `kit upgrade` itself and starts the new copy for the prompt (`--dry-run` only prints that);
+command asks before running `kit upgrade` (package.json, lockfile, install) and starting the new copy for
+the prompt; `--yes` skips the question, `--dry-run` only prints the plan. In CI, or with `--json` and no
+`--yes`, it upgrades nothing and reports `{ ok: true, action: 'upgrade-available', from, latest }` with a
+hint to run `kit agents upgrade --yes` or `kit upgrade`;
 with nothing newer it says so and exits 0 (`--json`: `{ ok: true, from, to, entries: [] }`).
 
 The prompt carries the entries as written, lists the repo's own overrides (`.kit/commands` files and

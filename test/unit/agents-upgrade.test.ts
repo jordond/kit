@@ -146,7 +146,9 @@ describe('scanOverrides', () => {
         },
       },
     })
-    expect(scanOverrides(repo({}), config).targets).toEqual([{ name: 'web', custom: false, verbs: ['build'] }])
+    expect(scanOverrides(repo({}), config).targets).toEqual([
+      { name: 'web', custom: false, verbs: ['build'] },
+    ])
   })
 
   test('no commands dir, no targets', () => {
