@@ -273,6 +273,14 @@ export const configSchema = z
       })
       .strict()
       .optional(),
+    /** `kit affected` and `--affected`: changed files to drop before selecting targets. `--staged` is unchanged. */
+    affected: z
+      .object({
+        /** Dirs or globs as in `targets.<name>.paths`, with `!` exclusions. */
+        ignore: z.array(z.string().min(1)).default([]),
+      })
+      .strict()
+      .optional(),
     targets: z.record(z.string(), target).default({}),
     cloudflare: z
       .object({

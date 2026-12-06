@@ -2,6 +2,7 @@ import { relative } from 'node:path'
 import pc from 'picocolors'
 import { type KitContext, requireProject } from '../cli/command'
 import type { KitConfig, Verb } from '../config/schema'
+import type { AffectedReason } from '../lib/affected'
 import { ExitCode, KitError } from '../lib/errors'
 import type { Skipped } from '../lib/gradle-tests'
 import { emitJson, log } from '../lib/log'
@@ -39,7 +40,7 @@ interface Affected {
   /** Affected targets among the selected ones, in config order. */
   targets: string[]
   /** Why every selected target runs although no changed file picked it. */
-  reason?: 'base-not-found' | 'head-is-base'
+  reason?: AffectedReason
 }
 
 /** `--affected [--base <ref>]`: the changed files and the targets they select. Undefined without the flag. */
@@ -63,22 +64,13 @@ async function resolveAffected(
     )
   }
   const selected = selectTargets(config, names, verbs.includes('lint')).targets.map(([n]) => n)
-  const { changedFiles } = await import('../lib/git')
-  const changed = await changedFiles(root, args.base).catch(() => undefined)
-  if (!changed) {
-    // Never silently run nothing: without a base, everything counts as changed.
-    log.warn(
-      `--affected: ${args.base ? `base "${args.base}"` : 'no base (origin/HEAD, origin/main, main)'} not found; running every target`,
-    )
-    return { base: null, targets: selected, reason: 'base-not-found' }
-  }
-  if (!args.base && changed.headIsBase && !changed.files.length) {
-    // On the base itself (a push build of the default branch): there is nothing to compare, not nothing to do.
-    log.warn(
-      `--affected: HEAD is the base (${changed.base}) and nothing is uncommitted; running every target`,
-    )
-    log.dim('  › For push builds pass --base HEAD~1, or the previous release tag')
-    return { base: changed.base, targets: selected, reason: 'head-is-base' }
+  const { resolveChanges } = await import('../lib/affected')
+  const changed = await resolveChanges(root, config, args.base, { prefix: '--affected: ', action: 'running' })
+  if (changed.warn) log.warn(changed.warn)
+  if (changed.hint) log.dim(changed.hint)
+  if (changed.reason || !changed.files) {
+    // Never silently run nothing: when no list could be had, everything counts as changed.
+    return { base: changed.base, targets: selected, reason: changed.reason }
   }
   const hit = new Set(affectedTargets(root, config, changed.files))
   return { base: changed.base, files: changed.files, targets: selected.filter((n) => hit.has(n)) }

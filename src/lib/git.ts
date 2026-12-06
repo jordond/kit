@@ -215,3 +215,21 @@ export async function hasCommit(ref: string, cwd = '.'): Promise<boolean> {
 export async function isShallow(cwd = '.'): Promise<boolean> {
   return (await read(['rev-parse', '--is-shallow-repository'], cwd)).trim() === 'true'
 }
+
+/** The commit HEAD points at. */
+export async function headSha(cwd = '.') {
+  return (await read(['rev-parse', 'HEAD'], cwd)).trim()
+}
+
+/** The full sha `ref` names, or undefined when it is not a commit here. */
+export async function resolveSha(ref: string, cwd = '.') {
+  const { code, stdout } = await runPiped(['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+    cwd,
+  })
+  return code === 0 ? stdout.trim() : undefined
+}
+
+/** The kit root path below the git toplevel (empty at the toplevel), without a trailing slash. */
+export async function showPrefix(cwd = '.') {
+  return (await read(['rev-parse', '--show-prefix'], cwd)).trim().replace(/\/$/, '')
+}

@@ -553,7 +553,7 @@ const included = (root: string, paths: string[], file: string): boolean =>
   paths.some((p) => !p.startsWith('!') && matchesPath(root, p, file))
 
 /** `paths` as a whole: any positive entry matches, and no `!entry` (an exclusion) does. */
-function matchesPaths(root: string, paths: string[], file: string): boolean {
+export function matchesPaths(root: string, paths: string[], file: string): boolean {
   const excluded = paths.filter((p) => p.startsWith('!')).map((p) => p.slice(1))
   return included(root, paths, file) && !excluded.some((p) => matchesPath(root, p, file))
 }
@@ -566,7 +566,13 @@ function claims(root: string, t: TargetConfig, file: string): boolean {
   if (file.startsWith('../')) return false
   // The built-in `kit` target leaves the config and the kit pin unclaimed: they affect every target.
   if (isKitTarget(t)) return kitTargetOwns(file)
+  if (pathsOnly(root, t)) return included(root, t.paths ?? [], file)
   return under(relative(root, resolve(root, t.dir)), file) || included(root, t.paths ?? [], file)
+}
+
+/** A target at the repo root with a positive `paths` entry: only those paths select and claim it, not its `dir`. */
+function pathsOnly(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>): boolean {
+  return relative(root, resolve(root, t.dir)) === '' && (t.paths ?? []).some((p) => !p.startsWith('!'))
 }
 
 /**
@@ -576,24 +582,27 @@ function claims(root: string, t: TargetConfig, file: string): boolean {
  */
 export function touches(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>, files: string[]): boolean {
   const dir = relative(root, resolve(root, t.dir))
-  return files.some((f) => !f.startsWith('../') && (under(dir, f) || matchesPaths(root, t.paths ?? [], f)))
+  const own = !pathsOnly(root, t)
+  return files.some(
+    (f) => !f.startsWith('../') && ((own && under(dir, f)) || matchesPaths(root, t.paths ?? [], f)),
+  )
 }
 
 /**
  * Targets `--affected` runs for `files` (changed files, repo-relative). A file under no target's
  * `dir` and matching no target's positive `paths` (root lockfile, CI, shared tooling) affects every
  * target; one a target claims and then excludes with a `!entry` is ignored instead. A target at
- * the repo root is affected by any change but claims no file, so the first rule still holds.
+ * the repo root without `paths` is affected by any change but claims no file, so the first rule
+ * still holds; with `paths` it claims and is affected by those files only.
  */
 export function affectedTargets(root: string, config: KitConfig, files: string[]): string[] {
   const all = Object.entries(config.targets)
   if (!files.length) return []
-  const owned = all.filter(([, t]) => relative(root, resolve(root, t.dir)) !== '')
+  const rootTarget = (t: TargetConfig) => relative(root, resolve(root, t.dir)) === '' && !pathsOnly(root, t)
+  const owned = all.filter(([, t]) => !rootTarget(t))
   const orphan = files.some((f) => !owned.some(([, t]) => claims(root, t, f)))
-  // A root target takes every change, the ones outside the kit root included.
-  return all
-    .filter(([, t]) => orphan || touches(root, t, files) || relative(root, resolve(root, t.dir)) === '')
-    .map(([n]) => n)
+  // A root target without `paths` takes every change, the ones outside the kit root included.
+  return all.filter(([, t]) => orphan || touches(root, t, files) || rootTarget(t)).map(([n]) => n)
 }
 
 /**
