@@ -351,7 +351,7 @@ async function pollUntil(
 /**
  * Boot a device and return its id (UDID or adb serial). Without `name`: the newest, largest iPhone,
  * iPad or Pixel, created first when it does not exist. With `name`: that simulator (name or UDID)
- * or AVD. A device already up is returned as is.
+ * or AVD, created under that name first when it does not exist. A device already up is returned as is.
  */
 export async function bootDevice(env: DeviceEnv, target: DeviceTarget, name?: string): Promise<string> {
   return target === 'android'
@@ -471,26 +471,7 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
   let label: string
   let create: { device: string; image: SystemImage } | undefined
 
-  if (name !== undefined) {
-    if (!avds.includes(name)) {
-      throw new KitError(
-        `No emulator named "${name}"`,
-        avds.length
-          ? `AVDs: ${avds.join(', ')}`
-          : 'No AVDs exist; run `kit device boot android` to create one',
-        ExitCode.usage,
-      )
-    }
-    avd = name
-    label = name
-    const serial = await emulatorSerial(env, avd)
-    if (serial !== undefined) {
-      env.log.step(`using ${serial} (${label})`)
-      noteEmulatorArgsNotApplied(env)
-      return serial
-    }
-    await confirmBoot(env, `Boot the ${label} emulator?`)
-  } else {
+  const pixelDevice = async (): Promise<string> => {
     const { stdout } = await quietCapture([avdmanagerBin(env), 'list', 'device', '-c'])
     const device = latestLargestPixel(stdout.split('\n').map((line) => line.trim()))
     if (device === undefined) {
@@ -500,17 +481,53 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
         ExitCode.precondition,
       )
     }
+    return device
+  }
+  // What kit creates is always built on the preferred (Google Play) system image.
+  const playImage = (): SystemImage => {
+    const image = preferredSystemImage(installedSystemImages(sdk), hostAbi())
+    if (image === undefined) {
+      throw new KitError(
+        `No ${hostAbi()} phone system image installed under ${sdk}`,
+        `sdkmanager "system-images;android-36;google_apis_playstore;${hostAbi()}"`,
+        ExitCode.precondition,
+      )
+    }
+    return image
+  }
+
+  if (name !== undefined) {
+    // A running emulator's serial is a device, not an AVD to create.
+    const running = (await listAndroidDevices(env)).find((d) => d.id === name)
+    if (running) {
+      env.log.step(`using ${running.label}`)
+      return running.id
+    }
+    avd = name
+    label = name
+    if (avds.includes(name)) {
+      const serial = await emulatorSerial(env, avd)
+      if (serial !== undefined) {
+        env.log.step(`using ${serial} (${label})`)
+        noteEmulatorArgsNotApplied(env)
+        return serial
+      }
+      await confirmBoot(env, `Boot the ${label} emulator?`)
+    } else {
+      const device = await pixelDevice()
+      const image = playImage()
+      create = { device, image }
+      await confirmBoot(
+        env,
+        `No emulator named "${name}". Create a ${pixelLabel(device)} emulator on ${systemImagePackage(image)} and boot it?`,
+      )
+    }
+  } else {
+    const device = await pixelDevice()
     label = pixelLabel(device)
     const existing = avds.find((a) => avdDeviceName(a) === device)
     if (existing === undefined) {
-      const image = preferredSystemImage(installedSystemImages(sdk), hostAbi())
-      if (image === undefined) {
-        throw new KitError(
-          `No ${hostAbi()} phone system image installed under ${sdk}`,
-          `sdkmanager "system-images;android-36;google_apis_playstore;${hostAbi()}"`,
-          ExitCode.precondition,
-        )
-      }
+      const image = playImage()
       avd = `kit_${device}`
       create = { device, image }
       await confirmBoot(
@@ -597,24 +614,7 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
   let label: string
   let create: { name: string; type: string; runtime: string } | undefined
 
-  if (name !== undefined) {
-    const matches = sims.filter((s) => s.isAvailable && (s.udid === name || s.name === name))
-    const sim = matches.find((s) => s.state === 'Booted') ?? latestRuntime(matches)
-    if (sim === undefined) {
-      throw new KitError(
-        `No simulator named "${name}"`,
-        'List them with `kit device list ios` (or ipad)',
-        ExitCode.usage,
-      )
-    }
-    udid = sim.udid
-    label = `${sim.name}${runtimeVersion(sim.runtime) ? ` on iOS ${runtimeVersion(sim.runtime)}` : ''}`
-    if (sim.state === 'Booted') {
-      env.log.step(`using ${label} (${udid})`)
-      return udid
-    }
-    await confirmBoot(env, `Boot the ${label} (${udid})?`)
-  } else {
+  const choice = async (): Promise<{ type: SimctlDeviceType; runtime: SimctlRuntime }> => {
     const { runtimes } = await simctlJson<{ runtimes: SimctlRuntime[] }>('runtimes')
     const runtime = latestVersion(
       runtimes.filter((r) => r.isAvailable && (r.platform ?? 'iOS') === 'iOS' && /iOS/.test(r.identifier)),
@@ -638,6 +638,30 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
         ExitCode.precondition,
       )
     }
+    return { type, runtime }
+  }
+  const kind = family === 'ipad' ? 'iPad' : 'iPhone'
+
+  if (name !== undefined) {
+    const matches = sims.filter((s) => s.isAvailable && (s.udid === name || s.name === name))
+    const sim = matches.find((s) => s.state === 'Booted') ?? latestRuntime(matches)
+    if (sim === undefined) {
+      // Not there: create it under that name, from the same choice the unnamed boot makes.
+      const { type, runtime } = await choice()
+      label = `${type.name} on iOS ${runtime.version}`
+      create = { name, type: type.identifier, runtime: runtime.identifier }
+      await confirmBoot(env, `No simulator named "${name}". Create an ${label} as "${name}" and boot it?`)
+    } else {
+      udid = sim.udid
+      label = `${sim.name}${runtimeVersion(sim.runtime) ? ` on iOS ${runtimeVersion(sim.runtime)}` : ''}`
+      if (sim.state === 'Booted') {
+        env.log.step(`using ${label} (${udid})`)
+        return udid
+      }
+      await confirmBoot(env, `Boot the ${label} (${udid})?`)
+    }
+  } else {
+    const { type, runtime } = await choice()
     label = `${type.name} on iOS ${runtime.version}`
     udid = sims.find(
       (sim) =>
@@ -648,15 +672,9 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
     )?.udid
     if (udid === undefined) {
       create = { name: type.name, type: type.identifier, runtime: runtime.identifier }
-      await confirmBoot(
-        env,
-        `No booted ${family === 'ipad' ? 'iPad' : 'iPhone'} simulator. Create an ${label} and boot it?`,
-      )
+      await confirmBoot(env, `No booted ${kind} simulator. Create an ${label} and boot it?`)
     } else {
-      await confirmBoot(
-        env,
-        `No booted ${family === 'ipad' ? 'iPad' : 'iPhone'} simulator. Boot the ${label} (${udid})?`,
-      )
+      await confirmBoot(env, `No booted ${kind} simulator. Boot the ${label} (${udid})?`)
     }
   }
 

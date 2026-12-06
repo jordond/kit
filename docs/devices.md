@@ -4,7 +4,9 @@
 kit device list                 # simulators, emulators and phones; booted first
 kit device boot ios             # newest, largest iPhone; created when it does not exist
 kit device boot ipad
+kit device boot ios --device my-sim   # a name that does not exist is created (same type and runtime), after a confirm
 kit device boot android         # newest, largest Pixel AVD; created on a Play image
+kit device shutdown ios           # the running simulator or emulator, or --device <name|id>; never a phone
 kit device statusbar ios        # 9:41, full battery and signal; --clear restores it
 
 kit app build android           # debug build; prints the .apk path

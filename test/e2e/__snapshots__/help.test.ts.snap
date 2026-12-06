@@ -147,6 +147,7 @@ Commands
   list       List simulators, emulators and connected devices
   boot       Boot a simulator or emulator, creating one when none exists
   statusbar  Pin the status bar to 9:41 with full signal and battery; --clear restores it
+  shutdown   Shut down a running simulator or emulator
 
 Options
   -h, --help     Show help
@@ -1161,6 +1162,31 @@ Options
   -q, --quiet    Errors and summary only
       --bail     Stop at the first failure
       --booted   Only devices that are running
+
+"
+`;
+
+exports[`help kit device shutdown --help 1`] = `
+"Shut down a running simulator or emulator
+
+Usage
+  kit device shutdown [options]
+
+Examples
+  kit device shutdown ios
+  kit device shutdown android --device emulator-5554
+  kit device shutdown ipad --dry-run --json
+
+Options
+  -h, --help             Show help
+  -V, --version          Show kit version
+      --json             Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run          Plan and run read-only steps; skip mutations
+  -y, --yes              Accept confirmations (never skips prod)
+  -v, --verbose          Stream all child output
+  -q, --quiet            Errors and summary only
+      --bail             Stop at the first failure
+      --device <string>  Simulator or AVD name, UDID or adb serial (default: the running one)
 
 "
 `;

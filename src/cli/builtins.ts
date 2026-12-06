@@ -165,7 +165,7 @@ export const builtins: BuiltinEntry[] = [
     group: 'Release',
     load: () => import('../commands/changelog'),
   },
-  // devices: app build/install/run, device list/boot/statusbar
+  // devices: app build/install/run, device list/boot/shutdown/statusbar
   {
     path: ['app', 'build'],
     description: 'Build the debug app for a platform and print the artifact path',
@@ -213,6 +213,12 @@ export const builtins: BuiltinEntry[] = [
     description: 'Pin the status bar to 9:41 with full signal and battery; --clear restores it',
     group: 'Develop',
     load: () => import('../commands/device/statusbar'),
+  },
+  {
+    path: ['device', 'shutdown'],
+    description: 'Shut down a running simulator or emulator',
+    group: 'Develop',
+    load: () => import('../commands/device/shutdown'),
   },
   // end devices
   // maestro: qa, shots, maestro passthrough, fixture load/dump
