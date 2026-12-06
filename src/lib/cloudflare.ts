@@ -7,6 +7,7 @@ import { ExitCode, KitError } from './errors'
 import { detectPackageManager, hasBin, installRoot, pmExec } from './pm'
 import { addChildEnv, type Env } from './proc'
 import { type PipeResult, pipeSecret } from './secrets'
+import { isWorker } from './worker'
 
 /**
  * Cloudflare helpers (ported from brewd `lib/cloudflare-account.ts`, `lib/d1.ts`, `commands/db.ts`).
@@ -89,10 +90,10 @@ export function readAccountId(dir: string): { id?: string; file?: string } {
 }
 
 /** The target whose wrangler config holds the account: any `cloudflare.d1` entry's, else the first worker. */
-export function accountTarget(config: KitConfig): string | undefined {
+export function accountTarget(root: string, config: KitConfig): string | undefined {
   const d1 = Object.values(config.cloudflare?.d1 ?? {})[0]
   if (d1) return d1.target
-  return Object.entries(config.targets).find(([, t]) => t.kind === 'worker')?.[0]
+  return Object.entries(config.targets).find(([, t]) => isWorker(root, t))?.[0]
 }
 
 /**
@@ -158,7 +159,7 @@ export function resolveAccountId(root: string, config: KitConfig): string | unde
   if (!configured) return undefined
   if (configured === 'from-env') return envAccount(root).id
   if (configured !== 'from-wrangler') return configured
-  const name = accountTarget(config)
+  const name = accountTarget(root, config)
   const target = name ? config.targets[name] : undefined
   if (!name || !target) {
     throw new KitError(

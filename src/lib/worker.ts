@@ -22,6 +22,28 @@ export function isWorker(root: string, target: TargetConfig): boolean {
   return WRANGLER_FILES.some((f) => existsSync(join(dir, f)))
 }
 
+/**
+ * Where every Worker dev session in the repo registers itself, so a service binding from one
+ * (a Vite app on the Cloudflare Vite plugin) finds another (`wrangler dev`). Both resolve the path
+ * through miniflare's `resolveDevRegistryPath`: `CLOUDFLARE_DEV_REGISTRY_PATH`, else a per-user
+ * global directory, and left alone the two end up in different registries. Read in miniflare
+ * 5.20261123 (`dist/src/index.js`), wrangler 4.168 and @cloudflare/vite-plugin 1.70.
+ */
+export const DEV_REGISTRY_VARIABLE = 'CLOUDFLARE_DEV_REGISTRY_PATH'
+
+/**
+ * The environment for `target`'s dev server: the shared dev registry under the repo root, for a
+ * Worker target, unless `env` already sets it. Nothing for any other target.
+ */
+export function devRegistryEnv(
+  root: string,
+  target: TargetConfig,
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  if (!isWorker(root, target) || env[DEV_REGISTRY_VARIABLE]) return {}
+  return { [DEV_REGISTRY_VARIABLE]: join(root, '.wrangler', 'dev-registry') }
+}
+
 export function workerTargets(root: string, config: KitConfig): string[] {
   return Object.entries(config.targets)
     .filter(([, t]) => isWorker(root, t))

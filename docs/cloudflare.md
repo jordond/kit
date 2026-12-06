@@ -4,6 +4,18 @@ For worker targets: kind `worker`, and a target of any other kind with a wrangle
 (`wrangler.jsonc`, `wrangler.json`, `wrangler.toml`) in its directory. Every command runs wrangler from the target's directory with
 `CLOUDFLARE_ACCOUNT_ID` pinned from `cloudflare.accountId`.
 
+A Worker built by Vite (the Cloudflare Vite plugin: `vp build && wrangler deploy`) is `kind: 'vite'`
+with a wrangler config in its directory. It is a worker target like any other: preview, rollback,
+logs, secrets (`workerSecrets`), D1 and the account (`doctor` asks for wrangler, `'from-wrangler'`
+reads its `account_id`) all work for it, and it keeps the `build`, `dev` and `deploy` scripts of its
+kind.
+
+**Dev registry.** `kit dev` sets `CLOUDFLARE_DEV_REGISTRY_PATH=<repo root>/.wrangler/dev-registry`
+for every worker target's dev server, unless the variable is already set in the environment. wrangler
+and the Cloudflare Vite plugin otherwise register in different directories, so a service binding from
+a Vite app could not find a Worker run by `wrangler dev`. Delete the `CLOUDFLARE_DEV_REGISTRY_PATH=`
+prefix from your `dev` scripts. Add `.wrangler` to `.gitignore`.
+
 | Command                                              | Does                                                                                                                                                            |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit deploy <target> --preview [--comment]`          | `wrangler versions upload`: a new version, production traffic untouched. The preview URL is the only thing on stdout (`--json`: `{ ok, target, url, version }`) |

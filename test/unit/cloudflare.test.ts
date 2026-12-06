@@ -72,13 +72,13 @@ describe('readAccountId picks the top-level key only', () => {
 
 describe('resolveAccountId', () => {
   test('from-wrangler reads the first d1 entry target', () => {
-    expect(accountTarget(config)).toBe('edge')
+    expect(accountTarget(root, config)).toBe('edge')
     expect(resolveAccountId(root, config)).toBe(EDGE_ID)
   })
 
   test('without d1, the first worker target', () => {
     const c = withCloudflare({ accountId: 'from-wrangler' })
-    expect(accountTarget(c)).toBe('edge')
+    expect(accountTarget(root, c)).toBe('edge')
     expect(resolveAccountId(root, c)).toBe(EDGE_ID)
   })
 
