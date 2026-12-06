@@ -210,4 +210,21 @@ describe('upgradePrompt', () => {
   test('an empty range points at git log', () => {
     expect(upgradePrompt({ ...facts, entries: [] }, [])).toContain('no entry between 0.20.0 and 0.21.0')
   })
+
+  test('the declined list goes in without its title, ahead of the steps', () => {
+    const declined = '# Declined requests\n\nIntro.\n\n- **A thing.** Why not.\n- **B thing.** Why not.\n'
+    const withList = upgradePrompt(facts, entries, declined)
+    expect(withList).toContain('## Requests kit has declined')
+    expect(withList).toContain('- **A thing.** Why not.\n- **B thing.** Why not.')
+    expect(withList).not.toContain('# Declined requests')
+    expect(withList.indexOf('## Requests kit has declined')).toBeLessThan(withList.indexOf('## Steps'))
+    expect(prompt).not.toContain('## Requests kit has declined')
+  })
+
+  test('the shipped DECLINED.md is a list the prompt can use', async () => {
+    const { readKitDeclined } = await import('../../src/lib/changelog-entries')
+    expect(upgradePrompt(facts, entries, readKitDeclined())).toContain(
+      '- **Compose compiler stability reports**',
+    )
+  })
 })

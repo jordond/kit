@@ -29,7 +29,7 @@ export default defineCommand({
     const { emitJson } = await import('../../lib/log')
     const { kitArgv, run, runToStderr } = await import('../../lib/proc')
     const { repoKit } = await import('../../lib/kit-copy')
-    const { entriesBetween, readKitChangelog } = await import('../../lib/changelog-entries')
+    const { entriesBetween, readKitChangelog, readKitDeclined } = await import('../../lib/changelog-entries')
     const {
       committedManifest,
       manifestRange,
@@ -151,7 +151,7 @@ export default defineCommand({
       manifest: repo.manifest,
       overrides: scanOverrides(root, ctx.config),
     }
-    const prompt = upgradePrompt(facts, entries)
+    const prompt = upgradePrompt(facts, entries, readKitDeclined())
     if (ctx.flags.json) emitJson({ prompt, facts })
     else process.stdout.write(`${prompt}\n`)
   },

@@ -126,7 +126,7 @@ export const nothingToUpgrade = (version: string) => ({
   entries: [] as string[],
 })
 
-export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[]): string {
+export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[], declined?: string): string {
   const { from, to, manifest, overrides } = facts
   const DOCS = `https://github.com/jordond/kit/blob/v${to}/docs`
 
@@ -150,6 +150,19 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[]):
       )
     : ['- none']
 
+  // DECLINED.md without its title and intro: the list itself, under a heading of the prompt's own.
+  const declinedList = declined?.slice(declined.search(/^- /m)).trim()
+  const declinedSection = declinedList
+    ? [
+        '## Requests kit has declined',
+        '',
+        'kit has decided not to take these. A workaround that one of them covers stays in the repo and is not a kit gap: leave it out of the report, unless the repo has evidence that the reason given no longer holds; then report it with that evidence and the reason it answers.',
+        '',
+        declinedList,
+        '',
+      ]
+    : []
+
   return [
     `# Upgrade this repo from kit ${from} to ${to}`,
     '',
@@ -171,6 +184,7 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[]):
     '',
     ...targetList,
     '',
+    ...declinedSection,
     '## Steps',
     '',
     '1. Read each entry, oldest first. Decide whether it touches this repo: a config key it renames or adds, a workflow input, a `.kit/commands` API, an env variable, the release setup. Apply what does, in this repo. An entry under Breaking is mandatory: the repo does not work on the new release until it is applied.',

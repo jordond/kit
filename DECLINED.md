@@ -1,0 +1,24 @@
+# Declined requests
+
+Requests filed against kit that it will not take, each with the reason and what a repo does instead.
+`kit agents upgrade` hands this list to the agent, so a gap on it is not reported again unless
+the repo has evidence the reason no longer holds.
+
+- **Compose compiler stability reports** (`kit build --compose-reports`). The Kotlin toolchain has no
+  setting for them, so kit could only patch `module.yaml` the way a repo command already can. Keep
+  it as a repo command.
+- **Stopping Gradle daemons after a build.** Daemons are the Kotlin toolchain's and Gradle's to
+  manage, and killing them by name is unsafe on a developer's machine, where kit cannot tell which
+  daemons it started. In CI, stop them in a workflow step (`pkill -f GradleDaemon || true`) or use
+  the toolchain's own setting.
+- **A JVM heap setting for iOS builds.** The heap a link needs is the app's: set it in the repo's
+  xcconfig, or in a CI-only xcconfig through `XCODE_XCCONFIG_FILE`.
+- **Palette (8-bit) PNGs from `kit shots pages`.** That is a file-size optimisation, and kit does
+  not ship an image quantiser. Run an optimiser (pngquant, oxipng, ImageMagick) on the output in a
+  repo command.
+- **A warn-only release gate.** `release.android.gates` fail the release by design. A check that
+  should only warn belongs in a workflow step with `continue-on-error: true`.
+- **A default `dev` module for Kotlin targets.** Set the target's `dev` command
+  (`dev: './kotlin run -m desktop'`).
+- **Per-target codegen.** `workspace.prepare` runs before lint, typecheck, test and build, and
+  `codegen` covers generated files that are checked in.

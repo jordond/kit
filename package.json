@@ -29,6 +29,7 @@
   },
   "files": [
     "CHANGELOG.md",
+    "DECLINED.md",
     "bin",
     "config",
     "dist",

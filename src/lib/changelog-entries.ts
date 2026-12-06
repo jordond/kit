@@ -60,6 +60,12 @@ export function kitChangelogPath(): string {
   return join(kitDir(), 'CHANGELOG.md')
 }
 
+/** The package's list of declined requests (`DECLINED.md`); undefined when the copy ships none. */
+export function readKitDeclined(): string | undefined {
+  const file = join(kitDir(), 'DECLINED.md')
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+}
+
 /** The package's changelog text; undefined when the copy does not ship one. */
 export function readKitChangelog(): string | undefined {
   const file = kitChangelogPath()
