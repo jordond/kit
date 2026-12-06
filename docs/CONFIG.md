@@ -188,6 +188,9 @@ command and sets `KIT_ENV` for every command of that target. An unknown env is a
 - "script" is the `package.json` script of that name in the target's dir, run with the detected package
   manager; a missing script means the verb is skipped. `wrangler` and `astro` run through the package
   manager's exec.
+- A Worker built by Vite (the Cloudflare Vite plugin) is `kind: 'vite'` with a wrangler config in its
+  dir, not `kind: 'worker'`: it keeps the `build`, `dev` and `deploy` scripts, and still counts as a
+  worker target, so preview, rollback, logs, secrets and D1 work for it ([Cloudflare](cloudflare.md)).
 - `worker` `dev` and `deploy` add `--env <env>`; `astro` deploy runs the `deploy:<env>` script.
 - `kit build <target> --release` on `gradle` runs `<project path>:bundleRelease` (`assembleRelease` for an
   APK); on `kotlin`, `./kotlin package -m <module name>` (AAB only). Both need `release.android.module`,

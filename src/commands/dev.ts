@@ -18,6 +18,7 @@ export default defineCommand({
     const { requireProject } = await import('../cli/command')
     const { installGroup, selectTargets, targetCommands, WORKSPACE } = await import('../lib/targets')
     const { envsFor } = await import('./deploy')
+    const { devRegistryEnv } = await import('../lib/worker')
     const { run, runInteractive, runToStderr, shell } = await import('../lib/proc')
     const { interrupted } = await import('../lib/cleanup')
     const { emitJson } = await import('../lib/log')
@@ -50,8 +51,11 @@ export default defineCommand({
     }
     for (const name of names) {
       const cmds = targetCommands(root, config, name, 'dev', { env: envs.get(name), extra: ctx.rest })
-      if (cmds) lanes.push({ name, commands: cmds })
-      else if (!bare) {
+      if (cmds) {
+        // One dev registry for every Worker in the repo: see devRegistryEnv.
+        const registry = devRegistryEnv(root, config.targets[name]!)
+        lanes.push({ name, commands: cmds.map((c) => ({ ...c, env: { ...registry, ...c.env } })) })
+      } else if (!bare) {
         throw new KitError(
           `Target "${name}" has no dev command`,
           `Set targets.${name}.dev in kit.config.ts`,

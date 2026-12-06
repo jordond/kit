@@ -183,7 +183,6 @@ export function planInit(s: InitState): InitAction[] {
   }
 
   for (const [name, t] of Object.entries(s.config?.targets ?? {})) {
-    if (t.kind !== 'worker') continue
     if (!WRANGLER_CONFIGS.some((f) => s.exists(join(t.dir, f)))) continue
     const cwd = join(s.root, t.dir)
     const script = typesScript(s.scripts?.(t.dir))

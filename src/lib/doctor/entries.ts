@@ -36,6 +36,7 @@ import { preferredSystemImage, systemImagePackage } from '../devices/pick'
 import { findMaestro } from '../maestro/bin'
 import { detectPackageManager, hasBin, installRoot, pmExec } from '../pm'
 import { runQuiet } from '../proc'
+import { isWorker } from '../worker'
 import { globalInstaller, newerThan, readUpdateState, updateCheckOff } from '../self-update'
 import { checkGithubSecrets } from '../env/github'
 import { fillEnv } from '../env/init'
@@ -142,7 +143,7 @@ export function doctorEntries(
   // `kit app` and `kit device` drive these apps; adb, an emulator and a simulator are theirs alone.
   const iosDevice = ios || !!config?.app?.ios
   const androidDevice = !!config?.release?.android || !!config?.app?.android
-  const worker = targets.find((t) => t.kind === 'worker')
+  const worker = targets.find((t) => isWorker(root, t))
   // kotlin targets lint and format with ktlint unless both verbs are overridden or off.
   const ktlintUsed = targets.some(
     (t) => t.kind === 'kotlin' && (t.lint === undefined || t.format === undefined),
