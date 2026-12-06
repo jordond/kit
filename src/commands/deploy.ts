@@ -45,13 +45,6 @@ export function envsFor(
   return out
 }
 
-/** `deploy.before` entries are kit commands (`env sync`), run as child kit processes. */
-export function beforeCommands(config: KitConfig, name: string): string[][] {
-  const d = config.targets[name]?.deploy
-  const before = d && typeof d === 'object' && !Array.isArray(d) ? (d.before ?? []) : []
-  return before.map((s) => s.trim().split(/\s+/))
-}
-
 interface DeployResult {
   target: string
   env?: string
@@ -85,8 +78,8 @@ export default defineCommand({
   ].join('\n'),
   async run(ctx) {
     const { requireProject } = await import('../cli/command')
-    const { selectTargets, targetCommands } = await import('../lib/targets')
-    const { kitArgv, run, runToStderr } = await import('../lib/proc')
+    const { beforeCommands, selectTargets, targetCommands } = await import('../lib/targets')
+    const { kitArgv, run, runLines, runToStderr } = await import('../lib/proc')
     const { emitJson } = await import('../lib/log')
     const { root, config } = requireProject(ctx)
     const names = ctx.positionals.length ? selectTargets(config, ctx.positionals).targets.map(([n]) => n) : []
@@ -124,7 +117,7 @@ export default defineCommand({
         )
       }
       // A before step several targets share (`env sync`) runs once, ahead of the first.
-      const before = beforeCommands(config, name)
+      const before = beforeCommands(config, name, 'deploy')
         .filter((args) => {
           const key = args.join(' ')
           if (seen.has(key)) return false
@@ -180,7 +173,17 @@ export default defineCommand({
       for (const c of d.cmds) {
         ctx.log.step(`${d.name}: ${c.title}`)
         const t = performance.now()
-        const code = await exec(c.cmd, { cwd: c.cwd, env: c.env })
+        // A muted deploy streams through the filter, so its output is line-buffered.
+        const code = c.mute
+          ? (
+              await runLines(c.cmd, {
+                cwd: c.cwd,
+                env: c.env,
+                mute: c.mute,
+                onLine: (l) => (ctx.flags.json ? process.stderr : process.stdout).write(`${l}\n`),
+              })
+            ).code
+          : await exec(c.cmd, { cwd: c.cwd, env: c.env })
         result.steps.push({ title: c.title, code, ms: since(t) })
         if (code !== 0) {
           report()

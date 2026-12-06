@@ -237,7 +237,7 @@ export function planClean(root: string, config: KitConfig, opts: CleanOptions = 
     } else if (t.kind === 'kotlin') {
       const dir = resolve(root, config.toolchain?.root ?? t.dir)
       if (within(dir)) add(name, dir, ['build'])
-    } else if (t.kind === 'worker' || t.kind === 'vite' || t.kind === 'astro') {
+    } else if (t.kind === 'worker' || t.kind === 'vite' || t.kind === 'astro' || t.kind === 'package') {
       const dir = resolve(root, t.dir)
       if (!within(dir)) continue
       add(name, dir, JS_OUTPUT)

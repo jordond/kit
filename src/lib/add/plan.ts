@@ -15,7 +15,7 @@ export type ModuleTarget = (typeof MODULE_TARGETS)[number]
 export const DEFAULT_MODULE_TARGETS: ModuleTarget[] = ['android', 'ios', 'jvm']
 
 /** Target kinds `kit add target` registers; gradle and kotlin targets come from `kit init`. */
-export const ADD_KINDS = ['worker', 'vite', 'astro', 'docker', 'custom'] as const
+export const ADD_KINDS = ['worker', 'vite', 'astro', 'package', 'docker', 'custom'] as const
 export type AddKind = (typeof ADD_KINDS)[number]
 
 export interface AddPlan {

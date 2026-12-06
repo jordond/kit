@@ -16,7 +16,7 @@ export default defineCommand({
   async run(ctx) {
     const { relative } = await import('node:path')
     const { requireProject } = await import('../cli/command')
-    const { installGroup, selectTargets, targetCommands, WORKSPACE } = await import('../lib/targets')
+    const { beforeSteps, installGroup, selectTargets, targetCommands, WORKSPACE } = await import('../lib/targets')
     const { envsFor } = await import('./deploy')
     const { run, runInteractive, runToStderr, shell } = await import('../lib/proc')
     const { interrupted } = await import('../lib/cleanup')
@@ -74,7 +74,19 @@ export default defineCommand({
       lanes.map((l) => l.name),
       lanes.some((l) => l.name === WORKSPACE),
     )
-    const planned = install ? [{ name: install.title, commands: install.commands }, ...lanes] : lanes
+    // `dev.before` runs once ahead of every server, whichever targets declare it.
+    const before = beforeSteps(
+      config,
+      lanes.map((l) => l.name),
+      ['dev'],
+      !!ctx.flags.yes,
+    ).map((b) => ({ ...b, cwd: root, env: { KIT_ROOT: root } }))
+    const setup = [...(install?.commands ?? []), ...before]
+    const planned = [
+      ...(install ? [{ name: install.title, commands: install.commands }] : []),
+      ...(before.length ? [{ name: 'before', commands: before }] : []),
+      ...lanes,
+    ]
 
     const where = (cwd: string) => relative(root, cwd) || '.'
     if (ctx.flags.dryRun) {
@@ -93,14 +105,16 @@ export default defineCommand({
       return
     }
 
-    for (const c of install?.commands ?? []) {
+    for (const c of setup) {
       ctx.log.step(c.title)
-      const code = await (ctx.flags.json ? runToStderr : run)(c.cmd, { cwd: c.cwd })
+      const code = await (ctx.flags.json ? runToStderr : run)(c.cmd, { cwd: c.cwd, env: c.env })
       if (code !== 0) throw new KitError(`${c.title} failed (exit ${code})`, undefined, ExitCode.precondition)
     }
 
     let results: { name: string; code: number }[]
-    if (lanes.length === 1 && !ctx.flags.json) {
+    // A muted server can't be attached: its output goes through the lane filter.
+    const muted = lanes.some((l) => l.commands.some((c) => c.mute))
+    if (lanes.length === 1 && !ctx.flags.json && !muted) {
       // One server: attach it to the terminal (stdin works, no prefixes).
       const lane = lanes[0]!
       let code = 0

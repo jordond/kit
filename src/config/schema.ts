@@ -30,7 +30,7 @@ const hexColor = z
   .string()
   .regex(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i, 'Expected a hex colour like #1a2b3c')
 
-export const kinds = ['gradle', 'kotlin', 'worker', 'vite', 'astro', 'docker', 'custom'] as const
+export const kinds = ['gradle', 'kotlin', 'worker', 'vite', 'astro', 'package', 'docker', 'custom'] as const
 export type Kind = (typeof kinds)[number]
 
 export const tracks = ['internal', 'alpha', 'beta', 'prod'] as const
@@ -57,17 +57,48 @@ const verbOverrides = Object.fromEntries(verbs.map((v) => [v, command.optional()
   z.ZodOptional<typeof command>
 >
 
-const deploy = z.union([
+/** A regex source, or a list joined as alternatives; it must compile. */
+const muteSource = z.union([z.string(), z.array(z.string())]).refine(
+  (v) =>
+    (Array.isArray(v) ? v : [v]).every((s) => {
+      try {
+        new RegExp(s)
+        return true
+      } catch {
+        return false
+      }
+    }),
+  'Expected a valid regular expression source (or a list of them)',
+)
+
+/** The fields every verb's object form takes. */
+const verbFields = {
+  /** The verb's command; defaults to the kind's. */
+  run: command.optional(),
+  /** kit commands run first, e.g. `env sync`. */
+  before: z.array(z.string()).optional(),
+  /** Regex source(s): child-output lines that match are dropped (linker noise). */
+  mute: muteSource.optional(),
+}
+
+/** A verb's value: a command, or `{ run?, before?, mute? }`. */
+const verbValue = z.union([command, z.object(verbFields).strict()])
+
+/** `build` also takes `release`: the command of a `--release` / `--apk` build (gradle, kotlin). */
+const buildValue = z.union([
   command,
   z
     .object({
-      /** Deploy command; defaults to the kind's. */
-      run: command.optional(),
-      /** kit commands run first, e.g. `env sync`. */
-      before: z.array(z.string()).optional(),
+      ...verbFields,
+      /** Task or command of a release build; absent = the kind's release build. */
+      release: z.union([z.string(), z.array(z.string())]).optional(),
     })
     .strict(),
 ])
+
+const targetVerbs = Object.fromEntries(
+  verbs.map((v) => [v, (v === 'build' ? buildValue : verbValue).optional()]),
+) as Record<Verb, z.ZodOptional<typeof buildValue>>
 
 const target = z
   .object({
@@ -76,8 +107,7 @@ const target = z
     envs: z.array(z.string()).optional(),
     /** `--affected`: repo-relative dirs or globs outside `dir` whose changes also affect this target. */
     paths: z.array(z.string()).optional(),
-    ...verbOverrides,
-    deploy: deploy.optional(),
+    ...targetVerbs,
     /**
      * Commands `kit deps update` and `kit deps latest` run in `dir` after they changed a package the
      * target installs (regenerate types, rebuild a lockfile-derived file). `false` turns off the

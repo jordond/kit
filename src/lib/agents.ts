@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path'
 import { installDir } from '../config/load'
 import type { KitConfig } from '../config/schema'
 import { expandProjectModules } from './module'
+import { verbSpec } from './targets'
 
 /**
  * What tells a coding agent to drive the repo through kit instead of `./kotlin` or `./gradlew`:
@@ -57,7 +58,7 @@ export function agentGuide(config: KitConfig, facts: GuideFacts = { modules: [] 
   const tool = config.gradle ? './gradlew' : config.toolchain ? './kotlin' : undefined
   const passthrough = config.gradle ? 'kit gradle' : config.toolchain ? 'kit kotlin' : undefined
   const has = (verb: 'dev' | 'deploy') =>
-    targets.some(([, t]) => t[verb] !== undefined && t[verb] !== false) ||
+    targets.some(([, t]) => verbSpec(t, verb).run !== undefined && verbSpec(t, verb).run !== false) ||
     targets.some(([, t]) => ['worker', 'vite', 'astro'].includes(t.kind))
 
   const rows: [string, string][] = [
