@@ -85,6 +85,7 @@ Commands
   sync     Write the guide into AGENTS.md; --hooks adds the Claude Code hook
   hook     The Claude Code PreToolUse hook: refuse a direct ./kotlin or ./gradlew build or test
   migrate  Print a prompt for a coding agent to migrate this repo to kit
+  upgrade  Print a prompt for a coding agent to apply the kit changelog since the last upgrade
 
 Options
   -h, --help     Show help
@@ -472,6 +473,33 @@ Options
   -q, --quiet    Errors and summary only
       --bail     Stop at the first failure
       --hooks    Also add the Claude Code PreToolUse hook to .claude/settings.json
+
+"
+`;
+
+exports[`help kit agents upgrade --help 1`] = `
+"Print a prompt for a coding agent to apply the kit changelog since the last upgrade
+
+Usage
+  kit agents upgrade [options]
+
+Examples
+  kit upgrade && claude "$(kit agents upgrade)"
+  kit agents upgrade --since 0.19.0
+  kit agents upgrade --json
+  kit agents upgrade --dry-run   # when the pin has not moved: show the self-upgrade
+
+Options
+  -h, --help            Show help
+  -V, --version         Show kit version
+      --json            Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run         Plan and run read-only steps; skip mutations
+  -y, --yes             Accept confirmations (never skips prod)
+  -v, --verbose         Stream all child output
+  -q, --quiet           Errors and summary only
+      --bail            Stop at the first failure
+      --since <string>  The kit version the repo was on (default: the pin at HEAD)
+      --to <string>     The kit version to upgrade to (default: this kit's version)
 
 "
 `;
