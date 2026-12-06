@@ -126,15 +126,29 @@ function hasDependencies(dir: string): boolean {
 export const isCI = (env: Record<string, string | undefined> = process.env): boolean =>
   env.CI === 'true' || env.CI === '1'
 
-/** `<pm> install` as a CI run wants it: the lockfile is followed and never rewritten. */
-export function frozenInstall(pm: PackageManager): string[] {
+/** Yarn 2+ (Berry): a `.yarnrc.yml` in `cwd`, or `packageManager` naming `yarn@2` or later. */
+function isYarnBerry(cwd: string): boolean {
+  if (existsSync(join(cwd, '.yarnrc.yml'))) return true
+  try {
+    const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as { packageManager?: unknown }
+    return typeof pkg.packageManager === 'string' && /^yarn@(?:[2-9]|\d{2,})(?:\.|$)/.test(pkg.packageManager)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * `<pm> install` as a CI run wants it: the lockfile is followed and never rewritten. `cwd` is the
+ * install root: `--immutable` is Yarn Berry's flag, Yarn 1 spells it `--frozen-lockfile`.
+ */
+export function frozenInstall(pm: PackageManager, cwd = '.'): string[] {
   switch (pm) {
     case 'bun':
       return ['bun', 'install', '--frozen-lockfile']
     case 'pnpm':
       return ['pnpm', 'install', '--frozen-lockfile']
     case 'yarn':
-      return ['yarn', 'install', '--immutable']
+      return ['yarn', 'install', isYarnBerry(cwd) ? '--immutable' : '--frozen-lockfile']
     case 'npm':
       return ['npm', 'ci']
   }
@@ -156,7 +170,7 @@ export function missingInstall(
   const pm = detectPackageManager(dir, root)
   // A frozen install needs a lockfile in the install root to freeze against.
   const locked = LOCKFILES.some(([file]) => existsSync(join(cwd, file)))
-  return { cmd: ci && locked ? frozenInstall(pm) : [pm, 'install'], cwd }
+  return { cmd: ci && locked ? frozenInstall(pm, cwd) : [pm, 'install'], cwd }
 }
 
 /**
