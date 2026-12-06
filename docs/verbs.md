@@ -1,4 +1,4 @@
-# Affected targets, missing installs, step timings and clean
+# Affected targets, missing installs, preview, step timings and clean
 
 ## Affected targets
 
@@ -125,7 +125,22 @@ tools fail with errors like `astro: command not found`. The verbs (`lint`, `form
 `worker`, `vite`, `astro` and `package` targets run their own `lint`, `format`, `typecheck` and `test`
 package script by default. When `workspace.<verb>` is set (and not `false`) that default is off for the
 verb: the workspace command covers every target, so it does not run twice. A target's own value still
-runs; `astro` lint keeps its `astro check` fallback. `gradle` and `kotlin` targets are unaffected.
+runs. `gradle` and `kotlin` targets are unaffected.
+
+## Preview
+
+`kit preview <target>` serves one target's production build locally. It runs the target's `preview`
+package script (`bun run preview`, or the detected package manager's equivalent) in the target's dir, after
+the same missing-install step as `kit dev`. Arguments after `--` reach the script
+(`kit preview web -- --port 4173`). The target must be one `worker`, `vite`, `astro`, `package` or `custom`
+target with a `package.json`; with no `preview` script it fails and says where to add one. Build first
+(`kit build web`).
+
+This is not `kit deploy <worker> --preview`, which uploads a Cloudflare preview version.
+
+A repo command at `.kit/commands/preview.ts` now collides with this built-in: kit refuses it, naming the
+file, until it is renamed or sets `override: true` (a repo command that only ran `bun run preview` can be
+deleted).
 
 ## `before` and `mute`
 

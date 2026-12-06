@@ -154,11 +154,11 @@ describe('package scripts first', () => {
       const c = parse({ a: { kind, dir: 'with' } })
       for (const v of verbs) expect(targetCommands(root, c, 'a', v)![0]!.title).toEndWith(`run ${v}`)
     })
-    test(`${kind}: nothing without scripts, but astro lint is astro check`, () => {
+    test(`${kind}: nothing without scripts, but astro typecheck is astro check`, () => {
       const c = parse({ a: { kind, dir: 'without' } })
       for (const v of verbs) {
         const cmds = targetCommands(root, c, 'a', v)
-        if (kind === 'astro' && v === 'lint') expect(cmds![0]!.title).toBe('astro check')
+        if (kind === 'astro' && v === 'typecheck') expect(cmds![0]!.title).toBe('astro check')
         else expect(cmds).toBeUndefined()
       }
     })
@@ -168,6 +168,23 @@ describe('package scripts first', () => {
       expect(targetCommands(root, c, 'a', 'format')).toBeUndefined()
     })
   }
+  test('astro: typecheck falls back to astro check only when nothing else type-checks', () => {
+    const own = parse({ a: { kind: 'astro', dir: 'with' } })
+    expect(targetCommands(root, own, 'a', 'typecheck')![0]!.title).toEndWith('run typecheck')
+    const ws = parse({ a: { kind: 'astro', dir: 'without' } }, { workspace: { typecheck: 'tsc' } })
+    expect(targetCommands(root, ws, 'a', 'typecheck') ?? []).toEqual([])
+    const wsOwn = parse({ a: { kind: 'astro', dir: 'with' } }, { workspace: { typecheck: 'tsc' } })
+    expect(targetCommands(root, wsOwn, 'a', 'typecheck') ?? []).toEqual([])
+    const lintWs = parse({ a: { kind: 'astro', dir: 'without' } }, { workspace: { lint: 'biome check' } })
+    expect(targetCommands(root, lintWs, 'a', 'lint')).toBeUndefined()
+    expect(targetCommands(root, lintWs, 'a', 'typecheck')![0]!.title).toBe('astro check')
+  })
+  test('astro: lint never runs astro check; check plans it once', () => {
+    const c = parse({ a: { kind: 'astro', dir: 'without' } })
+    expect(targetCommands(root, c, 'a', 'lint')).toBeUndefined()
+    const titles = planVerbs(root, c, ['lint', 'typecheck']).flatMap((g) => g.commands.map((x) => x.title))
+    expect(titles.filter((t) => t === 'astro check')).toHaveLength(1)
+  })
   test('package kind: the same-named script, nothing else', () => {
     const c = parse({ a: { kind: 'package', dir: 'with' }, b: { kind: 'package', dir: 'without' } })
     for (const v of [...verbs, 'build'] as const) {

@@ -1,0 +1,19 @@
+// kit: registers `kitHostTest` in every project. It depends on each JVM/host test task (every
+// org.gradle.api.tasks.testing.Test except Release variants): `test` on JVM and Android modules,
+// `testAndroidHostTest` and `jvmTest` on Kotlin Multiplatform ones. Device (connected) and
+// Kotlin/Native simulator tasks are not `Test` tasks, so they are left out. A module with none
+// has a `kitHostTest` that does nothing.
+def register = { Project p ->
+  p.tasks.register('kitHostTest') {
+    group = 'verification'
+    description = 'kit: runs every JVM/host test task of the project'
+    dependsOn(p.tasks.withType(org.gradle.api.tasks.testing.Test).matching { !it.name.contains('Release') })
+  }
+}
+
+if (GradleVersion.current() >= GradleVersion.version('8.8')) {
+  // Isolated-projects safe: configured per project, no cross-project access.
+  gradle.lifecycle.beforeProject { Project p -> register(p) }
+} else {
+  gradle.allprojects { Project p -> register(p) }
+}

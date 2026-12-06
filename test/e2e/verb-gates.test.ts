@@ -64,8 +64,8 @@ describe('--staged', () => {
     )
     config((s) =>
       s.replace(
-        "envs: ['staging'] }",
-        "envs: ['staging'] }, site: { kind: 'astro', dir: 'apps/web', format: 'astro fmt' }",
+        "envs: ['staging'], lint: 'astro check' }",
+        "envs: ['staging'], lint: 'astro check' }, site: { kind: 'astro', dir: 'apps/web', format: 'astro fmt' }",
       ),
     )
     Bun.spawnSync(['git', 'init', '-q'], { cwd: fx.dir })
