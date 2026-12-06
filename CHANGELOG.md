@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0 (2026-12-06)
+
+### Features
+
+- **agents:** `kit agents upgrade` prints a prompt for a coding agent that brings the repo up to the kit it now pins: `kit upgrade && claude "$(kit agents upgrade)"`. The prompt holds the changelog entries between the two versions, lists the repo commands that replace a built-in (`override: true`), `kind: 'custom'` targets and per-target verb overrides, and has the agent apply each entry, drop workarounds a release now covers, run `kit doctor` and `kit check`, report what kit still lacks as gaps with `file:line` evidence, and stop for approval before committing. The old version is the pin committed at `HEAD` when `kit upgrade` moved it; `--since` names it otherwise, and `--to` caps the range. When the pin has not moved and npm has a newer release, it runs `kit upgrade` itself and prints the prompt from the new copy, so from this release on it is one command. `--json` prints `{ prompt, facts }`. See [Upgrading](docs/agents.md#upgrading).
+- **package:** `CHANGELOG.md` ships in the npm package, and each release tag gets a GitHub Release whose notes are that version's section. A tag whose version has no section in `CHANGELOG.md` is not published.
+
 ## 0.21.1 (2026-12-04)
 
 ### Fixes
