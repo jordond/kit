@@ -504,7 +504,12 @@ export function targetCommands(
   const cmds =
     value !== undefined ? fromValue(c, value, resolve(root, t.dir), t) : kindDefault(c, name, t, verb)
   if (!cmds?.length) return undefined
-  if (releasing && !scoped && spec.release === undefined && spec.run !== undefined) {
+  // A debug-only override (`:android:assembleDebug`) is what --release is meant to skip: no warning.
+  const debugOnly =
+    spec.run !== undefined &&
+    spec.run !== false &&
+    list(spec.run).every((task) => /^:?[\w:-]*Debug$/.test(task.trim()))
+  if (releasing && !scoped && spec.release === undefined && spec.run !== undefined && !debugOnly) {
     log.warn(
       `${name}: --release runs ${cmds.map((x) => x.title).join(', ')}, not targets.${name}.build; set build.release to change it`,
     )

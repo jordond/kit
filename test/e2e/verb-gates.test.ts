@@ -93,6 +93,15 @@ describe('--release with a build override', () => {
       'client: --release runs gradle :android:bundleRelease, not targets.client.build',
     )
   })
+  test('a debug-only build override is skipped without a warning', async () => {
+    config((s) =>
+      s.replace("test: [':shared:test'", "build: ':android:assembleDebug', test: [':shared:test'"),
+    )
+    const r = await fx.kit(['build', 'client', '--release', '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).not.toContain('--release runs')
+    expect(r.stderr).toContain(':android:bundleRelease')
+  })
 })
 
 describe('kit deploy installs', () => {
