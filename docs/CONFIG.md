@@ -194,23 +194,32 @@ command and sets `KIT_ENV` for every command of that target. An unknown env is a
 
 | Kind      | lint            | format          | test            | build                               | dev                           | deploy            |
 | --------- | --------------- | --------------- | --------------- | ----------------------------------- | ----------------------------- | ----------------- |
-| `gradle`  | `spotlessCheck` | `spotlessApply` | `test`          | `build`                             |                               |                   |
+| `gradle`  | `spotlessCheck` | `spotlessApply` | `kitHostTest`   | `build`                             |                               |                   |
 | `kotlin`  | `ktlint`        | `ktlint -F`     | `./kotlin test` | `./kotlin build`                    |                               |                   |
 | `worker`  |                 |                 | `test` script   | `wrangler deploy --dry-run`         | `wrangler dev`                | `wrangler deploy` |
 | `vite`    |                 |                 | `test` script   | `build` script                      | `dev` script                  | `deploy` script   |
-| `astro`   | `astro check`   |                 |                 | `build` script                      | `dev` script                  | `deploy` script   |
+| `astro`   |                 |                 |                 | `build` script                      | `dev` script                  | `deploy` script   |
 | `package` | `lint` script   | `format` script | `test` script   | `build` script                      |                               |                   |
 | `docker`  |                 |                 |                 | `docker build -t <name>-<target> .` | `docker run --rm -it <image>` |                   |
 | `custom`  |                 |                 |                 |                                     |                               |                   |
 
 - `worker`, `vite`, `astro` and `package` run the target's `lint`, `format`, `typecheck` and `test`
-  scripts when its `package.json` has them (`astro` lint falls back to `astro check`); the tables above
-  list only the other defaults. `package` is a plain TS or Bun package: each verb runs the script of the
+  scripts when its `package.json` has them; the tables above list only the other defaults. `astro`
+  `typecheck` with no such script runs `astro check`, unless `workspace.typecheck` is set (it has no
+  `lint` default of its own: `astro check` is the type check, and takes no file list, so `--staged`
+  runs it whole). `package` is a plain TS or Bun package: each verb runs the script of the
   same name when there is one, nothing otherwise. Config on the target still wins.
 - When `workspace.<verb>` is set (and not `false`), the JS kinds get no script default for that verb: the
-  workspace command already covers every target. A value on the target still runs, and `astro` lint
-  still falls back to `astro check`, which the workspace linter does not do. `gradle` and `kotlin` are
+  workspace command already covers every target. A value on the target still runs. `gradle` and `kotlin` are
   unaffected.
+- `kitHostTest` is a task kit registers in every Gradle project through an init script
+  (`--init-script`, shipped in the package): it runs every JVM/host `Test` task of the project except
+  `Release` variants (`test` and `testDebugUnitTest` on Android and JVM modules, `testAndroidHostTest`
+  and `jvmTest` on Kotlin Multiplatform ones), never connected/device or Kotlin/Native simulator tasks.
+  A KMP module has no `test` task, so `kit test -m <module>` runs `:module:kitHostTest` too. A configured
+  `test` value and `-p <platform>` run exactly what they name, without the init script.
+- `kit preview <target>` is not a verb: it serves the production build of one `worker`, `vite`, `astro`,
+  `package` or `custom` target by running its `preview` package script ([Preview](verbs.md#preview)).
 - The other kinds have no `typecheck` default: set it on the target or in `workspace`.
 - "script" is the `package.json` script of that name in the target's dir, run with the detected package
   manager; a missing script means the verb is skipped. `wrangler` and `astro` run through the package

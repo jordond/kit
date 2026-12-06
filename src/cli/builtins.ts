@@ -12,6 +12,12 @@ export interface BuiltinEntry {
 export const builtins: BuiltinEntry[] = [
   { path: ['dev'], description: 'Run a dev server', group: 'Develop', load: () => import('../commands/dev') },
   {
+    path: ['preview'],
+    description: "Serve a target's production build locally (not `deploy --preview`)",
+    group: 'Develop',
+    load: () => import('../commands/preview'),
+  },
+  {
     path: ['build'],
     description: 'Build every target',
     group: 'Develop',

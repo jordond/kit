@@ -78,6 +78,7 @@ kit check                   # lint and typecheck every target
 kit test api -- --watch     # arguments after -- go to the tool
 kit test -m core -p jvm     # one module and platform, Gradle or Kotlin toolchain
 kit dev site
+kit preview site        # serve its production build locally
 kit deploy api --preview
 ```
 

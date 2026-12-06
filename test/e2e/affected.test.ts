@@ -252,7 +252,13 @@ describe('--affected', () => {
 
   test('--staged honours paths too, and a staged root file does not fan out', async () => {
     const cfg = join(fx.dir, 'kit.config.ts')
-    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace("envs: ['staging'] }", "paths: ['packages/ui'] }"))
+    writeFileSync(
+      cfg,
+      readFileSync(cfg, 'utf8').replace(
+        "envs: ['staging'], lint: 'astro check' }",
+        "lint: 'astro check', paths: ['packages/ui'] }",
+      ),
+    )
     write('packages/ui/Button.tsx')
     git('add', 'packages/ui/Button.tsx')
     expect((await fx.kit(['lint', '--staged'])).code).toBe(0)

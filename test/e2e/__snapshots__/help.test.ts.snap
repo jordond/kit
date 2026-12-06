@@ -8,6 +8,7 @@ Usage
 
 Develop
   dev         Run a dev server
+  preview     Serve a target's production build locally (not \`deploy --preview\`)
   build       Build every target
   deploy      Deploy a target
   app         Build, install and launch the debug app on a device …
@@ -1772,6 +1773,31 @@ Options
       --bail          Stop at the first failure
   -e, --env <string>  Environment, for targets that declare envs
   -p, --print         Write the URL to stdout instead of opening it
+
+"
+`;
+
+exports[`help kit preview --help 1`] = `
+"Serve one target's production build locally (its \`preview\` script). Not \`kit deploy --preview\`, the Cloudflare preview deploy
+
+Usage
+  kit preview [options]
+
+Examples
+  kit preview web                 # runs the target's \`preview\` package script
+  kit preview web -- --port 4173  # extra args reach the script
+  kit preview web --dry-run
+  # Cloudflare preview deploy of a Worker, a different thing: kit deploy api --preview
+
+Options
+  -h, --help     Show help
+  -V, --version  Show kit version
+      --json     Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run  Plan and run read-only steps; skip mutations
+  -y, --yes      Accept confirmations (never skips prod)
+  -v, --verbose  Stream all child output
+  -q, --quiet    Errors and summary only
+      --bail     Stop at the first failure
 
 "
 `;
