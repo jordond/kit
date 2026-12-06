@@ -120,8 +120,8 @@ describe('verbs', () => {
     writeFileSync(
       cfg,
       readFileSync(cfg, 'utf8').replace(
-        "envs: ['staging'] }",
-        "envs: ['staging'], deploy: { before: ['--version'] } }",
+        "envs: ['staging'],",
+        "envs: ['staging'], deploy: { before: ['--version'] },",
       ),
     )
     const r = await fx.kit(['deploy', 'web', '--env', 'staging', '--json'])
