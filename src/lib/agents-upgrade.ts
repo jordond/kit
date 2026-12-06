@@ -130,7 +130,7 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[]):
   const DOCS = `https://github.com/jordond/kit/blob/v${to}/docs`
 
   const changelog = entries.length
-    ? entries.map((e) => e.markdown.replace(/^## /, '### ')).join('\n\n')
+    ? entries.map((e) => e.markdown.replace(/^(#{2,}) /gm, '#$1 ')).join('\n\n')
     : `The changelog has no entry between ${from} and ${to}. Read \`git log v${from}..v${to}\` in https://github.com/jordond/kit instead.`
 
   const commandList = overrides.commands.length
