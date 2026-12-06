@@ -104,7 +104,9 @@ describe('kit affected', () => {
     writeFileSync(out, 'prior=1\n')
     const r = await fx.kit(['affected', '--base', 'main', '--github-output'], { env: { GITHUB_OUTPUT: out } })
     expect(r.code).toBe(0)
-    expect(readFileSync(out, 'utf8')).toBe('prior=1\naffected=["client"]\napi=false\nweb=false\nclient=true\n')
+    expect(readFileSync(out, 'utf8')).toBe(
+      'prior=1\naffected=["client"]\napi=false\nweb=false\nclient=true\n',
+    )
   })
 
   test('--github-output without GITHUB_OUTPUT is a clear usage error', async () => {
