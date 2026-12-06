@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.25.0 (2026-12-06)
+
+### Breaking
+
+- **verbs:** an `astro` target's `astro check` fallback moved from `lint` to `typecheck`. `lint` runs the target's `lint` script or nothing; `typecheck` runs its `typecheck` script, else nothing when `workspace.typecheck` is set, else `astro check`. `lint: false` on an astro target that was only there to stop a second `astro check` can go. A `lint` script that itself runs `astro check` (`"lint": "astro check && vp lint"`) now runs it twice under `kit check`: split it into `"typecheck": "astro check"` and `"lint": "vp lint"`.
+- **test:** a Gradle target's default `test`, and `kit test <target> -m <module>` without `-p`, run `kitHostTest`, a task kit registers in every project through an init script that ships in the package. It depends on every JVM/host `Test` task except release variants: `testAndroidHostTest` and `jvmTest` in Kotlin Multiplatform modules, `testDebugUnitTest` in Android ones, `test` in JVM ones. The plain `test` task it replaces skipped Kotlin Multiplatform modules, which have none, and `-m shared` failed with "task 'test' not found". Device, connected and Kotlin/Native simulator tests are not run. A configured `test` and `-p <platform>` are unchanged; `test: ':shared:testAndroidHostTest'` and the like can go.
+- **commands:** `kit preview` is a built-in, so a repo command at `.kit/commands/preview.ts` without `override: true` is now an error when `kit preview` runs. Delete it if it only ran the target's `preview` script; otherwise rename it or set `override: true`.
+
+### Features
+
+- **affected:** `affected.ignore` lists files that affect no target (`['**/*.md', 'docs/**', '.github/**', '!.github/workflows/ci.yml']`), with the syntax of `targets.<name>.paths`. It applies to `kit affected` and `--affected`, not `--staged`. See [Configuration](docs/CONFIG.md).
+- **affected:** a target at the repo root (`dir: '.'`) with `paths` is selected only by its `paths`, not by every change. Without `paths` it still takes every change.
+- **affected:** in GitHub Actions, with no `--base`, kit compares against the event's base: a pull request's base commit, a push's `before`, a merge group's base. A push to main no longer reports every target because HEAD is the base; a new branch's first push does, with reason `new-branch`.
+- **affected:** when the base commit is not in the local history (a shallow or sparse checkout) in GitHub Actions, kit asks GitHub's compare API for the changed files, with `GH_TOKEN` or `GITHUB_TOKEN` from the step's env. No `fetch-depth: 0` is needed. 300 or more files, or a failed call, reports every target. `--json` adds `baseSha` and `source` (`git` or `github-api`). See [kit affected](docs/verbs.md) for a `changes` job that replaces `dorny/paths-filter`.
+- **preview:** `kit preview <target>` runs one target's `preview` package script (Vite, Astro and the like serve the production build), after installing a missing `node_modules`. Arguments after `--` pass through. Not to be confused with `kit deploy --preview`.
+- **build:** `release.android.artifact` names a copy of the release artifact that `kit build --release` (or `--apk`) makes beside Gradle's own: `'{name}-{version}'` gives `whalesay-1.4.0.aab`. `{version}` comes from `versions.keys.android`; `{ext}` is added when the template has none. Gradle's file is left in place, so its up-to-date check holds.
+- **shots:** `shots.pages[].downscale` (2 to 4) renders the page at its `width` and `height` and writes it that many times smaller, box-filtered, still RGB with no alpha and the same bytes every run. Width and height must divide evenly. A page drawn at twice its size and shrunk with ImageMagick can drop the ImageMagick step.
+- **build:** in CI, `kit build <kotlin target> -p iosSimulatorArm64` (every `-p` an iOS simulator) compiles unsigned: kit points `XCODE_XCCONFIG_FILE` at an xcconfig with `CODE_SIGNING_ALLOWED = NO`, after any xcconfig the environment already names. A CI xcconfig that only turned signing off can go. `kit app build` and `kit qa` still sign.
+- **agents:** `kit agents upgrade` hands the agent kit's declined requests (`DECLINED.md`, in the package), each with its reason, so a workaround kit has decided not to replace is not reported as a gap again.
+
+### Fixes
+
+- **deploy:** `kit deploy --preview` checks `--env` and the target before it installs `node_modules`, as `kit deploy` does.
+
 ## 0.24.0 (2026-12-06)
 
 ### Breaking
