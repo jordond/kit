@@ -137,16 +137,27 @@ export function withClaudeImport(text: string | undefined): string | undefined {
 // ---- the hook ---------------------------------------------------------------------------------
 
 /**
- * The hook command in `.claude/settings.json`: always the repo's own kit by path. Claude Code runs
- * hooks without `node_modules/.bin` on PATH, so a bare `kit` works only where kit is also global.
+ * The hook command in `.claude/settings.json`: the repo's own kit by path when it is executable,
+ * else `kit` on PATH. Claude Code runs hooks through a shell without `node_modules/.bin` on PATH, so
+ * a bare `kit` works only where kit is also global, and the path alone fails in a fresh worktree.
  */
 export function hookCommand(kitDir: string): string {
   const bin = kitDir === '.' ? 'node_modules/.bin/kit' : `${kitDir}/node_modules/.bin/kit`
-  return `"$CLAUDE_PROJECT_DIR"/${bin} agents hook`
+  return `p="$CLAUDE_PROJECT_DIR"/${bin}; [ -x "$p" ] || p=kit; exec "$p" agents hook`
 }
 
+/** Anything that runs kit's hook, a custom wrapper included: what doctor counts as installed. */
 const isKitHook = (command: unknown): command is string =>
   typeof command === 'string' && /\bkit agents hook\s*$/.test(command)
+
+/** A command kit itself wrote, in this or an earlier release: the only ones sync rewrites. */
+const isGeneratedHook = (command: unknown): command is string =>
+  typeof command === 'string' &&
+  (command === 'kit agents hook' ||
+    /^"\$CLAUDE_PROJECT_DIR"\/(\.kit\/)?node_modules\/\.bin\/kit agents hook$/.test(command) ||
+    /^p="\$CLAUDE_PROJECT_DIR"\/(\.kit\/)?node_modules\/\.bin\/kit; \[ -x "\$p" \] \|\| p=kit; exec "\$p" agents hook$/.test(
+      command,
+    ))
 
 interface HookGroup {
   matcher?: string
@@ -186,8 +197,11 @@ export function withAgentHook(text: string | undefined, command: string): string
   if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) return 'invalid'
   const groups = hooks.PreToolUse === undefined ? [] : preToolUse(settings)
   if (!groups) return 'invalid'
-  const mine = groups.flatMap((g) => g.hooks ?? []).find((h) => isKitHook(h.command))
+  const all = groups.flatMap((g) => g.hooks ?? [])
+  const mine = all.find((h) => isGeneratedHook(h.command))
   if (mine?.command === command) return undefined
+  // A hook the user wrote that runs kit's own is theirs to keep.
+  if (!mine && all.some((h) => isKitHook(h.command))) return undefined
   if (mine) mine.command = command
   else groups.push({ matcher: 'Bash', hooks: [{ type: 'command', command }] })
   return `${JSON.stringify({ ...settings, hooks: { ...hooks, PreToolUse: groups } }, null, 2)}\n`

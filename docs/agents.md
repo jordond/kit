@@ -48,7 +48,10 @@ else the file holds:
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/kit agents hook" }
+          {
+            "type": "command",
+            "command": "p=\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/kit; [ -x \"$p\" ] || p=kit; exec \"$p\" agents hook"
+          }
         ]
       }
     ]
@@ -56,9 +59,12 @@ else the file holds:
 }
 ```
 
-The command runs the repo's own kit by path, since Claude Code runs hooks without `node_modules/.bin` on
-PATH; with kit in `.kit/` it is `"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit agents hook`. Once
-installed, a later `kit agents sync` (or `kit doctor --fix`) keeps the command current without the flag.
+The command runs the repo's own kit by path when it is executable, since Claude Code runs hooks (through a
+shell) without `node_modules/.bin` on PATH, and falls back to `kit` on PATH in a fresh worktree or a
+global-only install. With kit in `.kit/` the path is `"$CLAUDE_PROJECT_DIR"/.kit/node_modules/.bin/kit`. Once
+installed, a later `kit agents sync` (or `kit doctor --fix`) keeps the command current without the flag; it
+rewrites only commands kit wrote itself (this form, the bare `kit agents hook` of 0.22.0, and the earlier
+bare path form) and leaves a custom command that runs `kit agents hook` alone.
 
 `kit agents hook` reads the tool call from stdin and exits 2, with the kit command on stderr, for a direct
 build or test:
