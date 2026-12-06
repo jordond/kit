@@ -119,6 +119,12 @@ describe('--release', () => {
     expect(tasks(c)).toEqual([':android:bundleProdRelease'])
     expect(targetCommands(root, c, 'client', 'build')![0]!.cmd.slice(1)).toEqual([':android:assembleDebug'])
   })
+  test('build: false turns release builds off too', () => {
+    expect(targetCommands(root, gradle(false), 'client', 'build', { release: 'aab' })).toBeUndefined()
+    expect(
+      targetCommands(root, gradle({ run: false }), 'client', 'build', { release: 'aab' }),
+    ).toBeUndefined()
+  })
   test('build.release can be a shell command', () => {
     const c = gradle({ release: 'make release' })
     expect(targetCommands(root, c, 'client', 'build', { release: 'aab' })![0]!.cmd).toEqual([

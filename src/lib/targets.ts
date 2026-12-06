@@ -459,6 +459,8 @@ export function targetCommands(
   const spec = verbSpec(t, verb)
   // A release build is the kind's, whatever the debug `build` says, unless `build.release` names one.
   const releasing = !!opts.release && verb === 'build' && NATIVE_KINDS.includes(t.kind)
+  // `build: false` turns the target's build off, release builds included.
+  if (releasing && spec.run === false) return undefined
   const value = scoped ? undefined : releasing ? spec.release : spec.run
   if (value === false) return undefined
   const cmds =
