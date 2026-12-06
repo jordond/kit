@@ -10,6 +10,7 @@ kit agents sync            # AGENTS.md block + CLAUDE.md import
 kit agents sync --hooks    # and the Claude Code hook
 kit agents guide           # the block on stdout
 kit agents migrate         # a prompt for an agent to move this repo onto kit
+kit agents upgrade         # a prompt for an agent to apply the changelog since the last kit upgrade
 kit init --agents          # write the guide during init; --hooks adds the hook too
 ```
 
@@ -110,3 +111,27 @@ tool pins. Past 60 findings it gives a count. kit goes in `.kit/` when `.kit/pac
 Kotlin toolchain project without a root `package.json`. In a repo that already has a config, the prompt
 names its targets and says to extend it; a config that does not load stops this command like any other,
 so fix it first (`kit config` lists the problems).
+
+## Upgrading
+
+Each kit release ships its `CHANGELOG.md` in the package. `kit agents upgrade` prints a prompt that
+hands an agent the entries between the version the repo was on and the one it is on now, and has it
+apply them:
+
+```sh
+kit upgrade && claude "$(kit agents upgrade)"   # a repo on a kit without the command
+claude "$(kit agents upgrade)"                  # one step, once the pinned kit has it
+kit agents upgrade --since 0.19.0 --json       # { prompt, facts }
+```
+
+The start is `--since`, else the kit pin committed at HEAD when `kit upgrade` moved it in the working
+tree; the end is `--to`, else the running kit. With the pin unchanged and a newer release on npm, the
+command runs `kit upgrade` itself and starts the new copy for the prompt (`--dry-run` only prints that);
+with nothing newer it says so and exits 0 (`--json`: `{ ok: true, from, to, entries: [] }`).
+
+The prompt carries the entries as written, lists the repo's own overrides (`.kit/commands` files and
+whether each sets `override: true`, targets with `kind: 'custom'` or a verb override), and has the agent
+apply the entries that touch the repo (Breaking is mandatory), remove workarounds a release now covers,
+run `kit agents sync`, `kit doctor` and `kit check`, then report per entry and name each workaround that
+stays as a gap in kit, with `file:line` evidence. It stops for your approval before committing.
+Every release's section is also the body of its GitHub Release.

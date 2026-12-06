@@ -18,6 +18,10 @@ jobs:
     name: Publish to npm
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # contents: write is for the GitHub Release at the end; the workflow default stays read.
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Tag must equal the package.json version
@@ -69,11 +73,17 @@ jobs:
       - name: Packed tarball test
         run: bun run test:pack
 
+      # Fails without a `## <version> (` heading; writes that section for the GitHub Release.
+      - name: Changelog has this version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bun scripts/changelog-section.ts "${TAG#v}" "$RUNNER_TEMP/release-notes.md"
+
       - name: Check the tarball contents
         run: |
           # npm <12 prints an array, npm 12 an object keyed by package name.
           npm pack --dry-run --json | jq '[if type == "array" then .[0] else .[] end | .files[].path]' > pack.json
-          for f in bin/kit dist/cli.js dist/index.js dist/index.d.ts dist/shots-editor/index.html fastlane/Fastfile fastlane/Gemfile.lock; do
+          for f in bin/kit dist/cli.js dist/index.js dist/index.d.ts dist/shots-editor/index.html fastlane/Fastfile fastlane/Gemfile.lock CHANGELOG.md; do
             jq -e --arg f "$f" 'index($f)' pack.json > /dev/null \
               || { echo "::error::$f is missing from the tarball"; exit 1; }
           done
@@ -84,3 +94,9 @@ jobs:
       # Trusted publisher on npmjs.com: GitHub Actions, jordond/kit, release.yml. Provenance is automatic.
       - name: Publish
         run: npm publish --access public
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag

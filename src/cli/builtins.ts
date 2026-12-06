@@ -456,6 +456,12 @@ export const builtins: BuiltinEntry[] = [
     load: () => import('../commands/agents/migrate'),
   },
   {
+    path: ['agents', 'upgrade'],
+    description: 'Print a prompt for a coding agent to apply the kit changelog since the last upgrade',
+    group: 'Setup',
+    load: () => import('../commands/agents/upgrade'),
+  },
+  {
     path: ['deps'],
     description: 'List or update npm dependencies (catalog-aware)',
     group: 'Setup',
