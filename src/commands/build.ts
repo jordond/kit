@@ -32,6 +32,7 @@ export default defineCommand({
   examples: 'kit build\nkit build api admin\nkit build -m core -p jvm\nkit build client --release',
   async run(ctx) {
     const { runVerb } = await import('./_verb')
+    const { unsignedSimulatorEnv, wantsUnsignedSimulator } = await import('../lib/ios-unsigned')
     if (ctx.args.release && ctx.args.apk) {
       throw new KitError('--release and --apk build different artifacts; pick one', undefined, ExitCode.usage)
     }
@@ -59,14 +60,19 @@ export default defineCommand({
       verbs: ['build'],
       targets: scope.targets,
       plan: { release, ...scope.plan },
+      // CI compiling for an iOS simulator needs no signature: see `wantsUnsignedSimulator`.
+      kotlinEnv: wantsUnsignedSimulator(scope.plan?.platforms) ? () => unsignedSimulatorEnv() : undefined,
     })
     if (release && !ctx.flags.dryRun && !ctx.flags.json && !process.exitCode) {
       const { requireProject } = await import('../cli/command')
-      const { gradleReleaseArtifact } = await import('../lib/release-artifact')
+      const { copyReleaseArtifact, gradleReleaseArtifact } = await import('../lib/release-artifact')
       const { root, config } = requireProject(ctx)
       const t = releaseTarget ? config.targets[releaseTarget] : undefined
       const path = t?.kind === 'gradle' ? gradleReleaseArtifact(root, config, release) : undefined
       if (path) ctx.log.info(`release artifact: ${path}`)
+      // `release.android.artifact`: a named copy, since Gradle writes the same file name every build.
+      const copy = path ? copyReleaseArtifact(root, config, path, release) : undefined
+      if (copy) ctx.log.info(`release artifact copy: ${copy}`)
     }
   },
 })

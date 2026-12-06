@@ -41,6 +41,15 @@ export default defineConfig({
 there is no reason to call the wrapper directly: see [Modules and platforms](CONFIG.md#modules-and-platforms).
 [Coding agents](agents.md) covers telling an agent so.
 
+**Unsigned simulator compiles in CI.** With `CI` set to `true` or `1`, `kit build -p iosSimulatorArm64` (any
+`-p` that is only iOS simulator platforms) on a `kotlin` target sets `XCODE_XCCONFIG_FILE` for that command to a
+temporary xcconfig containing `CODE_SIGNING_ALLOWED = NO`, after an `#include` of the xcconfig the environment
+already named. A runner has no signing identity, and an Xcode project on Automatic signing with entitlements
+cannot sign without one. A repo's own CI step that writes `CODE_SIGNING_ALLOWED = NO` into an xcconfig and exports
+it before `kit build app -p iosSimulatorArm64` is therefore unnecessary. A heap line
+in that same xcconfig stays the repo's: kit does not set them, and an xcconfig you export is still
+included. Only `kit build` does this: `kit app build` and `kit qa` run the app, which needs its entitlements.
+
 The toolchain (0.13.0) does not count the app module's `res/`, `assets/`, `jniLibs/`, `src/AndroidManifest.xml`
 or `proguard-rules.pro` as inputs of the APK task (`buildAndroid<Variant>`). It reruns only when compiled code
 changes, so an edit to just those files reports success and keeps the old APK. `kit build`,

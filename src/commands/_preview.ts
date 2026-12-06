@@ -82,7 +82,7 @@ async function commentOnPr(
 export async function runPreview(
   ctx: Ctx,
   names: string[],
-  opts: { env?: string; comment: boolean },
+  opts: { env?: string; comment: boolean; install?: () => Promise<void> },
 ): Promise<void> {
   const { root, config } = requireProject(ctx)
   if (names.length !== 1) {
@@ -128,6 +128,10 @@ export async function runPreview(
     title: `kit ${args.join(' ')}`,
     cmd: [...self, ...args, ...(ctx.flags.yes ? ['--yes'] : [])],
   }))
+
+  // Everything above only reads the config: a bad --env or a target with no preview fails before
+  // the install touches node_modules.
+  await opts.install?.()
 
   if (ctx.flags.dryRun) {
     const plan = [

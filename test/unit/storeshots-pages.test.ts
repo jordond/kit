@@ -2,8 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseConfig } from '../../src/config/load'
 import { KitError } from '../../src/lib/errors'
+import { encodePng, imageInfo } from '../../src/lib/image/png'
 import {
+  checkedPage,
   checkSources,
   type PageJob,
   planPages,
@@ -205,5 +208,41 @@ describe('output rules', () => {
     expect(config(() => checkSources(root, [job('art/none.html')])).message).toContain('no HTML file')
     expect(config(() => checkSources(root, [job('art/out.html')])).exitCode).toBe(3)
     expect(config(() => checkSources(root, [job('../outside.txt')])).exitCode).toBe(3)
+  })
+})
+
+describe('downscale', () => {
+  const parse = (p: object) =>
+    parseConfig({ name: 'app', targets: {}, shots: { pages: [{ name: 'og', file: 'a.html', ...p }] } }).result
+
+  test('plans the output size into the default file name and the job', () => {
+    const job = planPages(
+      '/repo',
+      shots([{ ...page, width: 2400, height: 1260, downscale: 2 }]),
+      [],
+      undefined,
+    )[0]!
+    expect(job.target).toBe('/repo/build/shots-pages/header-1200x630.png')
+    expect(job.downscale).toBe(2)
+  })
+
+  test('the config needs 2 to 4 and an even division', () => {
+    expect(parse({ width: 2400, height: 1260, downscale: 2 }).success).toBe(true)
+    expect(parse({ width: 2400, height: 1260, downscale: 1 }).success).toBe(false)
+    expect(parse({ width: 2400, height: 1260, downscale: 5 }).success).toBe(false)
+    const bad = parse({ width: 2400, height: 1261, scale: 1, downscale: 2 })
+    expect(bad.success).toBe(false)
+    if (!bad.success)
+      expect(bad.error.issues.map((i) => i.message).join()).toContain('multiple of the downscale 2')
+  })
+
+  test('a checked page is shrunk to an RGB PNG of the output size, same bytes every time', () => {
+    const rgba = new Uint8Array(4 * 4 * 4)
+    for (let i = 0; i < 16; i++) rgba.set(i % 2 ? [0, 0, 0, 255] : [255, 255, 255, 255], i * 4)
+    const shot = encodePng(4, 4, rgba)
+    const job = { name: 'x', source: '', width: 4, height: 4, scale: 1, background: '#ffffff', downscale: 2 }
+    const out = checkedPage(job, shot)
+    expect(imageInfo(out)).toEqual({ format: 'png', width: 2, height: 2, alpha: false })
+    expect(Array.from(checkedPage(job, shot))).toEqual(Array.from(out))
   })
 })

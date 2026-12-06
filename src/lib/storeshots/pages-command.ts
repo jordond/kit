@@ -30,8 +30,8 @@ function requireChrome(): string {
 const rel = (root: string, job: PageJob): RenderedPage => ({
   name: job.name,
   file: job.target.startsWith(`${root}/`) ? job.target.slice(root.length + 1) : job.target,
-  width: job.width,
-  height: job.height,
+  width: job.width / (job.downscale ?? 1),
+  height: job.height / (job.downscale ?? 1),
 })
 
 /** `kit shots pages`: render the pages, then report (or print the `--json` document). */
