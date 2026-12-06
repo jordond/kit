@@ -3,6 +3,7 @@ import { join, relative, resolve } from 'node:path'
 import type { CommandValue, Kind, KitConfig, TargetConfig, Verb } from '../config/schema'
 import { ExitCode, KitError } from './errors'
 import { ignoredPaths } from './git'
+import { log } from './log'
 import { isKitTarget, kitTargetCommands, kitTargetOwns } from './kit-target'
 import { MAESTRO_GROUP, maestroLintGroup } from './maestro/lint'
 import {
@@ -294,6 +295,8 @@ function fromValue(c: Ctx, value: string | string[], cwd: string, target?: Targe
 function script(c: Ctx, dir: string, pm: PackageManager, name: string): PlannedCommand[] {
   // A workspace command for the verb already covers every target: no script-first default.
   if (SCRIPT_VERBS.includes(name as Verb) && workspaceCovers(c, name as Verb)) return []
+  // A package script takes no file list: under --staged it would run (and rewrite) the whole target.
+  if ((name === 'lint' || name === 'format') && c.opts.staged) return []
   const scripts = packageScripts(dir)
   if (!scripts?.[name]) return []
   const extra = c.opts.extra ?? []
@@ -490,6 +493,11 @@ export function targetCommands(
   const cmds =
     value !== undefined ? fromValue(c, value, resolve(root, t.dir), t) : kindDefault(c, name, t, verb)
   if (!cmds?.length) return undefined
+  if (releasing && !scoped && spec.release === undefined && spec.run !== undefined) {
+    log.warn(
+      `${name}: --release runs ${cmds.map((x) => x.title).join(', ')}, not targets.${name}.build; set build.release to change it`,
+    )
+  }
   if (opts.env) for (const cmd of cmds) cmd.env = { ...cmd.env, KIT_ENV: opts.env }
   if (spec.mute) for (const cmd of cmds) cmd.mute = spec.mute
   return cmds

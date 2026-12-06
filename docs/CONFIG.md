@@ -176,13 +176,16 @@ it with the declared commands. See [Checking the commands](commands.md#checking-
 - `mute` is a regular expression source, or a list of them: child-output lines that match are dropped
   from the step tree, failure output and `--json`, as `ctx.builtin(…, { mute })` does
   ([Commands](commands.md)). `test: { mute: 'built with -gmodules' }`. In `kit dev` and `kit deploy` the
-  lines are filtered before they print; a muted `kit dev` of one target is prefixed like several.
+  lines are filtered before they print; a muted `kit dev` of one target is prefixed like several. A muted `deploy` or `dev` runs without an
+  attached terminal (stdin is not forwarded, stderr is folded into the filtered stream), so a command that
+  prompts can't be answered: mute only commands that run unattended. Each entry must be non-empty.
 
 **`build.release`.** `kit build <target> --release` (and `--apk`) on a `gradle` or `kotlin` target runs the
 kind's release build, whatever `build` says: a debug `build: ':android:assembleDebug'` stays the debug
 build. `build: { release: '<task or command>' }` names the release build instead. A successful `gradle`
 release build prints the newest `outputs/bundle/release/*.aab` (`apk/release/*.apk` for `--apk`) under the
-release module.
+release module. A `--release` run of a target whose `build` is set and has no `build.release` warns on
+stderr that `build` was not run.
 
 **`--env`.** With `envs` declared, `kit dev api --env staging` passes the env to the kind's default
 command and sets `KIT_ENV` for every command of that target. An unknown env is a usage error.

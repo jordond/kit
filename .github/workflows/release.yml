@@ -74,7 +74,7 @@ jobs:
       - name: Packed tarball test
         run: bun run test:pack
 
-      # Fails without a `## <version> (` heading; writes that section for the GitHub Release.
+      # Fails without a `## <version> (` heading; only checks (the section goes to /dev/null).
       - name: Changelog has this version
         env:
           TAG: ${{ github.ref_name }}
