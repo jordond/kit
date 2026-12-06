@@ -33,7 +33,7 @@ export function parseChangelog(text: string): ChangelogSection[] {
     if (m) {
       close()
       current = { version: m[1]!, date: m[2]!, lines: [line] }
-    } else if (/^## /.test(line)) {
+    } else if (line.startsWith('## ')) {
       // Some other level-2 heading ends the section without starting one.
       close()
       current = undefined

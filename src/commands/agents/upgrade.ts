@@ -49,7 +49,8 @@ export default defineCommand({
     const toArg = version('to', ctx.args.to)
 
     const repo = repoKit(root)
-    if (!repo) throw new KitError('No package.json pins kit here', 'Run it in a repo that uses kit', ExitCode.config)
+    if (!repo)
+      throw new KitError('No package.json pins kit here', 'Run it in a repo that uses kit', ExitCode.config)
     const working = pinVersion(repo.range)
     if (!working) {
       throw new KitError(
@@ -94,7 +95,11 @@ export default defineCommand({
       // Progress goes to stderr: stdout is the prompt.
       const code = await runToStderr(kitArgv('upgrade', ...(toArg ? [toArg] : [])), { cwd: root })
       if (code !== 0) {
-        throw new KitError(`kit upgrade failed (exit ${code})`, 'Fix that, then run this again', ExitCode.failed)
+        throw new KitError(
+          `kit upgrade failed (exit ${code})`,
+          'Fix that, then run this again',
+          ExitCode.failed,
+        )
       }
       // The install replaced the copy in node_modules; the running one is the old kit. Start the new.
       const next = repoKit(root)?.installed
@@ -113,7 +118,8 @@ export default defineCommand({
       return
     }
 
-    if (ctx.flags.dryRun) ctx.log.dim('--dry-run only applies when the pin has not moved; printing the prompt')
+    if (ctx.flags.dryRun)
+      ctx.log.dim('--dry-run only applies when the pin has not moved; printing the prompt')
     const changelog = readKitChangelog()
     if (changelog === undefined) {
       throw new KitError(

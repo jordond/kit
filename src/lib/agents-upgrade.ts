@@ -66,7 +66,8 @@ export type UpgradePlan =
  * release newer than it means this command runs the upgrade itself.
  */
 export function planUpgrade(input: PlanInput): UpgradePlan {
-  const from = input.since ?? (input.committed && input.committed !== input.working ? input.committed : undefined)
+  const from =
+    input.since ?? (input.committed && input.committed !== input.working ? input.committed : undefined)
   if (from !== undefined) {
     return compareVersions(from, input.to) >= 0
       ? { action: 'nothing', version: from }
@@ -133,13 +134,17 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[]):
     : `The changelog has no entry between ${from} and ${to}. Read \`git log v${from}..v${to}\` in https://github.com/jordond/kit instead.`
 
   const commandList = overrides.commands.length
-    ? overrides.commands.map((c) => `- \`${c.path}\`${c.override ? ' (`override: true`: replaces a built-in)' : ''}`)
+    ? overrides.commands.map(
+        (c) => `- \`${c.path}\`${c.override ? ' (`override: true`: replaces a built-in)' : ''}`,
+      )
     : ['- none']
   const targetList = overrides.targets.length
     ? overrides.targets.map(
         (t) =>
-          `- target \`${t.name}\`${t.custom ? ': `kind: \'custom\'`' : ''}${
-            t.verbs.length ? `${t.custom ? ', ' : ': '}verb overrides ${t.verbs.map((v) => `\`${v}\``).join(', ')}` : ''
+          `- target \`${t.name}\`${t.custom ? ": `kind: 'custom'`" : ''}${
+            t.verbs.length
+              ? `${t.custom ? ', ' : ': '}verb overrides ${t.verbs.map((v) => `\`${v}\``).join(', ')}`
+              : ''
           }`,
       )
     : ['- none']
@@ -177,11 +182,11 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[]):
     '',
     '- what changed for each entry, by version, and which entries did not touch this repo;',
     '- what you removed because a release now covers it;',
-    "- each workaround that stays because kit still lacks something, as a kit gap: what the repo does by hand, what kit would need to do instead, and the evidence as `file:line`, so it can be filed against kit.",
+    '- each workaround that stays because kit still lacks something, as a kit gap: what the repo does by hand, what kit would need to do instead, and the evidence as `file:line`, so it can be filed against kit.',
     '',
     '## Rules',
     '',
-    '- Stop for the user\'s approval before you commit: show the diff summary and the report, then wait.',
+    "- Stop for the user's approval before you commit: show the diff summary and the report, then wait.",
     '- Behaviour stays the same. Do not deploy, release, push or rewrite history.',
     '- Config is values only; look a key up before writing it (an unknown key is dropped with a warning).',
     '',

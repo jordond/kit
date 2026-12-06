@@ -13,7 +13,9 @@ if (!version) {
 }
 const section = sectionFor(readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8'), version)
 if (!section) {
-  console.error(`::error::CHANGELOG.md has no "## ${version} (" section; add the release notes before tagging.`)
+  console.error(
+    `::error::CHANGELOG.md has no "## ${version} (" section; add the release notes before tagging.`,
+  )
   process.exit(1)
 }
 if (out) writeFileSync(out, `${section.markdown}\n`)
