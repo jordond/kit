@@ -252,6 +252,16 @@ before it.
   anything else (an Android application's `testDebugUnitTest`), pass the task: `kit gradle :app:testDebugUnitTest`.
 - Neither flag combines with `--release` or `--apk`.
 
+#### Test lists on other hosts
+
+A `gradle` target's `test` may be a list of Gradle tasks shared with CI. Where the host is not macOS, kit
+drops the Apple tasks with an explicit architecture (`iosSimulatorArm64Test`, `iosX64Test`,
+`iosArm64Test`, `macosArm64Test`, `macosX64Test`, and the tvOS and watchOS equivalents) and runs the
+rest. It prints `<target>: skipped <tasks> (<reason>)` on stderr, and `--json` lists them under `skipped`
+(`{ target, tasks, reason }`). If every task is dropped, the target's test is skipped. On macOS the list
+runs whole. Aggregates (`iosTest`, `allTests`), command strings, the default `test`, and an explicit `-p`
+are never filtered.
+
 ## `workspace`
 
 Repo-wide commands, run from the repo root. Use it for tools that cover the whole tree (Biome, `tsc -b`).
