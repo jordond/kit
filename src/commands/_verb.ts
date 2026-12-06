@@ -3,6 +3,7 @@ import pc from 'picocolors'
 import { type KitContext, requireProject } from '../cli/command'
 import type { KitConfig, Verb } from '../config/schema'
 import { ExitCode, KitError } from '../lib/errors'
+import type { Skipped } from '../lib/gradle-tests'
 import { emitJson, log } from '../lib/log'
 import { commandStep, printTimings, runSteps, type StepGroup, summarize } from '../lib/steps'
 import {
@@ -118,13 +119,19 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
         ...(affected.reason ? { reason: affected.reason } : {}),
       }
     : {}
+  const skipped: Skipped[] = []
   const groups = planVerbs(root, config, v.verbs, {
     ...v.plan,
+    skipped,
     targets: names,
     extra: ctx.rest,
     affected: affected?.files,
     yes: !!ctx.flags.yes,
   })
+  // Tasks the host cannot run are left out, never silently.
+  if (!ctx.flags.json && !ctx.flags.quiet) {
+    for (const s of skipped) log.dim(`${s.target}: skipped ${s.tasks.join(', ')} (${s.reason})`)
+  }
   const unchanged = affected?.files?.length === 0
   if (affected && !unchanged && !ctx.flags.json && !ctx.flags.quiet) {
     log.step(
@@ -134,11 +141,12 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
 
   if (ctx.flags.dryRun) {
     if (unchanged && !ctx.flags.json) log.info(`${v.name}: nothing affected since ${affected?.base}`)
-    else printPlan(root, groups, ctx, selection)
+    else printPlan(root, groups, ctx, { ...selection, ...(skipped.length ? { skipped } : {}) })
     return
   }
   if (!groups.length) {
-    if (ctx.flags.json) emitJson({ verb: v.name, ok: true, steps: [], ...selection })
+    if (ctx.flags.json)
+      emitJson({ verb: v.name, ok: true, steps: [], ...selection, ...(skipped.length ? { skipped } : {}) })
     else if (unchanged) log.info(`${v.name}: nothing affected since ${affected?.base}`)
     else log.warn(`Nothing to ${v.name}${names.length ? ` for ${names.join(', ')}` : ''}`)
     return
@@ -163,6 +171,7 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
       ok: code === 0,
       ms: Math.round(performance.now() - started),
       ...selection,
+      ...(skipped.length ? { skipped } : {}),
       steps: results.map((r) => ({
         target: r.group,
         title: r.title,

@@ -14,6 +14,7 @@ import {
   pmExec,
   runScript,
 } from './pm'
+import { currentHost, type Host, type Skipped, dropUnrunnable } from './gradle-tests'
 import { kitArgv, shell } from './proc'
 import { releaseAndroidModule, resolveModule } from './module'
 
@@ -72,6 +73,10 @@ export interface PlanOptions {
   modules?: string[]
   /** `--platform`: platforms of the native build (`jvm`, `android`, `iosSimulatorArm64`). */
   platforms?: string[]
+  /** Host the plan runs on; the machine by default. Apple test tasks are dropped off macOS. */
+  host?: Host
+  /** Collects the configured test tasks left out because the host cannot run them. */
+  skipped?: Skipped[]
 }
 
 /** Kinds that take `--module` and `--platform`. */
@@ -485,8 +490,14 @@ export function targetCommands(
   const releasing = !!opts.release && verb === 'build' && NATIVE_KINDS.includes(t.kind)
   // `build: false` turns the target's build off, release builds included.
   if (releasing && spec.run === false) return undefined
-  const value = scoped ? undefined : releasing ? spec.release : spec.run
+  let value = scoped ? undefined : releasing ? spec.release : spec.run
   if (value === false) return undefined
+  // A configured list of Gradle tasks keeps only what this host can run (Apple targets off macOS).
+  if (value !== undefined && t.kind === 'gradle' && verb === 'test') {
+    const kept = dropUnrunnable(list(value), opts.host ?? currentHost(), name, opts.skipped)
+    if (!kept.length) return undefined
+    value = kept
+  }
   const cmds =
     value !== undefined ? fromValue(c, value, resolve(root, t.dir), t) : kindDefault(c, name, t, verb)
   if (!cmds?.length) return undefined
