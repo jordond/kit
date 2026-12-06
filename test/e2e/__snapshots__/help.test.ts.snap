@@ -26,6 +26,7 @@ Quality
   format      Format every target
   typecheck   Typecheck every target
   check       Lint and typecheck every target
+  affected    Print the targets a change affects (runs nothing)
   codegen     Run code generation; --check fails on uncommitted output
   test        Run the test suites
   qa          Run the Maestro flows on a device: build, install, fixture, flows
@@ -380,6 +381,33 @@ Options
       --bail           Stop at the first failure
       --kind <string>  worker | vite | astro | package | docker | custom
       --dir <string>   Target directory, relative to the repo root
+
+"
+`;
+
+exports[`help kit affected --help 1`] = `
+"Print the targets a change affects (runs nothing)
+
+Usage
+  kit affected [options]
+
+Examples
+  kit affected
+  kit affected --base origin/develop --json
+  kit affected client --github-output
+
+Options
+  -h, --help           Show help
+  -V, --version        Show kit version
+      --json           Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run        Plan and run read-only steps; skip mutations
+  -y, --yes            Accept confirmations (never skips prod)
+  -v, --verbose        Stream all child output
+  -q, --quiet          Errors and summary only
+      --bail           Stop at the first failure
+      --base <string>  Ref to compare against (default: origin/<default branch>, then main)
+      --staged         Only the staged files; a file no target claims selects none
+      --github-output  Append affected=<json array> and <target>=true|false to $GITHUB_OUTPUT
 
 "
 `;

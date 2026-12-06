@@ -38,6 +38,43 @@ workflows) affects every target, and the workspace commands run whenever anythin
 none (the workspace commands still get it), so pre-commit hooks stay fast.
 `--json` adds `affected` (the target names) and `base`.
 
+### `kit affected`
+
+`kit affected [targets...] [--base <ref>] [--staged] [--json] [--github-output]` prints the targets a change
+affects and runs nothing, by the rules above: one name per line on stdout, in config order (notes go to
+stderr), exit 0 whether or not anything is affected. Named targets intersect with the affected ones.
+A change no target claims (lockfile, CI, `kit.config.ts`) reports every target. A base that doesn't
+exist, or HEAD being the default base with a clean tree, also reports every target with a warning, as
+`--affected` runs everything; in a shallow clone the warning says to fetch the base. `--staged` uses the
+staged files and, as for the verbs, a file no target claims selects none.
+
+`--json` prints `{ base, affected, all, reasons }`: `all` is the named targets (or every target),
+`reasons` maps each affected target to the changed files behind it (absent with `reason: "base-not-found"`
+or `"head-is-base"`, where nothing picked the targets). `--github-output` also appends `affected=<json array>`
+and `<target>=true|false` for each of `all` to the file `$GITHUB_OUTPUT` names, and fails when it is unset.
+
+```yaml
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      affected: ${{ steps.kit.outputs.affected }}
+      client: ${{ steps.kit.outputs.client }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # the base must be in the clone
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - id: kit
+        run: bunx kit affected --base origin/${{ github.base_ref || 'main' }} --github-output
+  client:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "client changed"
+```
+
 ## Missing installs
 
 In a fresh clone a JS target (`worker`, `vite`, `astro`, `package`, `custom`) has no `node_modules`, and its

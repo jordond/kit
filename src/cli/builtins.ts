@@ -48,6 +48,12 @@ export const builtins: BuiltinEntry[] = [
     load: () => import('../commands/check'),
   },
   {
+    path: ['affected'],
+    description: 'Print the targets a change affects (runs nothing)',
+    group: 'Quality',
+    load: () => import('../commands/affected'),
+  },
+  {
     path: ['codegen'],
     description: 'Run code generation; --check fails on uncommitted output',
     group: 'Quality',
