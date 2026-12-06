@@ -554,6 +554,12 @@ export const configSchema = z
                   .string()
                   .regex(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i, 'Expected #rgb or #rrggbb')
                   .optional(),
+                /**
+                 * Render at width x height, then box-filter down by this integer (2 to 4): the PNG is
+                 * width / downscale by height / downscale, so both must divide evenly. The default file
+                 * name uses that output size.
+                 */
+                downscale: z.number().int().min(2).max(4).optional(),
                 /** The PNG, relative to the repo root; default `build/shots-pages/<name>-<w>x<h>.png`. */
                 out: z.string().min(1).optional(),
               })
@@ -656,6 +662,12 @@ export const configSchema = z
               .optional(),
             /** Store listing dir (supply layout: `<locale>/title.txt`, `<locale>/images/`), relative to the repo root. */
             metadata: z.string().optional(),
+            /**
+             * File-name template for the copy `kit build --release` / `--apk` leaves beside Gradle's
+             * fixed-name artifact: `{name}` (config name), `{version}` (versions.keys.android), `{ext}`
+             * (appended when absent), e.g. `{name}-{version}`.
+             */
+            artifact: z.string().min(1).optional(),
             /**
              * Upload the R8 mapping to Sentry after a release. Toolchain builds only: a Gradle build
              * uploads it with Sentry's Gradle plugin.
@@ -860,6 +872,18 @@ export const configSchema = z
         })
       }
       seen.add(page.name)
+      const down = page.downscale
+      if (down) {
+        for (const key of ['width', 'height'] as const) {
+          if (page[key] % down !== 0) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['shots', 'pages', i, 'downscale'],
+              message: `${key} ${page[key]} is not a multiple of the downscale ${down}`,
+            })
+          }
+        }
+      }
       const scale = page.scale ?? 2
       const narrow = narrowViewport(`page ${page.name}`, page.width, page.height, scale)
       if (narrow !== undefined) {

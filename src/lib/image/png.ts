@@ -328,3 +328,43 @@ export function flattenPng(bytes: Uint8Array, background: string | Rgb): Uint8Ar
   }
   return encodePng(width, height, rgb)
 }
+
+/**
+ * Shrink a PNG by an integer `factor` with a box filter: each output pixel is the rounded mean of
+ * the factor x factor block it covers. Flattens onto `background` first, so the result is an RGB
+ * PNG (no alpha) of `width / factor` by `height / factor`, and the same input gives the same bytes.
+ * Throws a KitError when the size is not a multiple of `factor`, or for the PNGs `flattenPng` cannot read.
+ */
+export function downscalePng(bytes: Uint8Array, factor: number, background: string | Rgb): Uint8Array {
+  if (!Number.isInteger(factor) || factor < 1) throw new KitError(`Cannot downscale by ${factor}`)
+  const flat = flattenPng(bytes, background)
+  const chunks = pngChunks(flat)
+  const { width, height } = pngHeader(chunks)
+  if (width % factor !== 0 || height % factor !== 0) {
+    throw bad(`Cannot downscale a ${width}x${height} PNG by ${factor}: the size is not a multiple of it`)
+  }
+  let raw: Uint8Array
+  try {
+    raw = inflateSync(Buffer.concat(chunks.filter((c) => c.type === 'IDAT').map((c) => c.data)))
+  } catch {
+    throw bad('Invalid PNG: the image data does not inflate')
+  }
+  const px = unfilter(raw, height, width * 3, 3)
+  const [w, h] = [width / factor, height / factor]
+  const out = new Uint8Array(w * h * 3)
+  const area = factor * factor
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        let sum = 0
+        for (let dy = 0; dy < factor; dy++) {
+          for (let dx = 0; dx < factor; dx++) {
+            sum += px[((y * factor + dy) * width + x * factor + dx) * 3 + c]!
+          }
+        }
+        out[(y * w + x) * 3 + c] = Math.round(sum / area)
+      }
+    }
+  }
+  return encodePng(w, h, out)
+}

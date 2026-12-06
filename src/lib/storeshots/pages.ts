@@ -16,7 +16,7 @@ import type { KitConfig } from '../../config/schema'
 import { CHROME_HINT } from '../chrome'
 import { interrupted, onCleanup, trackChild } from '../cleanup'
 import { ExitCode, KitError } from '../errors'
-import { flattenPng, imageInfo, stripPngMetadata } from '../image/png'
+import { downscalePng, flattenPng, imageInfo, stripPngMetadata } from '../image/png'
 import { spawnDetached } from '../proc'
 import { chromeArgv, duration, logTail, OPENER_FILE, openerHtml, reason } from './render'
 import { CONTENT_TYPES, NO_STORE, notFound } from './server'
@@ -89,6 +89,8 @@ export interface ShootJob {
   height: number
   scale: number
   background: string
+  /** Shrink the shot by this integer after the checks; the file is width / downscale by height / downscale. */
+  downscale?: number
   /** How messages name it; default `page <name>`. */
   label?: string
   /** Set for an HTML slide of `kit shots export`. */
@@ -126,8 +128,8 @@ const repoRel = (root: string, file: string): string =>
 /** A path with a dot segment (`.git`, `.env`, `..`) in it. */
 const hasDotSegment = (path: string): boolean => path.split(/[\\/]/).some((part) => part.startsWith('.'))
 
-export const defaultPageFile = (page: Pick<PageConfig, 'name' | 'width' | 'height'>): string =>
-  `${page.name}-${page.width}x${page.height}.png`
+export const defaultPageFile = (page: Pick<PageConfig, 'name' | 'width' | 'height' | 'downscale'>): string =>
+  `${page.name}-${page.width / (page.downscale ?? 1)}x${page.height / (page.downscale ?? 1)}.png`
 
 const configError = (message: string, hint?: string): KitError => new KitError(message, hint, ExitCode.config)
 
@@ -196,6 +198,7 @@ export function planPages(
       height: page.height,
       scale: page.scale ?? DEFAULT_SCALE,
       background: page.background ?? DEFAULT_BACKGROUND,
+      ...(page.downscale ? { downscale: page.downscale } : {}),
       target,
     }
   })
@@ -436,6 +439,13 @@ export function checkedPage(job: ShootJob, bytes: Uint8Array): Uint8Array {
     )
   }
   // No date or text chunk: a run that changes nothing writes the same bytes.
+  if (job.downscale) {
+    try {
+      return downscalePng(bytes, job.downscale, job.background)
+    } catch (e) {
+      throw new KitError(`Cannot downscale the PNG for ${name}: ${reason(e)}`)
+    }
+  }
   if (!info.alpha) return stripPngMetadata(bytes)
   let flat: Uint8Array
   try {
@@ -492,7 +502,13 @@ export async function renderPages(
   const done: RenderedPage[] = []
   await shootPages(jobs, opts, (job, png) => {
     writeAtomic(job.target, png)
-    done.push({ name: job.name, file: repoRel(opts.root, job.target), width: job.width, height: job.height })
+    const d = job.downscale ?? 1
+    done.push({
+      name: job.name,
+      file: repoRel(opts.root, job.target),
+      width: job.width / d,
+      height: job.height / d,
+    })
   })
   return done
 }

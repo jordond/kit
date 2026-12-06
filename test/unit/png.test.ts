@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { KitError } from '../../src/lib/errors'
-import { encodePng, flattenPng, imageInfo, parseHexColor, stripPngMetadata } from '../../src/lib/image/png'
+import {
+  downscalePng,
+  encodePng,
+  flattenPng,
+  imageInfo,
+  parseHexColor,
+  stripPngMetadata,
+} from '../../src/lib/image/png'
 
 const MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
@@ -228,5 +235,28 @@ describe('stripPngMetadata', () => {
 
   test('data that is not a PNG throws', () => {
     expect(() => stripPngMetadata(Uint8Array.from([1, 2, 3]))).toThrow(KitError)
+  })
+})
+
+describe('downscalePng', () => {
+  test('averages each block, rounding, into an RGB PNG of the smaller size', () => {
+    // 4x2 RGB: left block is 0 and 100 (mean 50), right block 255 and 254 (mean 254.5 -> 255).
+    const px = Uint8Array.from([
+      0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 100, 100, 100, 100, 100, 100, 254, 254, 254, 254, 254,
+      254,
+    ])
+    const out = downscalePng(encodePng(4, 2, px), 2, '#fff')
+    expect(imageInfo(out)).toEqual({ format: 'png', width: 2, height: 1, alpha: false })
+    const same = encodePng(2, 1, Uint8Array.from([50, 50, 50, 255, 255, 255]))
+    expect(Array.from(out)).toEqual(Array.from(same))
+  })
+
+  test('flattens alpha onto the background first', () => {
+    const out = downscalePng(encodePng(2, 2, new Uint8Array(16)), 2, '#ff0000')
+    expect(Array.from(out)).toEqual(Array.from(encodePng(1, 1, Uint8Array.from([255, 0, 0]))))
+  })
+
+  test('a size that does not divide throws', () => {
+    expect(() => downscalePng(encodePng(3, 2, new Uint8Array(18)), 2, '#fff')).toThrow(KitError)
   })
 })
