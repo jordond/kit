@@ -417,7 +417,12 @@ export function beforeCommands(config: KitConfig, name: string, verb: Verb): str
  * The `before` steps of `verbs` over `names`, each distinct kit command once, in target order: one
  * run ahead of the verb however many targets declare it.
  */
-export function beforeSteps(config: KitConfig, names: string[], verbs: Verb[], yes = false): PlannedCommand[] {
+export function beforeSteps(
+  config: KitConfig,
+  names: string[],
+  verbs: Verb[],
+  yes = false,
+): PlannedCommand[] {
   const seen = new Set<string>()
   const out: PlannedCommand[] = []
   for (const name of names) {

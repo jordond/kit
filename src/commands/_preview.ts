@@ -113,7 +113,9 @@ export async function runPreview(
   const site = target.kind !== 'worker'
   const build =
     custom !== undefined || site ? (targetCommands(root, config, name, 'build', { env }) ?? []) : []
-  const hasBuild = site ? build.length > 0 : verbSpec(target, 'build').run !== undefined && verbSpec(target, 'build').run !== false
+  const hasBuild = site
+    ? build.length > 0
+    : verbSpec(target, 'build').run !== undefined && verbSpec(target, 'build').run !== false
   if ((custom !== undefined || site) && !hasBuild) {
     throw new KitError(
       `A preview of "${name}" needs targets.${name}.build`,

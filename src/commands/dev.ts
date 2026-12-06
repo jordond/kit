@@ -16,7 +16,8 @@ export default defineCommand({
   async run(ctx) {
     const { relative } = await import('node:path')
     const { requireProject } = await import('../cli/command')
-    const { beforeSteps, installGroup, selectTargets, targetCommands, WORKSPACE } = await import('../lib/targets')
+    const { beforeSteps, installGroup, selectTargets, targetCommands, WORKSPACE } =
+      await import('../lib/targets')
     const { envsFor } = await import('./deploy')
     const { run, runInteractive, runToStderr, shell } = await import('../lib/proc')
     const { interrupted } = await import('../lib/cleanup')

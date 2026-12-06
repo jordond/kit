@@ -377,7 +377,7 @@ Options
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
-      --kind <string>  worker | vite | astro | docker | custom
+      --kind <string>  worker | vite | astro | package | docker | custom
       --dir <string>   Target directory, relative to the repo root
 
 "
