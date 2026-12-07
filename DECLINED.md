@@ -22,3 +22,11 @@ the repo has evidence the reason no longer holds.
   (`dev: './kotlin run -m desktop'`).
 - **Per-target codegen.** `workspace.prepare` runs before lint, typecheck, test and build, and
   `codegen` covers generated files that are checked in.
+- **Gradle parallelism or memory settings for CI** (`org.gradle.workers.max`, heap). They depend on
+  the app and the runner: set them in `gradle.properties`, or in the workflow's `GRADLE_OPTS`.
+- **Tasks the default `test` leaves out** (Kotlin/Native simulator tests, release unit tests). The
+  default runs host tests only; a target that wants more lists its tasks in `test`, which is what
+  the setting is for.
+- **A CI-only subset of a target's verbs.** Run the subset with the flags that exist
+  (`kit test client -p android` runs `testAndroidHostTest` whatever `test` lists), or name the tasks
+  with `kit gradle <tasks>`.

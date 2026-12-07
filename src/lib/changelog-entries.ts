@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { kitDir } from './fastlane'
 import { compareVersions } from './kit-copy'
 
@@ -58,6 +58,14 @@ export function sectionFor(text: string, version: string): ChangelogSection | un
 /** The changelog in the installed package (`dist/cli.js` → `../CHANGELOG.md`; from `src/` the same file). */
 export function kitChangelogPath(): string {
   return join(kitDir(), 'CHANGELOG.md')
+}
+
+/** kit's shipped docs dir, relative to `root` when inside it; undefined when the copy ships none. */
+export function kitDocsDir(root: string): string | undefined {
+  const dir = join(kitDir(), 'docs')
+  if (!existsSync(join(dir, 'CONFIG.md'))) return undefined
+  const rel = relative(root, dir)
+  return rel && !rel.startsWith('..') ? rel : dir
 }
 
 /** The package's list of declined requests (`DECLINED.md`); undefined when the copy ships none. */

@@ -116,6 +116,8 @@ export interface UpgradeFacts {
   /** The manifest that pins kit, repo-relative. */
   manifest: string
   overrides: Overrides
+  /** kit's docs as installed (`node_modules/@jordond/kit/docs`), repo-relative; absent when the copy ships none. */
+  docs?: string
 }
 
 /** The `--json` body of a run with nothing to do. */
@@ -166,7 +168,7 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[], 
   return [
     `# Upgrade this repo from kit ${from} to ${to}`,
     '',
-    `This repository moved from [kit](https://github.com/jordond/kit) ${from} to ${to}. The pin in \`${manifest}\` is already moved and installed (\`kit upgrade\` ran): do not run it again. Your job is to apply what the releases in between changed: config keys, workflows, repo commands, env, release setup. The docs for this release are at ${DOCS}; \`kit <command> --help\` is the reference when you cannot fetch them.`,
+    `This repository moved from [kit](https://github.com/jordond/kit) ${from} to ${to}. The pin in \`${manifest}\` is already moved and installed (\`kit upgrade\` ran): do not run it again. Your job is to apply what the releases in between changed: config keys, workflows, repo commands, env, release setup. The docs for this release ${facts.docs ? `ship with kit at \`${facts.docs}\` (search them before you decide kit lacks something), and are also` : 'are'} at ${DOCS}; \`kit <command> --help\` is the reference when you cannot fetch them.`,
     '',
     '## Changelog',
     '',
@@ -189,7 +191,8 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[], 
     '',
     '1. Read each entry, oldest first. Decide whether it touches this repo: a config key it renames or adds, a workflow input, a `.kit/commands` API, an env variable, the release setup. Apply what does, in this repo. An entry under Breaking is mandatory: the repo does not work on the new release until it is applied.',
     "2. Look for workarounds a new feature now replaces. Check the lists above, every `kind: 'custom'` target, comments that mention kit (`grep -rn -i kit` in config, workflows and scripts), and hand-rolled scripts that duplicate a kit command. Where an entry covers one, remove the workaround and use the feature. Where no entry does, leave it in place and list it under kit gaps in the report.",
-    '3. Run `kit agents sync` if `AGENTS.md` has the kit block, then `kit doctor`, then `kit check`, then the tests of the targets you touched (`kit test <target>`). Fix what they report; do not silence a check to get past it.',
+    '3. Check every gap before you report it, and report only the ones that hold. For an override in the config, remove it in the working tree and compare `kit <verb> <target> --dry-run` before and after: the same commands mean kit already does it, so the override goes. For a hand-written step (a script, a workflow step, an ImageMagick pass), look the behaviour up in the docs and in `kit <command> --help` first. A gap you could not check either way is reported as unchecked, with what you would need to check it.',
+    '4. Run `kit agents sync` if `AGENTS.md` has the kit block, then `kit doctor`, then `kit check`, then the tests of the targets you touched (`kit test <target>`). Fix what they report; do not silence a check to get past it.',
     '',
     '## Report',
     '',

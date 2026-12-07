@@ -31,6 +31,7 @@
     "CHANGELOG.md",
     "DECLINED.md",
     "bin",
+    "docs/*.md",
     "config",
     "dist",
     "fastlane",
