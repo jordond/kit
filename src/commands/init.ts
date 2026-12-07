@@ -57,6 +57,13 @@ export function hookKit(kitDir: string): string {
   return kitDir === '.' ? 'kit' : `./${kitDir}/node_modules/.bin/kit`
 }
 
+/** The line a git hook runs before `kit`, so a clone without kit says how to install it. */
+export function hookGuard(kitDir: string): string {
+  return kitDir === '.'
+    ? 'command -v kit >/dev/null || { echo "kit is not on PATH: run bun add -g @jordond/kit" >&2; exit 1; }'
+    : `test -x ./${kitDir}/node_modules/.bin/kit || { echo "kit is not installed: run bun install --cwd ${kitDir}" >&2; exit 1; }`
+}
+
 export interface InitState {
   root: string
   config: KitConfig | undefined
@@ -648,7 +655,8 @@ export default defineCommand({
         notes.push('.env: fill in the values, then run `kit doctor`')
       } else if (a.kind === 'scaffold') {
         const file = join(kitPackageRoot(), 'templates', scaffoldTemplate(a.scaffold, toolchain))
-        const vars = { bun: Bun.version, kit: hookKit(installDir(root)) }
+        const dir = installDir(root)
+        const vars = { bun: Bun.version, kit: hookKit(dir), kitGuard: hookGuard(dir) }
         writeFileSync(
           join(root, SCAFFOLDS[a.scaffold].file),
           renderTemplate(readFileSync(file, 'utf8'), vars),

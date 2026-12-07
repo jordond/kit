@@ -962,3 +962,5 @@ export function checkCatalogKeys(
   }
   return { id: 'catalog', label, status: 'ok', detail: file }
 }
+
+export { checkLeftovers, emptyGemfile, redundantInstalls, stubPackage } from './leftovers'

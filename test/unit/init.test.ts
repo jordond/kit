@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  hookGuard,
   hookKit,
   type InitState,
   kitPackageRoot,
@@ -274,9 +275,29 @@ describe('templates', () => {
     expect(scaffoldTemplate('lefthook', true)).toBe('lefthook.yml')
     expect(hookKit('.')).toBe('kit')
     expect(hookKit('.kit')).toBe('./.kit/node_modules/.bin/kit')
-    expect(renderTemplate(read('lefthook.yml'), { kit: hookKit('.kit') })).toContain(
-      'run: ./.kit/node_modules/.bin/kit lint --staged --fix',
+    const hook = (dir: string) =>
+      renderTemplate(read('lefthook.yml'), { kit: hookKit(dir), kitGuard: hookGuard(dir) })
+    expect(hook('.kit')).toContain('./.kit/node_modules/.bin/kit lint --staged --fix')
+  })
+
+  test('the lefthook hook guards a missing kit, in both layouts', () => {
+    const template = readFileSync(join(kitPackageRoot(), 'templates/lefthook.yml'), 'utf8')
+    expect(hookGuard('.')).toBe(
+      'command -v kit >/dev/null || { echo "kit is not on PATH: run bun add -g @jordond/kit" >&2; exit 1; }',
     )
+    expect(hookGuard('.kit')).toBe(
+      'test -x ./.kit/node_modules/.bin/kit || { echo "kit is not installed: run bun install --cwd .kit" >&2; exit 1; }',
+    )
+    for (const dir of ['.', '.kit']) {
+      const text = renderTemplate(template, { bun: '1', kit: hookKit(dir), kitGuard: hookGuard(dir) })
+      expect(text).not.toContain('{{')
+      const doc = Bun.YAML.parse(text) as {
+        'pre-commit': { commands: { lint: { run: string; stage_fixed: boolean } } }
+      }
+      const { run } = doc['pre-commit'].commands.lint
+      expect(run).toContain(hookGuard(dir))
+      expect(run).toEndWith(`; ${hookKit(dir)} lint --staged --fix`)
+    }
   })
 
   test('renderTemplate fills known placeholders and leaves the rest', () => {
