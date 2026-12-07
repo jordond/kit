@@ -154,7 +154,7 @@ describe('affected', () => {
     expect(names(['docs/README.md'], c)).toEqual(['api', 'web', 'ui'])
     expect(planVerbs(root, c, ['lint'], { affected: ['packages/shared/README.md'] })).toEqual([])
     // A target with only exclusions does not claim the rest of the repo.
-    expect(touches(root, c.targets.web!, ['bun.lock', 'apps/api/a.ts'])).toBe(false)
+    expect(touches(root, c.targets.web!, ['bun.lock', 'apps/api/a.ts'], c)).toBe(false)
     // Exclusions never apply to the target's own dir.
     expect(names(['apps/api/README.md'], c)).toEqual(['api'])
   })
@@ -165,7 +165,7 @@ describe('affected', () => {
       name: 'x',
       targets: { root: { kind: 'custom', dir: '.' }, any: { kind: 'vite', dir: 'a', paths: ['**'] } },
     })
-    expect(touches(root, c.targets.any!, ['../x.ts'])).toBe(false)
+    expect(touches(root, c.targets.any!, ['../x.ts'], c)).toBe(false)
     expect(names(['../x.ts'], c)).toEqual(['root', 'any'])
   })
   test('a file no target owns (lockfile, CI, root config) affects every target', () => {
@@ -186,10 +186,10 @@ describe('affected', () => {
   })
   test('touches: dir or paths; no files touch nothing', () => {
     const t = shared.targets.api!
-    expect(touches(root, t, ['apps/api/a.ts'])).toBe(true)
-    expect(touches(root, t, ['packages/shared/x.ts'])).toBe(true)
-    expect(touches(root, t, ['packages/other/x.ts'])).toBe(false)
-    expect(touches(root, t, [])).toBe(false)
+    expect(touches(root, t, ['apps/api/a.ts'], shared)).toBe(true)
+    expect(touches(root, t, ['packages/shared/x.ts'], shared)).toBe(true)
+    expect(touches(root, t, ['packages/other/x.ts'], shared)).toBe(false)
+    expect(touches(root, t, [], shared)).toBe(false)
   })
   test('staged: paths select the target too; the file list the tools get is unchanged', () => {
     const c = configSchema.parse({
@@ -402,5 +402,185 @@ describe('workspace verbs replace the script-first default', () => {
     expect(targetCommands(tmp, c, 'a', 'lint')).toBeUndefined()
     expect(targetCommands(tmp, c, 'a', 'typecheck')![0]!.cmd).toEqual(['bun', 'run', 'typecheck'])
     expect(targetCommands(tmp, make({ typecheck: 'tsc -b' }), 'a', 'typecheck')).toBeUndefined()
+  })
+})
+
+describe('affected: workspace dependencies', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'kit-wsaff-'))
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+  const put = (rel: string, data: object) => {
+    mkdirSync(join(tmp, rel), { recursive: true })
+    writeFileSync(join(tmp, rel, 'package.json'), JSON.stringify(data))
+  }
+  put('.', {
+    name: 'root',
+    workspaces: ['apps/*', 'packages/*', '!packages/hidden'],
+    dependencies: { '@x/rootdep': '*' },
+  })
+  writeFileSync(join(tmp, 'bun.lock'), '')
+  put('apps/web', { name: 'web', dependencies: { '@x/ui': 'workspace:*', '@x/rootdep': '*' } })
+  put('apps/api', { name: 'api', devDependencies: { '@x/db': '*' } })
+  put('packages/ui', { name: '@x/ui', dependencies: { '@x/core': 'workspace:*' } })
+  put('packages/core', { name: '@x/core', dependencies: { '@x/ui': 'workspace:*' } })
+  put('packages/db', { name: '@x/db' })
+  put('packages/rootdep', { name: '@x/rootdep' })
+  put('packages/hidden', { name: '@x/hidden' })
+  const make = (affected: unknown, extra: object = {}, web: object = {}) =>
+    configSchema.parse({
+      name: 'x',
+      ...(affected === undefined ? {} : { affected: { dependencies: affected } }),
+      targets: {
+        web: { kind: 'astro', dir: 'apps/web', ...web, ...extra },
+        api: { kind: 'worker', dir: 'apps/api', ...extra },
+      },
+    })
+  const names = (files: string[], c = make(undefined)) => affectedTargets(tmp, c, files)
+  const strict = { affected: { unclaimed: false } }
+
+  test('default: selects exactly what it selected without the feature when no target opts out', () => {
+    for (const f of [
+      'packages/ui/a.ts',
+      'packages/db/a.ts',
+      'packages/rootdep/a.ts',
+      'packages/hidden/a.ts',
+    ]) {
+      expect(names([f])).toEqual(names([f], make(false)))
+      expect(names([f])).toEqual(['web', 'api'])
+    }
+  })
+  test('default: a dependency selects its dependents for unclaimed: false targets, whatever the spec', () => {
+    const c = make(undefined, strict)
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
+    expect(names(['packages/core/a.ts'], c)).toEqual(['web'])
+    // `"@x/db": "*"` is a workspace link too.
+    expect(names(['packages/db/a.ts'], c)).toEqual(['api'])
+    expect(names(['packages/hidden/a.ts'], c)).toEqual([])
+    expect(names(['packages/ui/a.ts'], make(false, strict))).toEqual([])
+  })
+  test("'claim': only dependents are selected, through a cycle and a plain version spec", () => {
+    const c = make('claim')
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
+    expect(names(['packages/core/a.ts'], c)).toEqual(['web'])
+    expect(names(['packages/db/a.ts'], c)).toEqual(['api'])
+  })
+  test("'claim': a package nothing depends on, or the root manifest depends on, selects every target", () => {
+    const c = make('claim')
+    expect(names(['packages/hidden/a.ts'], c)).toEqual(['web', 'api'])
+    expect(names(['packages/rootdep/a.ts'], c)).toEqual(['web', 'api'])
+  })
+  test("'claim': a ! entry in paths still excludes a derived dir", () => {
+    const c = make('claim', {}, { paths: ['!packages/core'] })
+    expect(names(['packages/core/a.ts'], c)).toEqual([])
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
+  })
+  test('false is off', () => {
+    expect(names(['packages/ui/a.ts'], make(false))).toEqual(['web', 'api'])
+    expect(names(['packages/ui/a.ts'], make(false, strict))).toEqual([])
+  })
+  test('--staged selects by derived dirs in every mode but false', () => {
+    for (const mode of [undefined, 'claim'] as const) {
+      const c = make(mode)
+      expect(touches(tmp, c.targets.web!, ['packages/ui/a.ts'], c)).toBe(true)
+      expect(touches(tmp, c.targets.web!, ['packages/db/a.ts'], c)).toBe(false)
+    }
+    const off = make(false)
+    expect(touches(tmp, off.targets.web!, ['packages/ui/a.ts'], off)).toBe(false)
+  })
+  test('a target at the repo root derives nothing', () => {
+    const c = configSchema.parse({
+      name: 'x',
+      affected: { dependencies: 'claim' },
+      targets: { all: { kind: 'custom', dir: '.' }, web: { kind: 'astro', dir: 'apps/web' } },
+    })
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['all', 'web'])
+  })
+})
+
+describe('dev: watch and ready in the schema', () => {
+  const parse = (dev: unknown) =>
+    configSchema.safeParse({ name: 'x', targets: { api: { kind: 'worker', dir: 'api', dev } } })
+
+  test('accepts watch, with and without ready', () => {
+    expect(parse({ watch: 'tsc -w' }).success).toBe(true)
+    expect(parse({ watch: ['a', 'b'], ready: { file: 'dist/x', timeout: 30 } }).success).toBe(true)
+    expect(parse({ run: 'node dist', watch: 'tsc -w', ready: { line: 'done \\d+' } }).success).toBe(true)
+  })
+  test('rejects ready without watch', () => {
+    const r = parse({ ready: { file: 'x' } })
+    expect(r.success).toBe(false)
+    expect(JSON.stringify(r.error?.issues)).toContain('ready needs watch')
+  })
+  test('rejects ready with both or neither of file and line', () => {
+    expect(parse({ watch: 'w', ready: { file: 'x', line: 'y' } }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: {} }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: { timeout: 3 } }).success).toBe(false)
+  })
+  test('rejects a line that is not a regex, a bad timeout and unknown keys', () => {
+    expect(parse({ watch: 'w', ready: { line: '(' } }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: { file: 'x', timeout: 0 } }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: { file: 'x', wait: 1 } }).success).toBe(false)
+  })
+  test('rejects watch with run: false', () => {
+    expect(parse({ run: false, watch: 'w' }).success).toBe(false)
+  })
+  test('other verbs do not take watch', () => {
+    const r = configSchema.safeParse({
+      name: 'x',
+      targets: { api: { kind: 'worker', dir: 'api', build: { watch: 'w' } } },
+    })
+    expect(r.success).toBe(false)
+  })
+})
+
+describe('workspace lint and format with files', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'kit-wsfiles-'))
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+  mkdirSync(join(tmp, 'w'), { recursive: true })
+  writeFileSync(
+    join(tmp, 'w/package.json'),
+    JSON.stringify({ scripts: { lint: 'x', format: 'x', typecheck: 'x' } }),
+  )
+  const make = (workspace: object) =>
+    configSchema.parse({ name: 'x', workspace, targets: { w: { kind: 'vite', dir: 'w' } } })
+  const kt = { run: 'ktlint', files: ['**/*.kt'] }
+  const wsCmds = (c: ReturnType<typeof make>, verb: 'lint' | 'format', staged?: string[]) =>
+    planVerbs(tmp, c, [verb], { staged }).find((g) => g.title === 'workspace')?.commands ?? []
+
+  test('--staged passes only the matching files', () => {
+    const [cmd] = wsCmds(make({ lint: kt }), 'lint', ['a/X.kt', 'w/a.ts', 'b/Y.kt'])
+    expect(cmd!.cmd).toEqual(['sh', '-c', 'ktlint "$@"', 'sh', 'a/X.kt', 'b/Y.kt'])
+  })
+  test('--staged with no matching file skips the command', () => {
+    expect(wsCmds(make({ format: kt }), 'format', ['w/a.ts'])).toEqual([])
+  })
+  test('a root-level Foo.kt matches **/*.kt', () => {
+    const [cmd] = wsCmds(make({ lint: kt }), 'lint', ['Foo.kt'])
+    expect(cmd!.cmd.slice(-1)).toEqual(['Foo.kt'])
+  })
+  test('dirs and ! exclusions work in files', () => {
+    const c = make({ lint: { run: 'tool', files: ['src', '!src/gen'] } })
+    const [cmd] = wsCmds(c, 'lint', ['src/a.ts', 'src/gen/b.ts', 'other/c.ts'])
+    expect(cmd!.cmd.slice(-1)).toEqual(['src/a.ts'])
+  })
+  test('without --staged the command runs as written', () => {
+    const [cmd] = wsCmds(make({ lint: kt }), 'lint')
+    expect(cmd!.cmd).toEqual(['sh', '-c', 'ktlint'])
+  })
+  test('with files the targets keep their own scripts; the string form still silences them', () => {
+    expect(targetCommands(tmp, make({ format: kt }), 'w', 'format')![0]!.cmd).toEqual([
+      'bun',
+      'run',
+      'format',
+    ])
+    expect(targetCommands(tmp, make({ format: 'ktlint -F' }), 'w', 'format')).toBeUndefined()
+    // `{ run }` without `files` is the string form.
+    expect(targetCommands(tmp, make({ format: { run: 'ktlint -F' } }), 'w', 'format')).toBeUndefined()
+  })
+  test('the schema rejects an empty files list and unknown keys', () => {
+    const bad = (lint: unknown) => configSchema.safeParse({ name: 'x', workspace: { lint } }).success
+    expect(bad({ run: 'x', files: [] })).toBe(false)
+    expect(bad({ run: 'x', glob: ['a'] })).toBe(false)
+    expect(bad({ files: ['a'] })).toBe(false)
+    expect(bad({ run: ['a', 'b'], files: ['a'] })).toBe(true)
   })
 })

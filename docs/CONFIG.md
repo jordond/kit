@@ -148,14 +148,14 @@ targets: {
 },
 ```
 
-| Field                                                           | Type                                                                                         | Meaning                                                                                                                                                                                   |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`                                                          | `'gradle' \| 'kotlin' \| 'worker' \| 'vite' \| 'astro' \| 'package' \| 'docker' \| 'custom'` | Picks the default command for each verb                                                                                                                                                   |
-| `dir`                                                           | `string`                                                                                     | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                   |
-| `envs`                                                          | `string[]`                                                                                   | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                               |
-| `paths`                                                         | `string[]`                                                                                   | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`                 |
-| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }`                                                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                           |
-| `afterDeps`                                                     | command                                                                                      | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change) |
+| Field                                                           | Type                                                                                         | Meaning                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`                                                          | `'gradle' \| 'kotlin' \| 'worker' \| 'vite' \| 'astro' \| 'package' \| 'docker' \| 'custom'` | Picks the default command for each verb                                                                                                                                                                                                                                   |
+| `dir`                                                           | `string`                                                                                     | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                                                                                                   |
+| `envs`                                                          | `string[]`                                                                                   | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                                                                                                               |
+| `paths`                                                         | `string[]`                                                                                   | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`. Workspace packages the target depends on are added automatically (see [`affected`](#affected)) |
+| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }` (`dev` also `watch?`, `ready?`)                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                                                                                                           |
+| `afterDeps`                                                     | command                                                                                      | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change)                                                                                 |
 
 **The `kit` target.** A repo with code under `.kit/` (`commands/`, `preflights/` or `test/`) has a
 built-in target named `kit`: `kit check kit` runs `vp lint`, `vp fmt --check` and `tsc --noEmit` there, and
@@ -189,6 +189,12 @@ it with the declared commands. See [Checking the commands](commands.md#checking-
   lines are filtered before they print; a muted `kit dev` of one target is prefixed like several. A muted `deploy` or `dev` runs without an
   attached terminal (stdin is not forwarded, stderr is folded into the filtered stream), so a command that
   prompts can't be answered: mute only commands that run unattended. Each entry must be non-empty.
+- `dev` also takes `watch` and `ready`, for a server that needs a compiler running beside it:
+  `dev: { watch: 'bun run build:watch', ready: { file: 'dist/index.js' } }`. `watch` is a shell command
+  or a list, started first in the target's `dir` (a Gradle task name is not resolved: write
+  `./gradlew …`). `run` stays the kind's default (`wrangler dev`) unless set. `ready` holds `run` back
+  until `file` (relative to `dir`) exists or a watcher prints a line matching `line` (a regex source);
+  `timeout` is in seconds, default 120. See [Dev: `watch` and `ready`](verbs.md#dev-watch-and-ready).
 
 **`build.release`.** `kit build <target> --release` (and `--apk`) on a `gradle` or `kotlin` target runs the
 kind's release build, whatever `build` says: a debug `build: ':android:assembleDebug'` stays the debug
@@ -303,10 +309,10 @@ workspace: {
 },
 ```
 
-| Field                                                           | Type    | Meaning                                                                                  |
-| --------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command | Run for that verb, as a group named `workspace`                                          |
-| `prepare`                                                       | command | Run before `lint`, `typecheck`, `test` and `build` whenever the workspace runs (codegen) |
+| Field                                                           | Type    | Meaning                                                                                         |
+| --------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command | Run for that verb, as a group named `workspace`. `lint` and `format` also take `{ run, files }` |
+| `prepare`                                                       | command | Run before `lint`, `typecheck`, `test` and `build` whenever the workspace runs (codegen)        |
 
 The workspace runs when no target is named, when `workspace` is named (`kit lint workspace`), or when a
 named target is of kind `worker`, `vite`, `astro` or `custom`. With `--staged`, `lint` and `format` get
@@ -315,6 +321,18 @@ the staged files appended. With `--affected`, it runs whenever anything changed.
 A `workspace` verb command also replaces the package-script default of `worker`, `vite`, `astro` and
 `package` targets for that verb (see [Targets](#targets)): no `lint: false` per target is needed. Targets
 that set the verb themselves still run it.
+
+**`{ run, files }`.** `workspace.lint` and `workspace.format` also take `{ run, files }`, for a tool that
+covers some files (ktlint over Kotlin) rather than every target:
+`lint: { run: 'ktlint', files: ['**/*.kt', '!**/build/**'] }`. `run` is a string or list as above; `files`
+are dirs or globs as in a target's `paths`, `!` exclusions included.
+
+- With `--staged`, the command gets only the staged files that match `files` and is skipped when none do.
+  Without `--staged` it runs as written.
+- With `files` set, the command does not replace the package-script default: the targets' own `lint` or
+  `format` scripts run too. A whole-tree workspace tool plus per-target `lint` scripts therefore both run,
+  so set `lint: false` on a target the workspace tool already covers. A string value, or `{ run }` with no
+  `files`, keeps the rule above.
 
 ## `codegen`
 
@@ -345,6 +363,13 @@ codegen: {
   command into `codegen.run`, list the generated files in `outputs`, and drop the workflow's
   `git diff --exit-code` step. Keep the file only with `override: true` when it does more than run the
   generator (it can call `ctx.builtin('codegen')`).
+- `codegen.run` must use the same argv as the repo's types script: the `wrangler types` header embeds
+  its arguments, so a different command writes a different header.
+- `wrangler types` output differs between machines when wrangler reads `.dev.vars` (else `.env*`)
+  beside the wrangler config for the secret names in `Env`. It does not when the wrangler config
+  declares `secrets` (`secrets.required`) or the command passes `--env-file <committed file>`.
+  When a drifted file has a wrangler header and neither is set, `kit codegen --check` says so.
+  The `(hash: …)` in the header is a hash of the generated types, so there is nothing to ignore.
 
 ## `affected`
 
@@ -356,13 +381,32 @@ affected: {
 },
 ```
 
-| Field    | Type     | Meaning                                                                                                     |
-| -------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `ignore` | string[] | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed |
+| Field          | Type                 | Meaning                                                                                                                                                         |
+| -------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ignore`       | string[]             | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed                                                     |
+| `dependencies` | `boolean \| 'claim'` | Default `true`: a change in a workspace package a target depends on also selects it, never fewer targets. `'claim'`: only dependents are selected. `false`: off |
 
 - Without `ignore`, a changed file no target claims (workflow, lockfile, `kit.config.ts`) affects every
   target. List what should not: docs, agent files, workflows that build nothing.
 - `--staged` ignores the list: pre-commit lint and format still see every staged file.
+
+**Workspace dependencies.** For a target below the repo root, kit reads the `workspaces` of its install
+root and finds the workspace packages it depends on: a dependency counts when its name is a workspace
+package, whatever the version spec (`workspace:*`, `*`, a range), and `link:`, `file:` and relative specs
+count too, transitively. `affected.dependencies` says what to do with them:
+
+- `true` (default): a change in a dependency dir also selects the target (`--staged` included, and targets
+  with `affected: { unclaimed: false }`). It is additive: the dir stays unclaimed, so a change there still
+  selects every target as before. No config selects fewer targets than without the feature.
+- `'claim'`: the dirs also count as claimed (like hand-written `paths`), so a change in a package selects
+  only its dependents instead of every target. A package that the install root's own package.json depends
+  on stays unclaimed (every target may reach it through the root), and so does one no target depends on.
+  Blind spots: relative imports into a package, tsconfig `extends`, bundler aliases and `pnpm-workspace.yaml`
+  are not seen; list those packages in `paths`. A target left out here is not tested in CI.
+- `false`: off; selection uses `dir` and written `paths` only.
+
+A `!` entry in `paths` still excludes from derived dirs. Nothing is derived for a target at the repo root
+or for the built-in `kit` target.
 
 A target at the repo root (`dir: '.'`) with at least one positive `paths` entry claims and is affected by
 those paths only, plus any file no target claims, as for every target. Without `paths` it stays affected by
@@ -376,12 +420,18 @@ positive `paths` entry, so `unclaimed: false` there is a config error. kit's own
 too: `kit.config.ts`, the kit pin (`package.json`, or `.kit/package.json`) and its lockfile no longer
 select such a target, so list them in its `paths` when a change to them must run it.
 
+When a change to the kit pin itself must run such a target, list the entry `@jordond/kit` in its `paths`.
+kit adds that entry to the changed files when a line naming `@jordond/kit` changed in the root or
+`.kit/` `package.json` or lockfile (bun.lock, bun.lockb, pnpm-lock.yaml, yarn.lock, package-lock.json);
+a changed `bun.lockb`, or a file the GitHub compare API gives no patch for, counts as changed. Only targets
+listing the entry are selected by it, and it never counts as an unclaimed file. A config where no target lists it is unaffected: the entry is added only when one does. It alone never runs the workspace commands or selects a root target. `--staged` never has it.
+
 ```ts
 targets: {
   app: {
     kind: 'kotlin',
     dir: '.',
-    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml', '.kit/kit.config.ts'],
+    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml', '.kit/kit.config.ts', '@jordond/kit'],
     affected: { unclaimed: false }, // a README or docs change never selects the app
   },
   admin: { kind: 'vite', dir: 'admin' },
@@ -1008,17 +1058,20 @@ The base currency is USD (territory USA, region US).
 
 Beyond types, loading fails (exit 3) when:
 
-| Rule                                                              | Reported at                     |
-| ----------------------------------------------------------------- | ------------------------------- |
-| Both `gradle` and `toolchain` are set                             | `toolchain`                     |
-| A D1 database names a target that does not exist                  | `cloudflare.d1.<key>.target`    |
-| More than one D1 database has `default: true`                     | `cloudflare.d1`                 |
-| A suite extends a suite that is neither configured nor built-in   | `maestro.suites.<name>.extends` |
-| `shots` has no `raw` and there is no `maestro` block              | `shots.raw`                     |
-| A target is named `workspace`                                     | `targets.workspace`             |
-| A service is named after a `kit release` command                  | `release.services.<name>`       |
-| `iap.apple` has no `bundleId` and there is no `release.ios`       | `iap.apple.bundleId`            |
-| `iap.play` has no `packageName` and there is no `release.android` | `iap.play.packageName`          |
+| Rule                                                                                   | Reported at                     |
+| -------------------------------------------------------------------------------------- | ------------------------------- |
+| Both `gradle` and `toolchain` are set                                                  | `toolchain`                     |
+| A D1 database names a target that does not exist                                       | `cloudflare.d1.<key>.target`    |
+| More than one D1 database has `default: true`                                          | `cloudflare.d1`                 |
+| A suite extends a suite that is neither configured nor built-in                        | `maestro.suites.<name>.extends` |
+| `shots` has no `raw` and there is no `maestro` block                                   | `shots.raw`                     |
+| A target is named `workspace`                                                          | `targets.workspace`             |
+| A service is named after a `kit release` command                                       | `release.services.<name>`       |
+| `targets.<name>.dev.ready` without `watch`                                             | `targets.<name>.dev.ready`      |
+| `targets.<name>.dev.watch` with `run: false`                                           | `targets.<name>.dev.watch`      |
+| `dev.ready` sets both or neither of `file` and `line`, or a `line` that is not a regex | `targets.<name>.dev.ready`      |
+| `iap.apple` has no `bundleId` and there is no `release.ios`                            | `iap.apple.bundleId`            |
+| `iap.play` has no `packageName` and there is no `release.android`                      | `iap.play.packageName`          |
 
 Other checks happen when a command needs the value: a missing `app` field with no `release` fallback,
 `--release` builds without `release.android.module`, `release.ios.xcconfig` without `versions.keys.ios`.

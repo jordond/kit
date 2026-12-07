@@ -260,6 +260,10 @@ describe('the kit target commands', () => {
     put({ '.kit/commands/hello.ts': '', '.kit/package.json': '{}', '.kit/node_modules/': '' })
     expect(missingKitTools(root, { workspace: { lint: 'bunx biome check .' } })).toEqual(['typescript'])
     expect(missingKitTools(root, { workspace: { lint: false } })).toEqual(['typescript', 'vite-plus'])
+    // A workspace lint for some files only does not stand in for vite-plus.
+    const some = { workspace: { lint: { run: 'ktlint', files: ['**/*.kt'] } } }
+    expect(missingKitTools(root, some)).toEqual(['typescript', 'vite-plus'])
+    expect(missingKitTools(root, { workspace: { lint: { run: 'biome check' } } })).toEqual(['typescript'])
   })
 
   test('a tool the repo does not have plans nothing, and the hint names the install', () => {

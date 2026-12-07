@@ -6,6 +6,7 @@ import type { KitConfig, TargetConfig, Verb } from '../config/schema'
 import { stripJsonc } from './cloudflare'
 import { kitDir } from './fastlane'
 import { installRoot } from './pm'
+import { workspaceCovers } from './workspace-deps'
 import type { PlannedCommand } from './targets'
 
 /**
@@ -222,7 +223,9 @@ export function kitTool(root: string, tool: KitTool): string | undefined {
  * runs its own linter over the tree, `.kit/` included, does not need vite-plus.
  */
 export function missingKitTools(root: string, config?: Pick<KitConfig, 'workspace'>): string[] {
-  const tools = (Object.keys(KIT_TOOLS) as KitTool[]).filter((t) => t !== 'vp' || !config?.workspace?.lint)
+  const tools = (Object.keys(KIT_TOOLS) as KitTool[]).filter(
+    (t) => t !== 'vp' || !(config && workspaceCovers(config, 'lint')),
+  )
   return tools.filter((t) => !kitTool(root, t)).map((t) => KIT_TOOLS[t])
 }
 

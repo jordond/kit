@@ -55,7 +55,7 @@ export default defineCommand({
       const list = await git.stagedFiles(root)
       files = list
       hit = Object.entries(config.targets)
-        .filter(([, t]) => touches(root, t, list))
+        .filter(([, t]) => touches(root, t, list, config))
         .map(([n]) => n)
     } else {
       const { resolveChanges } = await import('../lib/affected')
@@ -84,7 +84,7 @@ export default defineCommand({
         // --staged selects by `touches` (an unclaimed file selects none); --affected by `affectedTargets`.
         const picked = staged
           ? Object.entries(config.targets)
-              .filter(([, t]) => touches(root, t, [f]))
+              .filter(([, t]) => touches(root, t, [f], config))
               .map(([n]) => n)
           : affectedTargets(root, config, [f])
         for (const n of picked) if (mine.has(n)) (reasons[n] ??= []).push(f)

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import type { KitConfig } from '../config/schema'
 import * as git from './git'
+import { KIT_PACKAGE } from './kitref'
 import { matchesPaths } from './targets'
 
 /** The compare API lists at most this many files; at or past it the list is cut off. */
@@ -78,7 +79,37 @@ export function dropIgnored(root: string, config: KitConfig, files: string[]): s
   return ignore.length ? files.filter((f) => !matchesPaths(root, ignore, f)) : files
 }
 
-type Compared = { files: string[] } | { tooMany: true } | undefined
+/** The files that pin the kit version: the manifest and each package manager's lockfile, at the root and in `.kit/`. */
+const PIN_FILES = [
+  'package.json',
+  'bun.lock',
+  'bun.lockb',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'package-lock.json',
+]
+const PIN_PATHS = [...PIN_FILES, ...PIN_FILES.map((f) => `.kit/${f}`)]
+
+/** Some target lists the `@jordond/kit` entry: only then does a pin change add it to the changed files. */
+const listsKitEntry = (config: KitConfig): boolean =>
+  Object.values(config.targets).some((t) => (t.paths ?? []).includes(KIT_PACKAGE))
+
+/** A changed line (`+`/`-`, diff headers excluded) names the kit package. */
+const namesKit = (lines: string[]): boolean => lines.some((l) => l.includes(KIT_PACKAGE))
+
+/** The pin changed: a pin file is among `files` and a line naming kit changed (a binary lockfile counts as changed). */
+async function gitPinChanged(root: string, fork: string, files: string[]): Promise<boolean> {
+  const pins = files.filter((f) => PIN_PATHS.includes(f))
+  if (!pins.length) return false
+  if (pins.some((f) => f.endsWith('.lockb'))) return true
+  try {
+    return namesKit(await git.changedLines(root, fork, pins))
+  } catch {
+    return true
+  }
+}
+
+type Compared = { files: string[]; patches: Map<string, string | undefined> } | { tooMany: true } | undefined
 
 /** GitHub's compare of `base...head`: the changed files (a move under both paths), or undefined on any failure. */
 async function compare(
@@ -100,11 +131,14 @@ async function compare(
       },
     })
     if (!res.ok) return undefined
-    const body = (await res.json()) as { files?: { filename?: string; previous_filename?: string }[] }
+    const body = (await res.json()) as {
+      files?: { filename?: string; previous_filename?: string; patch?: string }[]
+    }
     if (!Array.isArray(body.files)) return undefined
     if (body.files.length >= COMPARE_FILE_LIMIT) return { tooMany: true }
     const names = body.files.flatMap((x) => [x.filename, x.previous_filename])
-    return { files: [...new Set(names.filter((n): n is string => !!n))].sort() }
+    const patches = new Map(body.files.flatMap((x) => (x.filename ? [[x.filename, x.patch] as const] : [])))
+    return { files: [...new Set(names.filter((n): n is string => !!n))].sort(), patches }
   } catch {
     return undefined
   }
@@ -150,7 +184,11 @@ export async function resolveChanges(
         hint: '  › For push builds pass --base HEAD~1, or the previous release tag',
       }
     }
-    return { base: changed.base, baseSha, source: 'git', files: dropIgnored(root, config, changed.files) }
+    const files = [...dropIgnored(root, config, changed.files)]
+    if (listsKitEntry(config) && (await gitPinChanged(root, changed.fork, changed.files))) {
+      files.push(KIT_PACKAGE)
+    }
+    return { base: changed.base, baseSha, source: 'git', files }
   }
 
   // No base of its own (workflow_dispatch) and no local default base: the payload's default branch.
@@ -175,8 +213,17 @@ export async function resolveChanges(
     }
     if (result) {
       const top = await git.showPrefix(root).catch(() => '')
-      const files = result.files.map((f) => (top ? posix.relative(top, f) : f))
-      return { base: apiBase, baseSha, source: 'github-api', files: dropIgnored(root, config, files) }
+      const rel = (f: string) => (top ? posix.relative(top, f) : f)
+      const all = result.files.map(rel)
+      const files = [...dropIgnored(root, config, all)]
+      // A pin file with no `patch` (binary, or too large for the API) counts as changed.
+      const pin = [...result.patches].some(
+        ([name, patch]) =>
+          PIN_PATHS.includes(rel(name)) &&
+          (patch === undefined || namesKit(patch.split('\n').filter((l) => /^[+-]/.test(l)))),
+      )
+      if (pin && listsKitEntry(config)) files.push(KIT_PACKAGE)
+      return { base: apiBase, baseSha, source: 'github-api', files }
     }
     return {
       base: null,

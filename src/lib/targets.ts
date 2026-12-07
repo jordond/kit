@@ -19,6 +19,8 @@ import { currentHost, type Host, type Skipped, dropUnrunnable } from './gradle-t
 import { kitArgv, shell } from './proc'
 import { gradleCommand, gradleScopedTasks, HOST_TEST_TASK } from './gradle-plan'
 import { releaseAndroidModule, resolveModule } from './module'
+import { KIT_PACKAGE } from './kitref'
+import { targetPaths, workspaceCovers as covers, workspaceFilesOf } from './workspace-deps'
 
 /**
  * Targets and kinds (PLAN §6.4). A kind maps verbs to default commands; any verb on any target can
@@ -293,10 +295,7 @@ function bin(c: Ctx, dir: string, pm: PackageManager, ...args: string[]): Planne
 const SCRIPT_VERBS: readonly Verb[] = ['lint', 'format', 'typecheck', 'test']
 
 /** `workspace.<verb>` is set: the repo-wide command runs the verb for every target. */
-function workspaceCovers(c: Ctx, verb: Verb): boolean {
-  const value = c.config.workspace?.[verb]
-  return value !== undefined && value !== false
-}
+const workspaceCovers = (c: Ctx, verb: Verb): boolean => covers(c.config, verb)
 
 /** Default commands of a kind for a verb. `undefined` when the kind has none. */
 function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): PlannedCommand[] | undefined {
@@ -398,6 +397,10 @@ export interface VerbSpec {
   mute?: RegExp
   /** `build` only: command of a `--release` / `--apk` build. */
   release?: string | string[]
+  /** `dev` only: shell commands started before `run`, in the target dir. */
+  watch?: string[]
+  /** `dev` only: what shows `watch` has produced what `run` needs; `timeout` in seconds. */
+  ready?: { file?: string; line?: string; timeout?: number }
 }
 
 /** One regex out of `mute` sources: a list matches any of them. */
@@ -416,7 +419,9 @@ export function verbSpec(t: TargetConfig, verb: Verb): VerbSpec {
     run: v.run,
     before: v.before ?? [],
     mute: v.mute === undefined ? undefined : muteRegExp(v.mute),
-    release: v.release,
+    release: 'release' in v ? v.release : undefined,
+    watch: 'watch' in v && v.watch !== undefined ? list(v.watch) : undefined,
+    ready: 'ready' in v ? v.ready : undefined,
   }
 }
 
@@ -503,10 +508,16 @@ export function targetCommands(
 function workspaceCommands(c: Ctx, verb: Verb | 'prepare'): PlannedCommand[] {
   const value = c.config.workspace?.[verb]
   if (value === undefined || value === false) return []
-  if (verb === 'prepare') return list(value).map((s) => ({ title: s, cmd: shell(s), cwd: c.root }))
-  const staged = (verb === 'lint' || verb === 'format') && c.opts.staged ? c.opts.staged : []
+  const run = typeof value === 'object' && !Array.isArray(value) ? value.run : value
+  if (verb === 'prepare') return list(run).map((s) => ({ title: s, cmd: shell(s), cwd: c.root }))
+  const files = workspaceFilesOf(value)
+  let staged = (verb === 'lint' || verb === 'format') && c.opts.staged ? c.opts.staged : []
+  if (files && (verb === 'lint' || verb === 'format') && c.opts.staged) {
+    staged = staged.filter((f) => matchesPaths(c.root, files, f))
+    if (!staged.length) return []
+  }
   const withStaged: Ctx = { ...c, opts: { ...c.opts, extra: [...staged, ...(c.opts.extra ?? [])] } }
-  return fromValue(withStaged, value, c.root)
+  return fromValue(withStaged, run, c.root)
 }
 
 /** `file` (repo-relative) is `dir` or under it. An empty `dir` is the repo root: every file. */
@@ -543,12 +554,15 @@ export function matchesPaths(root: string, paths: string[], file: string): boole
  * Whether the target claims `file`: under its `dir` or matched by a positive `paths` entry. A file
  * it claims and then excludes with a `!entry` does not affect it, but is not unowned either.
  */
-function claims(root: string, t: TargetConfig, file: string): boolean {
+function claims(root: string, config: KitConfig, t: TargetConfig, file: string): boolean {
   if (file.startsWith('../')) return false
   // The built-in `kit` target leaves the config and the kit pin unclaimed: they affect every target.
   if (isKitTarget(t)) return kitTargetOwns(file)
   if (pathsOnly(root, t)) return included(root, t.paths ?? [], file)
-  return under(relative(root, resolve(root, t.dir)), file) || included(root, t.paths ?? [], file)
+  return (
+    under(relative(root, resolve(root, t.dir)), file) ||
+    included(root, targetPaths(root, config, t, false).claim, file)
+  )
 }
 
 /** A target at the repo root with a positive `paths` entry: only those paths select and claim it, not its `dir`. */
@@ -561,12 +575,16 @@ function pathsOnly(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>): boolea
  * `paths`. The one selection rule for `--staged` and `--affected`. A file outside the kit root
  * (`../…`) belongs to no target.
  */
-export function touches(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>, files: string[]): boolean {
+export function touches(
+  root: string,
+  t: Pick<TargetConfig, 'dir' | 'paths'>,
+  files: string[],
+  config: KitConfig,
+): boolean {
   const dir = relative(root, resolve(root, t.dir))
   const own = !pathsOnly(root, t)
-  return files.some(
-    (f) => !f.startsWith('../') && ((own && under(dir, f)) || matchesPaths(root, t.paths ?? [], f)),
-  )
+  const paths = targetPaths(root, config, t, isKitTarget(t as TargetConfig)).select
+  return files.some((f) => !f.startsWith('../') && ((own && under(dir, f)) || matchesPaths(root, paths, f)))
 }
 
 /**
@@ -582,10 +600,13 @@ export function affectedTargets(root: string, config: KitConfig, files: string[]
   if (!files.length) return []
   const rootTarget = (t: TargetConfig) => relative(root, resolve(root, t.dir)) === '' && !pathsOnly(root, t)
   const owned = all.filter(([, t]) => !rootTarget(t))
-  const orphan = files.some((f) => !owned.some(([, t]) => claims(root, t, f)))
+  const orphan = files.some((f) => f !== KIT_PACKAGE && !owned.some(([, t]) => claims(root, config, t, f)))
   // A root target without `paths` takes every change, the ones outside the kit root included.
-  const hit = (t: TargetConfig) => (orphan && t.affected?.unclaimed !== false) || touches(root, t, files)
-  return all.filter(([, t]) => hit(t) || rootTarget(t)).map(([n]) => n)
+  const hit = (t: TargetConfig) =>
+    (orphan && t.affected?.unclaimed !== false) || touches(root, t, files, config)
+  // The kit pin entry is no change of its own: it alone selects no root target.
+  const real = files.some((f) => f !== KIT_PACKAGE)
+  return all.filter(([, t]) => (rootTarget(t) ? real : hit(t))).map(([n]) => n)
 }
 
 /**
@@ -604,7 +625,11 @@ export function planVerbs(
   const groups: PlannedGroup[] = []
   const affected = opts.affected && new Set(affectedTargets(root, config, opts.affected))
   // The workspace runs whenever anything changed (or was staged).
-  if (sel.workspace && !(opts.staged && !opts.staged.length) && !(opts.affected && !opts.affected.length)) {
+  if (
+    sel.workspace &&
+    !(opts.staged && !opts.staged.length) &&
+    !(opts.affected && !opts.affected.some((f) => f !== KIT_PACKAGE))
+  ) {
     const commands: PlannedCommand[] = []
     if (verbs.some((v) => PREPARES.includes(v))) commands.push(...workspaceCommands(c, 'prepare'))
     // prepare runs even with no workspace verb command: target steps need the codegen too.
@@ -612,7 +637,7 @@ export function planVerbs(
     if (commands.length) groups.push({ title: WORKSPACE, commands })
   }
   for (const [name, t] of sel.targets) {
-    if (opts.staged && !touches(root, t, opts.staged)) continue
+    if (opts.staged && !touches(root, t, opts.staged, config)) continue
     if (affected && !affected.has(name)) continue
     const commands = verbs.flatMap((v) => targetCommands(root, config, name, v, opts) ?? [])
     if (commands.length) groups.push({ title: name, commands })

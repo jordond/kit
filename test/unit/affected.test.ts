@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configSchema } from '../../src/config/schema'
 import { COMPARE_FILE_LIMIT, dropIgnored, eventBase, resolveChanges } from '../../src/lib/affected'
-import { affectedTargets, touches } from '../../src/lib/targets'
+import { affectedTargets, planVerbs, touches } from '../../src/lib/targets'
 
 const dirs: string[] = []
 const scratch = () => {
@@ -44,7 +44,7 @@ describe('affected.ignore', () => {
     expect(dropIgnored('/r', parse({}), ['a.md'])).toEqual(['a.md'])
   })
   test('--staged is not filtered: touches takes the raw files', () => {
-    expect(touches('/r', config.targets.client!, ['apps/client/README.md'])).toBe(true)
+    expect(touches('/r', config.targets.client!, ['apps/client/README.md'], config)).toBe(true)
   })
 })
 
@@ -99,10 +99,11 @@ describe('root target with paths', () => {
     expect(bad(['mobile']).success).toBe(true)
   })
   test('touches (--staged) uses the same rule', () => {
-    const t = two(['mobile/**']).targets.app!
-    expect(touches('/r', t, ['mobile/a.kt'])).toBe(true)
-    expect(touches('/r', t, ['admin/a.ts'])).toBe(false)
-    expect(touches('/r', two().targets.app!, ['admin/a.ts'])).toBe(true)
+    const c = two(['mobile/**'])
+    const t = c.targets.app!
+    expect(touches('/r', t, ['mobile/a.kt'], c)).toBe(true)
+    expect(touches('/r', t, ['admin/a.ts'], c)).toBe(false)
+    expect(touches('/r', two().targets.app!, ['admin/a.ts'], two())).toBe(true)
   })
 })
 
@@ -287,6 +288,123 @@ describe('resolveChanges', () => {
         fetch: reply({ files: [] }),
       })
       expect(r).toMatchObject({ source: 'git', reason: 'head-is-base' })
+    })
+  })
+})
+
+describe('the kit pin as a changed entry', () => {
+  const config = parse({ targets: { app: { kind: 'vite', dir: 'app', paths: ['@jordond/kit'] } } })
+  const pinned = (kit: string, other = '1') =>
+    JSON.stringify({ dependencies: { '@jordond/kit': kit, left: other } }, null, 2)
+  const repo = () => {
+    const d = scratch()
+    sh(d, 'init', '-q', '-b', 'main')
+    sh(d, 'config', 'user.email', 'k@e.x')
+    sh(d, 'config', 'user.name', 'k')
+    writeFileSync(join(d, 'package.json'), pinned('^0.1.0'))
+    sh(d, 'add', '.')
+    sh(d, 'commit', '-q', '-m', 'one')
+    return d
+  }
+  const run = (d: string) => resolveChanges(d, config, 'HEAD', { env: {} })
+
+  test('git: a changed kit pin line adds the entry', async () => {
+    const d = repo()
+    writeFileSync(join(d, 'package.json'), pinned('^0.2.0'))
+    const r = await run(d)
+    expect(r.files).toEqual(['package.json', '@jordond/kit'])
+    expect(affectedTargets(d, config, r.files!)).toEqual(['app'])
+  })
+  test('git: another dependency changing does not', async () => {
+    const d = repo()
+    writeFileSync(join(d, 'package.json'), pinned('^0.1.0', '2'))
+    expect((await run(d)).files).toEqual(['package.json'])
+  })
+  test('git: a changed bun.lockb counts, a pin file elsewhere does not', async () => {
+    const d = repo()
+    writeFileSync(join(d, 'bun.lockb'), 'x')
+    sh(d, 'add', '.')
+    sh(d, 'commit', '-q', '-m', 'lock')
+    writeFileSync(join(d, 'bun.lockb'), 'y')
+    expect((await run(d)).files).toEqual(['bun.lockb', '@jordond/kit'])
+    const e = repo()
+    mkdirSync(join(e, 'sub'))
+    writeFileSync(join(e, 'sub/package.json'), pinned('^9.0.0'))
+    expect((await run(e)).files).toEqual(['sub/package.json'])
+  })
+  test('without the entry in any paths a pin change adds nothing, ignored or not', async () => {
+    for (const ignore of [[], ['package.json']]) {
+      const plain = parse({
+        affected: { ignore },
+        targets: { app: { kind: 'vite', dir: 'app' } },
+      })
+      const d = repo()
+      writeFileSync(join(d, 'package.json'), pinned('^0.2.0'))
+      const r = await resolveChanges(d, plain, 'HEAD', { env: {} })
+      expect(r.files).toEqual(ignore.length ? [] : ['package.json'])
+    }
+  })
+  test('the entry alone selects its target, not the workspace or a root target', async () => {
+    const c = parse({
+      affected: { ignore: ['package.json'] },
+      targets: {
+        app: { kind: 'vite', dir: 'app', paths: ['@jordond/kit'] },
+        all: { kind: 'custom', dir: '.' },
+        site: { kind: 'vite', dir: 'site' },
+      },
+    })
+    const d = repo()
+    writeFileSync(join(d, 'package.json'), pinned('^0.2.0'))
+    const r = await resolveChanges(d, c, 'HEAD', { env: {} })
+    expect(r.files).toEqual(['@jordond/kit'])
+    expect(affectedTargets(d, c, r.files!)).toEqual(['app'])
+    const groups = planVerbs(d, c, ['lint'], { affected: r.files })
+    expect(groups.map((g) => g.title)).not.toContain('workspace')
+  })
+  test('the entry selects only targets listing it and is never unclaimed', () => {
+    const c = parse({
+      targets: {
+        app: { kind: 'vite', dir: 'app', paths: ['@jordond/kit'] },
+        site: { kind: 'vite', dir: 'site' },
+      },
+    })
+    expect(affectedTargets('/r', c, ['@jordond/kit'])).toEqual(['app'])
+    expect(affectedTargets('/r', c, ['package.json', '@jordond/kit'])).toEqual(['app', 'site'])
+    expect(affectedTargets('/r', c, ['site/a.ts', '@jordond/kit'])).toEqual(['app', 'site'])
+    expect(affectedTargets('/r', c, ['site/a.ts'])).toEqual(['site'])
+    expect(touches('/r', c.targets.site!, ['@jordond/kit'], c)).toBe(false)
+  })
+
+  describe('compare API', () => {
+    const actions = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't' }
+    const missing = 'f'.repeat(40)
+    const reply = (files: object[]) =>
+      (async () => ({ ok: true, json: async () => ({ files }) }) as Response) as unknown as typeof fetch
+    const ask = (files: object[]) =>
+      resolveChanges(repo(), config, missing, { env: actions, fetch: reply(files) })
+
+    test('a patch naming the kit package adds the entry', async () => {
+      const r = await ask([
+        {
+          filename: 'package.json',
+          patch: '@@ -1 +1 @@\n-  "@jordond/kit": "^0.1.0"\n+  "@jordond/kit": "^0.2.0"',
+        },
+      ])
+      expect(r.files).toEqual(['package.json', '@jordond/kit'])
+    })
+    test('a patch of another dependency does not', async () => {
+      const r = await ask([
+        { filename: 'package.json', patch: '@@ -1 +1 @@\n-  "left": "1"\n+  "left": "2"' },
+      ])
+      expect(r.files).toEqual(['package.json'])
+    })
+    test('a pin file without a patch counts as changed', async () => {
+      const r = await ask([{ filename: 'bun.lock' }])
+      expect(r.files).toEqual(['bun.lock', '@jordond/kit'])
+    })
+    test('a file that is not a pin file never does', async () => {
+      const r = await ask([{ filename: 'app/a.ts', patch: '+@jordond/kit' }, { filename: 'img.png' }])
+      expect(r.files).toEqual(['app/a.ts', 'img.png'])
     })
   })
 })

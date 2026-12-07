@@ -59,19 +59,22 @@ const verbOverrides = Object.fromEntries(verbs.map((v) => [v, command.optional()
   z.ZodOptional<typeof command>
 >
 
+const compiles = (s: string): boolean => {
+  try {
+    new RegExp(s)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** A regex source, or a list joined as alternatives; it must compile. */
-const muteSource = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).refine(
-  (v) =>
-    (Array.isArray(v) ? v : [v]).every((s) => {
-      try {
-        new RegExp(s)
-        return true
-      } catch {
-        return false
-      }
-    }),
-  'Expected a valid regular expression source (or a list of them)',
-)
+const muteSource = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+  .refine(
+    (v) => (Array.isArray(v) ? v : [v]).every(compiles),
+    'Expected a valid regular expression source (or a list of them)',
+  )
 
 /** The fields every verb's object form takes. */
 const verbFields = {
@@ -98,9 +101,53 @@ const buildValue = z.union([
     .strict(),
 ])
 
+/**
+ * `dev` also takes `watch` (shell commands started first, in the target dir) and `ready` (what shows
+ * the watchers have produced what `run` needs: a file, or an output line).
+ */
+const devValue = z.union([
+  command,
+  z
+    .object({
+      ...verbFields,
+      watch: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
+      ready: z
+        .object({
+          /** Path relative to the target `dir`; `run` starts once it exists (it may be stale from an earlier build). */
+          file: z.string().min(1).optional(),
+          /** Regex source tested against each watcher output line. */
+          line: z.string().min(1).refine(compiles, 'Expected a valid regular expression source').optional(),
+          /** Seconds to wait before the lane fails. Default 120. */
+          timeout: z.number().positive().optional(),
+        })
+        .strict()
+        .refine((r) => (r.file === undefined) !== (r.line === undefined), 'Set exactly one of file or line')
+        .optional(),
+    })
+    .strict()
+    .superRefine((d, ctx) => {
+      if (d.ready && d.watch === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ready'],
+          message: 'ready needs watch: it waits on the watchers',
+        })
+      }
+      if (d.watch !== undefined && d.run === false) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['watch'],
+          message: 'watch with run: false has nothing to wait for',
+        })
+      }
+    }),
+])
+
 const targetVerbs = Object.fromEntries(
-  verbs.map((v) => [v, (v === 'build' ? buildValue : verbValue).optional()]),
-) as Record<Verb, z.ZodOptional<typeof buildValue>>
+  verbs.map((v) => [v, (v === 'build' ? buildValue : v === 'dev' ? devValue : verbValue).optional()]),
+) as Record<Exclude<Verb, 'dev'>, z.ZodOptional<typeof buildValue>> & {
+  dev: z.ZodOptional<typeof devValue>
+}
 
 const target = z
   .object({
@@ -125,9 +172,26 @@ const target = z
   .strict()
 export type TargetConfig = z.output<typeof target>
 
+/**
+ * `workspace.lint` and `workspace.format`: a command, or `{ run, files }`. With `files` (dirs or
+ * globs as in `targets.<name>.paths`) the command is a tool for those files only: under `--staged` it
+ * gets the matching staged files (none = skipped), and targets' own package scripts still run.
+ */
+const workspaceFiles = z.union([
+  command,
+  z
+    .object({
+      run: z.union([z.string(), z.array(z.string())]),
+      files: z.array(z.string().min(1)).min(1).optional(),
+    })
+    .strict(),
+])
+
 const workspace = z
   .object({
     ...verbOverrides,
+    lint: workspaceFiles.optional(),
+    format: workspaceFiles.optional(),
     /** Commands run before lint, typecheck, test and build when the workspace runs (codegen). */
     prepare: command.optional(),
   })
@@ -315,6 +379,13 @@ export const configSchema = z
       .object({
         /** Dirs or globs as in `targets.<name>.paths`, with `!` exclusions. */
         ignore: z.array(z.string().min(1)).default([]),
+        /**
+         * Workspace packages a target depends on (by name, whatever the version spec, or `link:`, `file:`,
+         * relative). `true` (default): a change there also selects the dependents; nothing is selected
+         * less than without it. `'claim'`: the packages also count as claimed, so only dependents are
+         * selected, not every target. `false`: off.
+         */
+        dependencies: z.union([z.boolean(), z.literal('claim')]).default(true),
       })
       .strict()
       .optional(),
