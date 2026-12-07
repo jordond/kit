@@ -117,8 +117,13 @@ export default defineCommand({
         ctx.log.warn(`GitHub secrets: optional ${github.optionalMissing.join(', ')} unset`)
       if (github.stale.length)
         ctx.log.warn(`GitHub secrets: old names still set, delete once unused: ${github.stale.join(', ')}`)
-      if (ok) ctx.log.success(github.status === 'ok' ? 'env ok (GitHub secrets ok)' : 'env ok')
-      else if (state.issues.length) ctx.log.info('  › fix .env, or run `kit env init`')
+      if (ok) {
+        const checked = [
+          ...(github.status === 'ok' ? ['GitHub secrets ok'] : []),
+          ...(workers ? [`Worker secrets ok: ${Object.keys(workers).join(', ')}`] : []),
+        ]
+        ctx.log.success(checked.length ? `env ok (${checked.join('; ')})` : 'env ok')
+      } else if (state.issues.length) ctx.log.info('  › fix .env, or run `kit env init`')
       else if (drift.length) ctx.log.info('  › run `kit env sync`')
     }
     if (!ok) process.exitCode = ExitCode.config
