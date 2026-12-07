@@ -78,6 +78,18 @@ describe('before', () => {
   test('nothing when no selected target declares it', () => {
     expect(beforeSteps(c, ['c'], ['dev'])).toEqual([])
   })
+  test('an entry with flags and a target name passes through as separate args', () => {
+    const f = parse({
+      a: {
+        kind: 'custom',
+        dir: '.',
+        deploy: { run: 'x', before: ['env sync', 'env check --workers edge'] },
+      },
+    })
+    const steps = beforeSteps(f, ['a'], ['deploy'])
+    expect(steps.map((s) => s.title)).toEqual(['kit env sync', 'kit env check --workers edge'])
+    expect(steps[1]!.cmd.slice(-4)).toEqual(['env', 'check', '--workers', 'edge'])
+  })
   test('--yes reaches the child kit', () => {
     expect(beforeSteps(c, ['a'], ['dev'], true)[0]!.cmd.at(-1)).toBe('--yes')
   })

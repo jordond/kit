@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { existsSync, readFileSync, symlinkSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { type Fixture, fixture } from '../helpers/fixture'
+
+const KIT = resolve(import.meta.dir, '../..')
+let fx: Fixture
+
+const names = (list: string[]) => JSON.stringify(list.map((name) => ({ name, type: 'secret_text' })))
+
+/** A wrangler whose `secret list` prints the names for the target dir it runs in. */
+const listing = (edge: string[], admin: string[]) =>
+  `echo "$PWD wrangler $*" >> "${fx.dir}/.w.log"
+` + `case "$PWD" in *edge) echo '${names(edge)}' ;; *) echo '${names(admin)}' ;; esac`
+
+beforeEach(async () => {
+  fx = fixture('infra', ['wrangler', 'gh'])
+  symlinkSync(join(KIT, 'node_modules/zod'), join(fx.dir, 'node_modules/zod'))
+  await fx.kit(['env', 'sync'])
+  fx.script('gh', `echo '[{"name":"DEPLOY_TOKEN"}]'`)
+  fx.script('wrangler', listing(['API_SECRET', 'OPTIONAL_KEY'], ['API_SECRET']))
+})
+afterEach(() => fx.cleanup())
+
+const wranglerCalls = () =>
+  existsSync(join(fx.dir, '.w.log'))
+    ? readFileSync(join(fx.dir, '.w.log'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => l.replace(/^\S*\/apps\//, './apps/'))
+    : []
+
+describe('env check --workers', () => {
+  test('ok: lists every target from its dir', async () => {
+    const r = await fx.kit(['env', 'check', '--workers', '--json'])
+    expect(r.code).toBe(0)
+    const out = JSON.parse(r.stdout)
+    expect(out.ok).toBe(true)
+    expect(out.workers).toEqual({
+      edge: { status: 'ok', missing: [] },
+      admin: { status: 'ok', missing: [] },
+    })
+    expect(wranglerCalls().filter((c) => c.includes('wrangler'))).toEqual([
+      './apps/edge wrangler secret list --format json',
+      './apps/admin wrangler secret list --format json',
+    ])
+  })
+
+  test('missing: names the secrets and the push command; exit 3', async () => {
+    fx.script('wrangler', listing(['OPTIONAL_KEY'], ['API_SECRET']))
+    const r = await fx.kit(['env', 'check', '--workers', '--json'])
+    expect(r.code).toBe(3)
+    const out = JSON.parse(r.stdout)
+    expect(out.ok).toBe(false)
+    expect(out.workers.edge).toEqual({ status: 'missing', missing: ['API_SECRET'] })
+    expect(out.workers.admin.status).toBe('ok')
+    const text = await fx.kit(['env', 'check', '--workers'])
+    expect(text.stderr).toContain('Worker secrets missing on edge: API_SECRET')
+    expect(text.stderr).toContain('kit env push --target edge')
+  })
+
+  test('error: an unreadable list is an error with the stderr tail', async () => {
+    fx.script('wrangler', 'echo "Authentication error [code: 10000]" >&2; exit 1')
+    const r = await fx.kit(['env', 'check', '--workers', '--json'])
+    expect(r.code).toBe(3)
+    const out = JSON.parse(r.stdout)
+    expect(out.ok).toBe(false)
+    expect(out.workers.edge.status).toBe('error')
+    expect(out.workers.edge.error).toContain('Authentication error')
+  })
+
+  test('named target only; unknown target is a usage error listing the valid ones', async () => {
+    const one = await fx.kit(['env', 'check', '--workers', 'admin', '--json'])
+    expect(Object.keys(JSON.parse(one.stdout).workers)).toEqual(['admin'])
+    const bad = await fx.kit(['env', 'check', '--workers', 'nope'])
+    expect(bad.code).toBe(2)
+    expect(bad.stderr).toContain('"nope"')
+    expect(bad.stderr).toContain('edge, admin')
+  })
+
+  test('--env reaches wrangler', async () => {
+    const r = await fx.kit(['env', 'check', '--workers', 'edge', '--env', 'production'])
+    expect(r.code).toBe(0)
+    expect(wranglerCalls()).toContain('./apps/edge wrangler secret list --format json --env production')
+  })
+
+  test('--schema-only conflicts with --workers', async () => {
+    const r = await fx.kit(['env', 'check', '--workers', '--schema-only'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('--schema-only')
+  })
+
+  test('without --workers wrangler is never run, and --json carries no workers', async () => {
+    const r = await fx.kit(['env', 'check', '--json'])
+    expect(JSON.parse(r.stdout).workers).toBeUndefined()
+    expect(wranglerCalls().filter((c) => c.includes('wrangler'))).toEqual([])
+  })
+})
