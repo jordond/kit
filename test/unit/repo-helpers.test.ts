@@ -42,8 +42,17 @@ describe('package entry', () => {
       'kitArgv',
       'runCapture',
       'runOrThrow',
+      'checkWorkerSecrets',
     ])
       expect(typeof (kit as Record<string, unknown>)[name]).toBe('function')
+  })
+
+  test('checkWorkerSecrets refuses a target without env.workerSecrets before reaching wrangler', async () => {
+    const config = configSchema.parse({ name: 'X', env: { workerSecrets: { edge: ['A'] } } })
+    const ctx = { root: '/r', config } as unknown as Parameters<typeof kit.checkWorkerSecrets>[0]
+    const e = await thrown(() => kit.checkWorkerSecrets(ctx, ['nope']))
+    expect(e.exitCode).toBe(ExitCode.usage)
+    expect(e.message).toContain('"nope"')
   })
 
   test('requireProject gives root and config, or exit 3 outside a project', async () => {
