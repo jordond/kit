@@ -65,8 +65,9 @@ export function androidDumpScript(paths: readonly string[]): string {
 }
 
 /** `adb shell` takes one string for the device's shell; `run-as` runs it as the app. */
-const asApp = (pkg: string, script: string): string => `run-as ${shQuote(pkg)} sh -c ${shQuote(script)}`
-const asShell = (script: string): string => `sh -c ${shQuote(script)}`
+export const asApp = (pkg: string, script: string): string =>
+  `run-as ${shQuote(pkg)} sh -c ${shQuote(script)}`
+export const asShell = (script: string): string => `sh -c ${shQuote(script)}`
 
 // ---- backend ----------------------------------------------------------------------------------
 
@@ -110,7 +111,7 @@ export async function pickBackend(env: DeviceEnv, serial: string, pkg: string): 
   return undefined
 }
 
-const noBackend = (): KitError =>
+export const noBackend = (): KitError =>
   new KitError(
     'The installed build is not debuggable and adb is not root',
     'kit app install android',
@@ -122,7 +123,7 @@ async function adbOk(env: DeviceEnv, serial: string, args: string[], what: strin
   if (code !== 0) throw new KitError(`${what} failed: ${(stderr || stdout).trim()}`)
 }
 
-async function requireInstalled(env: DeviceEnv, serial: string, pkg: string): Promise<void> {
+export async function requireInstalled(env: DeviceEnv, serial: string, pkg: string): Promise<void> {
   const { code, stdout } = await quietCapture([adb(env), '-s', serial, 'shell', 'pm', 'path', pkg])
   if (code !== 0 || stdout.trim() === '') {
     throw new KitError(
@@ -159,10 +160,34 @@ export async function loadAndroid(
   await quietCapture([bin, '-s', serial, 'shell', 'am', 'force-stop', pkg])
 
   const staged = stageFixture(source)
-  const tmp = deviceTmpDir(pkg)
   try {
     await runPrepare(cfg, staged.dir, { name, platform: 'android', root: env.root })
     const ops = loadOps(cfg, 'android', (e) => hasEntry(staged.dir, e))
+    await pushOpsAndroid(env, backend, pkg, ops, staged.dir)
+    return { fixture: name, device: serial, via: backend.via, files: writtenPaths(ops) }
+  } finally {
+    staged.dispose()
+    // Also when `prepare` threw before anything was pushed: as before, the device temp dir goes.
+    await quietCapture([bin, '-s', serial, 'shell', `rm -rf ${shQuote(deviceTmpDir(pkg))}`])
+  }
+}
+
+/**
+ * Apply `ops` inside the app's data dir: push each copy's staged source (under `stagedDir`, named by
+ * its `from`) to the device temp dir, then copy it in as the app (or as root). The device temp dir
+ * is removed afterwards, even when a step fails. The app must be stopped already.
+ */
+export async function pushOpsAndroid(
+  env: DeviceEnv,
+  backend: Backend,
+  pkg: string,
+  ops: readonly LoadOp[],
+  stagedDir: string,
+): Promise<void> {
+  const serial = backend.serial
+  const bin = adb(env)
+  const tmp = deviceTmpDir(pkg)
+  try {
     const copies = ops.filter((o): o is Extract<LoadOp, { op: 'copy' }> => o.op === 'copy')
 
     const dirs = copies.map((c) => (c.dir ? c.from : posix.dirname(c.from))).filter((d) => d !== '.')
@@ -175,7 +200,7 @@ export async function loadAndroid(
     ]
     await adbOk(env, serial, ['shell', setup.join(' ')], 'preparing the device temp dir')
     for (const c of copies) {
-      const local = join(staged.dir, c.from)
+      const local = join(stagedDir, c.from)
       // `dir/.` pushes the contents into the existing device dir instead of nesting the dir.
       await adbOk(
         env,
@@ -195,9 +220,7 @@ export async function loadAndroid(
       ['shell', backend.via === 'run-as' ? asApp(pkg, script) : asShell(script)],
       'the copy',
     )
-    return { fixture: name, device: serial, via: backend.via, files: writtenPaths(ops) }
   } finally {
-    staged.dispose()
     await quietCapture([bin, '-s', serial, 'shell', `rm -rf ${shQuote(tmp)}`])
   }
 }

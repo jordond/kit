@@ -14,6 +14,26 @@ afterEach(() => fx.cleanup())
 const summary = (calls = fx.calls()) => calls.map((c) => `${c.cwd} ${c.bin} ${c.argv.join(' ')}`.trim())
 
 describe('verbs', () => {
+  test('a target command runs `kit` from the running checkout', async () => {
+    const cfg = join(fx.dir, 'kit.config.ts')
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace("build: 'bun run build'", "test: 'command -v kit'"))
+    const r = await fx.kit(['test', 'api', '--verbose'])
+    expect(r.code).toBe(0)
+    expect(r.stderr + r.stdout).toContain(join(import.meta.dir, '../../bin/kit'))
+  })
+
+  test('a kit started by a kit does not grow PATH', async () => {
+    const cfg = join(fx.dir, 'kit.config.ts')
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace("build: 'bun run build'", "test: 'echo PATH=$PATH'"))
+    const bin = join(import.meta.dir, '../../bin')
+    const r = await fx.kit(['test', 'api', '--verbose'], {
+      env: { PATH: `${bin}:${join(fx.dir, '.fakebin')}:${process.env.PATH}` },
+    })
+    expect(r.code).toBe(0)
+    const path = /PATH=(\/\S+)/.exec(r.stderr + r.stdout)![1]!
+    expect(path.split(':').filter((p) => p === bin)).toHaveLength(1)
+  })
+
   test('check runs prepare, workspace, then targets', async () => {
     const r = await fx.kit(['check'])
     expect(r.code).toBe(0)

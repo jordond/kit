@@ -166,7 +166,10 @@ it with the declared commands. See [Checking the commands](commands.md#checking-
 **A command** is a string, a list of strings run in order, or `false`:
 
 - A string runs through `sh -c` in the target's `dir`. Arguments after `--` on the command line are
-  appended (`kit test api -- --watch`).
+  appended (`kit test api -- --watch`). `kit …` in a command string runs the kit that is running: its
+  launcher is first on the child's `PATH`. Outside a project (or from a source checkout with no
+  `bin/kit`) nothing is added, and a launcher re-resolves from the child's directory (`KIT_DEV`, then
+  the repo's copy), so a source checkout run without `KIT_DEV` can start a different kit.
 - On a `gradle` target, a Gradle task name (`spotlessCheck`, `:shared:test`) runs through `./gradlew` in
   `gradle.root` instead. A list of task names is one Gradle invocation.
 - `false` turns the kind's default off: the target does not support that verb.
@@ -494,8 +497,11 @@ Everything else (`kit dev`, `build`, `test`, `--help` of any command) never refu
 pins the id when there is one and runs unpinned when there is none or the two disagree.
 
 A command is on the left because its definition says so (`remote`), and a repo command marks itself
-the same way: see [commands.md](commands.md#reaching-the-cloudflare-account). A literal id and
-`'from-wrangler'` behave as before: no command refuses for them.
+the same way: see [commands.md](commands.md#reaching-the-cloudflare-account). With a literal id or
+`'from-wrangler'`, a repo command marked `remote` gets the account pinned before it runs, and
+`'from-wrangler'` without an `account_id` in the worker's wrangler config exits 3 there. Built-ins keep
+pinning where they run wrangler (a `--dry-run`, or a usage error, comes first), so nothing about them
+changed.
 
 ## `app`
 

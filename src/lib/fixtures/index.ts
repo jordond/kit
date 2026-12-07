@@ -45,7 +45,7 @@ export function notASimulator(
   )
 }
 
-async function requireSimulator(target: DeviceTarget, device: string): Promise<void> {
+export async function requireSimulator(target: DeviceTarget, device: string): Promise<void> {
   if (platformOf(target) !== 'ios') return
   const { deviceKind } = await import('../app/install')
   if ((await deviceKind(target, device)) !== 'physical') return
