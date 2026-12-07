@@ -274,12 +274,18 @@ describe('resolveChanges', () => {
       expect(r.reason).toBeUndefined()
     })
     test('no default_branch in the payload still reports every target', async () => {
-      const r = await resolveChanges(dev(), config, undefined, { env: dispatch(), fetch: reply({ files: [] }) })
+      const r = await resolveChanges(dev(), config, undefined, {
+        env: dispatch(),
+        fetch: reply({ files: [] }),
+      })
       expect(r.reason).toBe('base-not-found')
     })
     test('a local default base wins, and HEAD being it keeps head-is-base', async () => {
       const { d } = repo()
-      const r = await resolveChanges(d, config, undefined, { env: dispatch('main'), fetch: reply({ files: [] }) })
+      const r = await resolveChanges(d, config, undefined, {
+        env: dispatch('main'),
+        fetch: reply({ files: [] }),
+      })
       expect(r).toMatchObject({ source: 'git', reason: 'head-is-base' })
     })
   })
