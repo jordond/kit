@@ -6,7 +6,13 @@ import { join, resolve } from 'node:path'
 
 const FILE = join(resolve(import.meta.dir, '../..'), '.github/workflows/baseline-profile.yml')
 const text = readFileSync(FILE, 'utf8')
-type Step = { uses?: string; run?: string; name?: string }
+type Step = {
+  uses?: string
+  run?: string
+  name?: string
+  with?: Record<string, unknown>
+  env?: Record<string, string>
+}
 const doc = Bun.YAML.parse(text) as {
   on: {
     workflow_call: {
@@ -60,6 +66,16 @@ describe('baseline-profile.yml', () => {
     expect(runs).toContain('99-kvm4all.rules')
     expect(runs).toContain('kit" gradle "$TASK" "${extra[@]}"')
     expect(runs).toContain('git add -A -- "${paths[@]}"')
+  })
+
+  test('the write token reaches only the PR step', () => {
+    const steps = doc.jobs.regenerate!.steps
+    const checkout = steps.find((s) => s.uses?.startsWith('actions/checkout@'))!
+    expect(checkout.with?.['persist-credentials']).toBe(false)
+    expect(checkout.with).not.toHaveProperty('token')
+    const holders = steps.filter((s) => JSON.stringify(s.env ?? {}).match(/PR_TOKEN|github\.token/))
+    expect(holders.map((s) => s.name)).toEqual(['Open pull request'])
+    expect(text.match(/PR_TOKEN \|\| github\.token/g)).toHaveLength(1)
   })
 
   test('every action is pinned by a full SHA, and no input is interpolated into a script', () => {

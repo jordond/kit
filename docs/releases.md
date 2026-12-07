@@ -257,7 +257,7 @@ jobs:
 (`branch`, default `chore/baseline-profile`) is force-pushed each run and its pull request is reused while
 open. No change means no pull request. The repo setting "Allow GitHub Actions to create pull requests"
 must be on. A pull request opened with `github.token` does not start CI, so pass `PR_TOKEN` (a token with
-contents and pull-requests write access) when the profile PR needs checks.
+contents and pull-requests write access) when the profile PR needs checks. The token is given to the last step only; the build runs with none in git's config.
 
 ## Store listing
 
