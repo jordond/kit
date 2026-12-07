@@ -1077,19 +1077,22 @@ Examples
   kit deploy api --dry-run --json
   kit deploy api --preview          # wrangler versions upload; the preview URL on stdout
   kit deploy api --preview --comment
+  kit deploy web --preview --no-build --alias pr-12 --json -- --tag pr-12   # upload what is built
 
 Options
-  -h, --help          Show help
-  -V, --version       Show kit version
-      --json          Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run       Plan and run read-only steps; skip mutations
-  -y, --yes           Accept confirmations (never skips prod)
-  -v, --verbose       Stream all child output
-  -q, --quiet         Errors and summary only
-      --bail          Stop at the first failure
-  -e, --env <string>  Environment, for targets that declare envs
-      --preview       Worker targets: upload a preview version, leave production traffic; prints its URL
-      --comment       With --preview: post or update the URL on the branch's PR
+  -h, --help            Show help
+  -V, --version         Show kit version
+      --json            Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run         Plan and run read-only steps; skip mutations
+  -y, --yes             Accept confirmations (never skips prod)
+  -v, --verbose         Stream all child output
+  -q, --quiet           Errors and summary only
+      --bail            Stop at the first failure
+  -e, --env <string>    Environment, for targets that declare envs
+      --preview         Worker targets: upload a preview version, leave production traffic; prints its URL
+      --[no-]build      With --preview: --no-build uploads the output that's already built
+      --alias <string>  With --preview: the preview alias, instead of the branch name
+      --comment         With --preview: post or update the URL on the branch's PR
 
 "
 `;

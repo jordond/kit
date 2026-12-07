@@ -139,6 +139,20 @@ export function previewAlias(branch: string | undefined, worker: string): string
   return `${alias.slice(0, keep).replace(/-+$/, '')}-${hash}`
 }
 
+/**
+ * The build output a worker upload needs, from its wrangler config: `assets.directory` and `main`
+ * (the env's own when it sets one), relative to the config. Empty when the config names neither,
+ * and kit cannot tell where the output is.
+ */
+export function builtOutputs(data: Record<string, unknown>, env?: string): string[] {
+  const envData = env && isRecord(data.env) ? data.env[env] : undefined
+  const own = isRecord(envData) ? envData : {}
+  const pick = (key: 'assets' | 'main'): unknown => (key in own ? own[key] : data[key])
+  const assets = pick('assets')
+  const dir = isRecord(assets) ? assets.directory : undefined
+  return [dir, pick('main')].filter((p): p is string => typeof p === 'string' && p !== '')
+}
+
 const envArgs = (env: string | undefined): string[] => (env ? ['--env', env] : [])
 
 /** `wrangler versions upload`: a new version, production traffic untouched. */
