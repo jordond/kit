@@ -8,7 +8,7 @@ import { detectPackageManager, installDirOf, packageScripts } from '../lib/pm'
 import { isWorker, readWranglerConfig } from '../lib/worker'
 
 /**
- * `kit deps [update|latest]`, ported from brewd `cli deps` (+ `lib/manifests.ts`). What is out of
+ * `kit deps [update|latest|wrapper]`, ported from brewd `cli deps` (+ `lib/manifests.ts`). What is out of
  * date across the bun workspace, and the two ways to move: `update` stays inside the declared
  * ranges (bun.lock only), `latest` rewrites the ranges themselves, the catalog entry first.
  * Both defend the root manifest's `catalog:` references, which `bun update` unpins.
@@ -18,7 +18,9 @@ import { isWorker, readWranglerConfig } from '../lib/worker'
  * package.json and in kit's install dir, and a target name narrows the run.
  *
  * A Kotlin toolchain app also gets its Kotlin versions listed (src/lib/deps/kotlin.ts). That side
- * is read-only: `update` and `latest` change npm packages alone.
+ * is read-only: `update` and `latest` change npm packages alone. `kit deps wrapper` is the one
+ * Kotlin write: it downloads the pinned toolchain dist and writes its checksum into the wrapper
+ * (src/lib/deps/wrapper.ts).
  */
 
 // ── manifests ────────────────────────────────────────────────────────────────
@@ -445,6 +447,7 @@ export default defineCommand({
     'kit deps update              # newest versions the declared ranges allow (bun.lock only)',
     'kit deps latest wrangler     # rewrite ranges to latest (catalog entry first), then install',
     'kit deps latest wrangler api # no root package.json: in the api target only',
+    "kit deps wrapper             # write the pinned Kotlin toolchain's checksum to kotlin and kotlin.bat",
   ].join('\n'),
   async run(ctx) {
     const { requireProject } = await import('../cli/command')
@@ -457,6 +460,14 @@ export default defineCommand({
       dirs: all.dirs.filter((d) => detectPackageManager(join(root, d.dir), root) === 'bun'),
     }
     const [first, ...others] = ctx.positionals
+    // `wrapper` writes the Kotlin wrapper's checksum; a Kotlin-only repo has no package.json to check.
+    if (first === 'wrapper') {
+      if (others.length) {
+        throw new KitError('kit deps wrapper takes no arguments', undefined, ExitCode.usage)
+      }
+      const { depsWrapper } = await import('../lib/deps/wrapper')
+      return await depsWrapper(ctx, root, config)
+    }
     const sub = first === 'update' || first === 'latest' ? first : undefined
     const words = sub ? others : ctx.positionals
     // The Kotlin side of a toolchain app. Per directory, its `kotlin` targets name it.
@@ -474,7 +485,7 @@ export default defineCommand({
     if (sub && kotlinNamed) {
       throw new KitError(
         `kit deps ${sub} changes npm packages only`,
-        '`kit deps` lists Kotlin versions; it does not rewrite them yet',
+        '`kit deps` lists Kotlin versions; `kit deps wrapper` writes the wrapper checksum',
         ExitCode.usage,
       )
     }
@@ -487,7 +498,7 @@ export default defineCommand({
         none ? 'No package.json to check' : 'kit deps supports bun workspaces only',
         none
           ? toolchain
-            ? '`kit deps` lists Kotlin versions; it does not rewrite them yet'
+            ? '`kit deps` lists Kotlin versions; `kit deps wrapper` writes the wrapper checksum'
             : 'kit deps reads the root package.json, or each target directory that has one'
           : undefined,
         ExitCode.usage,
@@ -508,8 +519,8 @@ export default defineCommand({
           throw new KitError(
             `Unknown deps command "${rest[0]}"`,
             scope.perDir
-              ? `Use \`kit deps\`, \`update\` or \`latest\`, or name a target: ${targets.join(', ')}`
-              : 'Use `kit deps`, `update` or `latest`',
+              ? `Use \`kit deps\`, \`update\`, \`latest\` or \`wrapper\`, or name a target: ${targets.join(', ')}`
+              : 'Use `kit deps`, `update`, `latest` or `wrapper`',
             ExitCode.usage,
           )
         }

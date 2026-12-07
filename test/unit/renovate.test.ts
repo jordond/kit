@@ -76,6 +76,7 @@ describe('renovate/default.json', () => {
     expect(job).toMatch(/renovate@\d+\.\d+\.\d+ -- renovate-config-validator --strict/)
     for (const file of [
       'renovate/default.json',
+      'renovate/kotlin-toolchain.json',
       '.github/renovate.json',
       'templates/gradle/renovate.json',
       'templates/toolchain/renovate.json',
@@ -87,5 +88,94 @@ describe('renovate/default.json', () => {
 
   test('stays out of the npm tarball: Renovate reads it from the GitHub repo', () => {
     expect(pkg.files.some((f) => f === 'renovate' || f.startsWith('renovate/'))).toBe(false)
+  })
+})
+
+// renovate/kotlin-toolchain.json: the Kotlin Toolchain wrapper version and inline module.yaml coordinates.
+describe('renovate/kotlin-toolchain.json', () => {
+  interface Manager {
+    managerFilePatterns: string[]
+    matchStrings: string[]
+  }
+  const kt = JSON.parse(readFileSync(join(KIT, 'renovate/kotlin-toolchain.json'), 'utf8')) as {
+    $schema?: string
+    description?: string
+    customManagers: Manager[]
+    packageRules: { matchPackageNames?: string[]; groupName?: string }[]
+  }
+  const [wrapper, modules] = kt.customManagers as [Manager, Manager]
+  // Renovate's `/re/` file patterns and named-group match strings, as JS regexes.
+  const filePattern = (p: string) => new RegExp(p.slice(1, -1))
+  const matches = (re: string, text: string, flags: string) =>
+    [...text.matchAll(new RegExp(re, flags))].map((m) => ({ ...m.groups }))
+
+  test('is a documented preset', () => {
+    expect(kt.$schema).toBeString()
+    expect(kt.description).toContain('github>jordond/kit//renovate/kotlin-toolchain')
+    expect(
+      kt.packageRules.some((r) => r.matchPackageNames?.includes('org.jetbrains.kotlin:kotlin-cli')),
+    ).toBe(true)
+  })
+
+  test('every pattern compiles', () => {
+    for (const m of kt.customManagers) {
+      for (const p of m.managerFilePatterns) expect(() => filePattern(p)).not.toThrow()
+      for (const s of m.matchStrings) expect(() => new RegExp(s, 'g')).not.toThrow()
+    }
+  })
+
+  test('the wrapper string finds the pinned version', () => {
+    const text = readFileSync(join(KIT, 'test/fixtures/deps-toolchain/kotlin'), 'utf8')
+    expect(matches(wrapper.matchStrings[0]!, text, 'g')).toEqual([{ currentValue: '0.14.1' }])
+  })
+
+  test('file patterns match the wrapper anywhere in the repo, and not a directory of that name', () => {
+    const hit = (p: string) => wrapper.managerFilePatterns.some((re) => filePattern(re).test(p))
+    expect(hit('kotlin')).toBe(true)
+    expect(hit('mobile/kotlin.bat')).toBe(true)
+    expect(hit('src/kotlin/x')).toBe(false)
+    expect(modules.managerFilePatterns.some((re) => filePattern(re).test('mobile/core/module.yaml'))).toBe(
+      true,
+    )
+  })
+
+  test('the module string finds every line under the g flag alone, consecutive ones too', () => {
+    const text =
+      'dependencies:\n  - g:a:1.0\n  - g:b:2.0\r\n  - $libs.x\n  - g:c:3.0: exported\n  - dev.x:y:1.6.0'
+    const g = matches(modules.matchStrings[0]!, text, 'g')
+    expect(matches(modules.matchStrings[0]!, text, 'gm')).toEqual(g)
+    expect(g).toEqual(
+      [
+        { depName: 'g:a', currentValue: '1.0' },
+        { depName: 'g:b', currentValue: '2.0' },
+        { depName: 'g:c', currentValue: '3.0' },
+        { depName: 'dev.x', currentValue: '1.6.0' },
+      ].map((m) => (m.depName === 'dev.x' ? { ...m, depName: 'dev.x:y' } : m)),
+    )
+  })
+
+  test('the module string reads dependency: lines and skips comments, prose and non-coordinates', () => {
+    const re = modules.matchStrings[0]!
+    expect(matches(re, '  dependency: dev.zacsweers.metro:compiler:1.6.0\n', 'g')).toEqual([
+      { depName: 'dev.zacsweers.metro:compiler', currentValue: '1.6.0' },
+    ])
+    expect(matches(re, '  - dependency: g:a:1.0\n    exported: true\n', 'g')).toEqual([
+      { depName: 'g:a', currentValue: '1.0' },
+    ])
+    expect(matches(re, '  - $libs.x\n', 'g')).toEqual([])
+    expect(matches(re, '  # - g:a:1.0\n', 'g')).toEqual([])
+    expect(matches(re, 'description: pick one - a:b:1.0\n', 'g')).toEqual([])
+    expect(matches(re, '    repository: "https://x.git"\n    version: "1"\n', 'g')).toEqual([])
+  })
+
+  test('the kotlin-cli rule never takes a nightly, and module.yaml coordinates see Google Maven', () => {
+    const rules = kt.packageRules as {
+      matchPackageNames?: string[]
+      allowedVersions?: string
+      registryUrls?: string[]
+    }[]
+    const cli = rules.find((r) => r.matchPackageNames?.includes('org.jetbrains.kotlin:kotlin-cli'))!
+    expect(cli.allowedVersions).toBe('!/-dev-/')
+    expect(rules.find((r) => r.registryUrls)?.registryUrls).toContain('https://maven.google.com')
   })
 })

@@ -16,6 +16,11 @@ export default defineCommand({
       type: 'string',
       description: "Release notes (default: commits since the last ios/v* tag); prod: What's New, required",
     },
+    since: {
+      type: 'string',
+      description:
+        'Default notes list commits after this tag or ref instead of the last <platform>/v* tag (a first release after other tags)',
+    },
     listing: {
       type: 'boolean',
       description:
@@ -34,6 +39,7 @@ export default defineCommand({
       track: ctx.args.track,
       build: ctx.args.build,
       notes: ctx.args.notes,
+      since: ctx.args.since,
       listing: ctx.args.listing,
       skip: (ctx.args.skip ?? '')
         .split(',')

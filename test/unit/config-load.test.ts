@@ -53,3 +53,21 @@ describe('loadConfigFile', () => {
     )
   })
 })
+
+describe('versions.commitMessage', () => {
+  const parse = (commitMessage: string) =>
+    parseConfig({
+      name: 'app',
+      targets: {},
+      versions: { file: 'v.toml', keys: { ios: 'i' }, commitMessage },
+    }).result
+  test('needs {changes} on one line', () => {
+    expect(parse('chore(release): {changes} [skip ci]').success).toBe(true)
+    const none = parse('chore: release')
+    expect(none.success).toBe(false)
+    if (!none.success)
+      expect(none.error.issues[0]!.message).toContain('versions.commitMessage needs {changes}')
+    expect(parse('chore: {changes}\n\nbody').success).toBe(false)
+    expect(parse('chore: {changes}\r').success).toBe(false)
+  })
+})

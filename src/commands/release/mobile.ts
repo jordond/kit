@@ -15,6 +15,11 @@ export default defineCommand({
       type: 'string',
       description: "Release notes for both (default: commits since each platform's last tag); prod: required",
     },
+    since: {
+      type: 'string',
+      description:
+        'Default notes list commits after this tag or ref instead of the last <platform>/v* tag (a first release after other tags)',
+    },
     build: { type: 'number', description: 'iOS build number (default: max in App Store Connect + 1)' },
     code: { type: 'number', description: 'Android version code (default: max across Play tracks + 1)' },
     rollout: {
@@ -35,6 +40,7 @@ export default defineCommand({
     await releaseBoth(ctx, {
       track: ctx.args.track,
       notes: ctx.args.notes,
+      since: ctx.args.since,
       build: ctx.args.build,
       code: ctx.args.code,
       rollout: ctx.args.rollout,

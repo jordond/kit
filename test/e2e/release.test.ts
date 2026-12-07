@@ -855,3 +855,88 @@ exit 0`,
     expect(readFileSync(`${laneLog}.argv`, 'utf8')).not.toContain('upload_symbols')
   })
 })
+
+describe('versions.commitMessage', () => {
+  test('bump uses the template for the commit and the --json commit field', async () => {
+    const config = join(f.dir, 'kit.config.ts')
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8').replace(
+        'versions: {',
+        "versions: {\n    commitMessage: 'chore(release): {changes} [skip-ci]',",
+      ),
+    )
+    sh(['git', 'commit', '-qam', 'chore: commit message'])
+    sh(['git', 'push', '-q', 'origin', 'main'])
+    const r = await run(['version', 'bump', 'minor', '--yes', '--json'])
+    expect(r.code).toBe(0)
+    expect(sh(['git', 'log', '-1', '--format=%s'])).toBe('chore(release): ios 1.5.0, android 1.5.0 [skip-ci]')
+    expect(JSON.parse(r.stdout).commit).toBe('chore(release): ios 1.5.0, android 1.5.0 [skip-ci]')
+  })
+})
+
+describe('kit release --since', () => {
+  test('android: the default notes list only the commits after the ref', async () => {
+    const first = sh(['git', 'rev-list', '--max-parents=0', 'HEAD'])
+    const r = await run(['release', 'android', '--track', 'internal', '--since', first, '--json'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout).notes).toBe('- fix: second')
+  })
+
+  test('an unknown ref or --notes with it is a usage error before any lane', async () => {
+    const nope = await run(['release', 'android', '--track', 'internal', '--since', 'nope'])
+    expect(nope.code).toBe(2)
+    expect(nope.stderr).toContain('--since nope is not a commit in this repo')
+    const both = await run(['release', 'android', '--track', 'internal', '--since', 'HEAD', '--notes', 'y'])
+    expect(both.code).toBe(2)
+    expect(both.stderr).toContain('--since and --notes conflict')
+    expect(lanes()).toEqual([])
+  })
+
+  test.if(process.platform === 'darwin')('mobile: both platforms use it', async () => {
+    const first = sh(['git', 'rev-list', '--max-parents=0', 'HEAD'])
+    const r = await run(['release', 'mobile', '-t', 'internal', '--since', first, '--json'], {
+      GITHUB_ACTIONS: 'true',
+    })
+    expect(r.code).toBe(0)
+    const doc = JSON.parse(r.stdout) as { releases: { notes: string }[] }
+    expect(doc.releases.map((x) => x.notes)).toEqual(['- fix: second', '- fix: second'])
+  })
+})
+
+describe('kit release --since validation', () => {
+  test('an option-looking ref is refused and runs nothing', async () => {
+    const r = await run(['release', 'android', '--track', 'internal', '--since=--output=x'])
+    expect(r.code).toBe(2)
+    expect(existsSync(join(f.dir, 'x'))).toBe(false)
+    expect(lanes()).toEqual([])
+  })
+
+  test('a revision expression that names no commit is a usage error before any lane', async () => {
+    const r = await run(['release', 'android', '--track', 'internal', '--since', '^HEAD'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('is not a commit in this repo')
+    expect(lanes()).toEqual([])
+  })
+
+  test('a ref off this branch is not an ancestor of HEAD', async () => {
+    sh(['git', 'switch', '-q', '-c', 'side', 'HEAD~1'])
+    sh(['git', 'commit', '-qm', 'feat: side', '--allow-empty'])
+    const side = sh(['git', 'rev-parse', 'HEAD'])
+    sh(['git', 'switch', '-q', 'main'])
+    const r = await run(['release', 'android', '--track', 'internal', '--since', side])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('is not an ancestor of HEAD')
+    expect(lanes()).toEqual([])
+  })
+
+  test('in a shallow clone the hint asks for full history', async () => {
+    const first = sh(['git', 'rev-list', '--max-parents=0', 'HEAD'])
+    writeFileSync(join(f.dir, '.git/shallow'), `${sh(['git', 'rev-parse', 'HEAD'])}\n`)
+    const r = await run(['release', 'android', '--track', 'internal', '--since', first])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('shallow')
+    expect(r.stderr).toContain('git fetch --unshallow')
+    expect(lanes()).toEqual([])
+  })
+})

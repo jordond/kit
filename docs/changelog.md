@@ -9,7 +9,7 @@ kit changelog --write docs/CHANGES.md
 ```
 
 Groups the Conventional Commits in the range into Breaking (`!` or a `BREAKING CHANGE:` footer),
-Features, Fixes, Performance and Other. `chore(release)` and merge commits are always left out;
+Features, Fixes, Performance and Other. Merge commits are always left out, and so are `chore(release)` commits while the bump message keeps that prefix (a `versions.commitMessage` that drops it puts them back: see [Config](CONFIG.md#versions));
 `chore`, `test`, `ci` and `style` too unless `--all` is given. The range starts at the newest release
 tag reachable from `--to` (`<platform>/v*` with `--platform`, any `…v<version>` tag without); with no
 tag it is the whole history. `--to <tag>` lists that release: the range starts at the tag before it.

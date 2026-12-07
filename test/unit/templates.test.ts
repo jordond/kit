@@ -157,8 +157,13 @@ describe('templates/toolchain', () => {
 
   test('renovate.json extends the kit preset', () => {
     const config = JSON.parse(render('renovate.json', TOOLCHAIN)) as { extends: string[] }
-    expect(config.extends).toEqual(['config:recommended', 'github>jordond/kit//renovate/default'])
+    expect(config.extends).toEqual([
+      'config:recommended',
+      'github>jordond/kit//renovate/default',
+      'github>jordond/kit//renovate/kotlin-toolchain',
+    ])
     expect(existsSync(join(KIT, 'renovate/default.json'))).toBe(true)
+    expect(existsSync(join(KIT, 'renovate/kotlin-toolchain.json'))).toBe(true)
   })
 
   test('.editorconfig styles Kotlin for ktlint', () => {

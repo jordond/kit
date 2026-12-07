@@ -40,6 +40,14 @@ export interface VersionFile {
   keys: Record<string, string>
 }
 
+export const BUMP_MESSAGE = 'chore(release): {changes}'
+
+/** The bump commit's subject: `versions.commitMessage` (or the default) with `{changes}` filled in. */
+export function bumpSubject(config: KitConfig, changes: { name: string; to: string }[]): string {
+  const list = changes.map((c) => `${c.name} ${c.to}`).join(', ')
+  return (config.versions?.commitMessage ?? BUMP_MESSAGE).replaceAll('{changes}', () => list)
+}
+
 export function versionFile(config: KitConfig): VersionFile {
   if (!config.versions) {
     throw new KitError(

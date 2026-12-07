@@ -101,25 +101,25 @@ A repo adds its own commands, or wraps a built-in, with a file in `.kit/commands
 
 ## Documentation
 
-| Page                                                 | Covers                                                                                                               |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| [Config reference](docs/CONFIG.md)                   | Every `kit.config.ts` field, validation rules, environment variables, examples                                       |
-| [Installing and updating](docs/install.md)           | The global launcher, the `.kit/` install dir, `kit upgrade`, Renovate, shell completion                              |
-| [Scaffolding](docs/scaffolding.md)                   | `kit init` templates, `kit add module`, `kit add target`, `kit add maestro`                                          |
-| [Affected targets, timings and clean](docs/verbs.md) | `--affected`, `--staged`, step timings, `kit clean`                                                                  |
-| [Devices and the debug app](docs/devices.md)         | `kit device`, `kit app`, emulator images and arguments                                                               |
-| [Maestro](docs/maestro.md)                           | `kit qa`, `kit shots`, suites, fixtures, the reusable QA workflow                                                    |
-| [In-app products](docs/iap.md)                       | `kit iap`: one product file synced to App Store Connect, Google Play and RevenueCat                                  |
-| [Store screenshots](docs/shots.md)                   | `kit shots export`, `pages`, `studio` and `migrate`                                                                  |
-| [Releases](docs/releases.md)                         | Versions, `kit release`, promote, rollout, preflight checks, the store listing, the distribute workflow              |
-| [Env](docs/env.md)                                   | The `.env` schema, `kit env`, `push` and `rotate`                                                                    |
-| [Cloudflare Workers](docs/cloudflare.md)             | Preview deploys, rollback, logs, D1                                                                                  |
-| [Kotlin toolchain](docs/kotlin-toolchain.md)         | Apps built with the JetBrains Kotlin Toolchain instead of Gradle                                                     |
-| [Coding agents](docs/agents.md)                      | The `AGENTS.md` guide, `kit agents sync`, the Claude Code hook, `kit agents migrate`                                 |
-| [Repo commands](docs/commands.md)                    | Adding commands, wrapping built-ins, checking `.kit/`                                                                |
-| [Doctor](docs/doctor.md)                             | What `kit doctor` checks and what `--fix` repairs                                                                    |
-| [Dependencies](docs/deps.md)                         | `kit deps`: outdated npm packages, `update` and `latest`, repos with no root package.json, Kotlin toolchain versions |
-| [Changelog](docs/changelog.md)                       | `kit changelog` from Conventional Commits                                                                            |
+| Page                                                 | Covers                                                                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [Config reference](docs/CONFIG.md)                   | Every `kit.config.ts` field, validation rules, environment variables, examples                                                  |
+| [Installing and updating](docs/install.md)           | The global launcher, the `.kit/` install dir, `kit upgrade`, Renovate, shell completion                                         |
+| [Scaffolding](docs/scaffolding.md)                   | `kit init` templates, `kit add module`, `kit add target`, `kit add maestro`                                                     |
+| [Affected targets, timings and clean](docs/verbs.md) | `--affected`, `--staged`, step timings, `kit clean`                                                                             |
+| [Devices and the debug app](docs/devices.md)         | `kit device`, `kit app`, emulator images and arguments                                                                          |
+| [Maestro](docs/maestro.md)                           | `kit qa`, `kit shots`, suites, fixtures, the reusable QA workflow                                                               |
+| [In-app products](docs/iap.md)                       | `kit iap`: one product file synced to App Store Connect, Google Play and RevenueCat                                             |
+| [Store screenshots](docs/shots.md)                   | `kit shots export`, `pages`, `studio` and `migrate`                                                                             |
+| [Releases](docs/releases.md)                         | Versions, `kit release`, promote, rollout, preflight checks, the store listing, the distribute workflow                         |
+| [Env](docs/env.md)                                   | The `.env` schema, `kit env`, `push` and `rotate`                                                                               |
+| [Cloudflare Workers](docs/cloudflare.md)             | Preview deploys, rollback, logs, D1                                                                                             |
+| [Kotlin toolchain](docs/kotlin-toolchain.md)         | Apps built with the JetBrains Kotlin Toolchain instead of Gradle                                                                |
+| [Coding agents](docs/agents.md)                      | The `AGENTS.md` guide, `kit agents sync`, the Claude Code hook, `kit agents migrate`                                            |
+| [Repo commands](docs/commands.md)                    | Adding commands, wrapping built-ins, checking `.kit/`                                                                           |
+| [Doctor](docs/doctor.md)                             | What `kit doctor` checks and what `--fix` repairs                                                                               |
+| [Dependencies](docs/deps.md)                         | `kit deps`: outdated npm packages, `update`, `latest` and `wrapper`, repos with no root package.json, Kotlin toolchain versions |
+| [Changelog](docs/changelog.md)                       | `kit changelog` from Conventional Commits                                                                                       |
 
 ## CI
 
