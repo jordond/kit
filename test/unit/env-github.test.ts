@@ -570,6 +570,18 @@ ${secrets}
       ])
     })
 
+    test('unpassed: platform mobile reports both platforms', () => {
+      const config = configSchema.parse({
+        name: 'T',
+        release: { ...release, android: { packageName: 'a.b', module: 'android' } },
+      })
+      workflow('a.yml', call('{ platform: mobile, track: beta }', ''))
+      const out = unpassedSecrets(config, workflowInfo(dir).calls)
+      expect(out).toContain('ASC_KEY_ID')
+      expect(out).toContain('ANDROID_KEYSTORE_BASE64')
+      expect(out).toContain('PLAY_SERVICE_ACCOUNT_BASE64')
+    })
+
     test('no APP_DOTENV without a caller that passes it', () => {
       workflow('ios.yml', 'jobs:\n  ios:\n    steps:\n      - run: kit release ios\n')
       const expected = expectedGithubSecrets(configSchema.parse({ name: 'T', release }), workflowInfo(dir))

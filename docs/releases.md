@@ -229,6 +229,36 @@ Built-in iOS preflights run first, before the modules, and each has a `--skip` v
 
 `release.android.gates` run Gradle tasks for the listed tracks (e.g. baseline-profile verification).
 
+### Regenerating the baseline profile in CI
+
+`.github/workflows/baseline-profile.yml` is a reusable workflow that runs a Gradle task through
+`kit gradle` on a Linux runner with KVM, then opens a pull request with the files it changed:
+
+```yaml
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+jobs:
+  baseline-profile:
+    uses: jordond/kit/.github/workflows/baseline-profile.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      task: ':android:generateBaselineProfile'
+      paths: |
+        android/src/main/baseline-prof.txt
+    secrets:
+      PR_TOKEN: ${{ secrets.PR_TOKEN }}
+```
+
+`paths` are pathspecs to commit, one per line; one that matches nothing fails the run. The branch
+(`branch`, default `chore/baseline-profile`) is force-pushed each run and its pull request is reused while
+open. No change means no pull request. The repo setting "Allow GitHub Actions to create pull requests"
+must be on. A pull request opened with `github.token` does not start CI, so pass `PR_TOKEN` (a token with
+contents and pull-requests write access) when the profile PR needs checks.
+
 ## Store listing
 
 `kit release metadata` keeps the store listing in the repo, in fastlane's own layouts. Both keys are
@@ -377,7 +407,9 @@ jobs:
   ios:
     uses: jordond/kit/.github/workflows/mobile-distribute.yml@<sha> # vX.Y.Z
     permissions: { contents: write }
-    with: { platform: ios, track: $, { { inputs.track } } }
+    with:
+      platform: ios
+      track: ${{ inputs.track }}
     secrets:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -388,6 +420,15 @@ jobs:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       APP_DOTENV: ${{ secrets.APP_DOTENV }} # optional: the app's own build values
 ```
+
+`platform: mobile` releases both platforms in one macOS job: `kit release mobile --track <track>`. Both
+preflights run before either build, an Android failure stops iOS, and a prod release needs one
+`production` approval. It is release only (`promote` and `rollout` are rejected) and takes no `build`,
+since one number cannot name two stores' builds. The Android build is billed at macOS rates and uses the
+runner's `ANDROID_HOME` (a custom `runs-on` needs the Android SDK). Its concurrency group is `mobile`, so
+it does not serialize against a concurrent ios or android run on the same track. For cheaper Android
+minutes, call the workflow twice in one dispatch instead: an `android` job on Linux, then an `ios` job
+with `needs: android`.
 
 The same workflow promotes and changes rollouts through `operation` (default `release`):
 

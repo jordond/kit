@@ -30,6 +30,10 @@ name: mobile-distribute
 # releases and promotes to beta), so their secrets can live there too. Empty = no environment.
 # The caller still names every secret under `secrets:`: this job gets an environment's secret only
 # under a name the caller passes (the caller's own value for it is empty).
+# `platform: mobile` (release only, no `build`) runs `kit release mobile` in one macOS job: both
+# preflights before either build, an Android failure stops iOS, one `production` approval. Its
+# concurrency group is `mobile`, so it does not serialize against an ios or android run on the same
+# track. The Android build runs on the macOS runner's ANDROID_HOME (a custom runner needs the SDK).
 # The setup is inlined rather than using kit's composite action: a reusable workflow cannot
 # reference its own repo's action at its own SHA.
 
@@ -37,7 +41,7 @@ on:
   workflow_call:
     inputs:
       platform:
-        description: ios | android
+        description: 'ios | android | mobile (release only: both, Android first)'
         required: true
         type: string
       track:
@@ -118,7 +122,7 @@ on:
         type: string
         default: ''
       runs-on:
-        description: Runner (empty = macos-latest for ios, ubuntu-latest for android)
+        description: Runner (empty = macos-latest for ios and mobile, ubuntu-latest for android)
         required: false
         type: string
         default: ''
@@ -156,11 +160,11 @@ jobs:
   distribute:
     # release keeps its name (`ios → internal`): required checks match on it.
     name: ${{ inputs.operation == 'release' && format('{0} → {1}', inputs.platform, inputs.track) || format('{0} {1} → {2}', inputs.platform, inputs.operation, inputs.operation == 'rollout' && 'prod' || inputs.track) }}
-    runs-on: ${{ inputs.runs-on || (inputs.platform == 'ios' && 'macos-latest' || 'ubuntu-latest') }}
+    runs-on: ${{ inputs.runs-on || ((inputs.platform == 'ios' || inputs.platform == 'mobile') && 'macos-latest' || 'ubuntu-latest') }}
     # release and promote: a prod destination. rollout: always (it only ever touches production).
     # Anything else: the caller's `environment`, or none.
     environment: ${{ (inputs.operation == 'rollout' || inputs.track == 'prod') && 'production' || inputs.environment }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.platform == 'mobile' && 150 || 90 }}
     concurrency:
       # Per track: GitHub keeps one pending run per group, so a later internal dispatch must not
       # cancel a prod run waiting for approval.
@@ -175,8 +179,13 @@ jobs:
           FROM: ${{ inputs.from }}
           ROLLOUT_ACTION: ${{ inputs.rollout-action }}
           PERCENT: ${{ inputs.percent }}
+          BUILD: ${{ inputs.build }}
         run: |
-          case "$PLATFORM" in ios|android) ;; *) echo "::error::platform must be ios or android, got '$PLATFORM'"; exit 2 ;; esac
+          case "$PLATFORM" in ios|android|mobile) ;; *) echo "::error::platform must be ios, android or mobile, got '$PLATFORM'"; exit 2 ;; esac
+          if [ "$PLATFORM" = mobile ]; then
+            [ "$OPERATION" = release ] || { echo "::error::platform mobile supports release only, got operation '$OPERATION'"; exit 2; }
+            [ -z "$BUILD" ] || { echo "::error::platform mobile takes no build (one number cannot name two stores' builds)"; exit 2; }
+          fi
           case "$OPERATION" in
             release)
               case "$TRACK" in internal|alpha|beta|prod) ;; *) echo "::error::track must be internal|alpha|beta|prod, got '$TRACK'"; exit 2 ;; esac ;;

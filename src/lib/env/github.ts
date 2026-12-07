@@ -39,7 +39,7 @@ export interface DistributeCall {
    * secret the job can see under its own name.
    */
   secrets: Record<string, string> | 'inherit'
-  /** Platforms a build-and-upload run can be for; none when `operation` is promote or rollout. */
+  /** Platforms a build-and-upload run can be for (`mobile` = both); none when `operation` is promote or rollout. */
   releases: ('ios' | 'android')[]
 }
 
@@ -129,6 +129,7 @@ function callReleases(inputs: Record<string, unknown>): ('ios' | 'android')[] {
   if (text(operation) && !isExpression(operation) && text(operation).toLowerCase() !== 'release') return []
   const p = text(platform).toLowerCase()
   if (p === 'ios' || p === 'android') return [p]
+  if (p === 'mobile') return ['android', 'ios']
   return isExpression(platform) ? ['ios', 'android'] : []
 }
 
