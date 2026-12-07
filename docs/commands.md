@@ -234,6 +234,39 @@ yourself. Local reads of a missing key print `Value not found` and exit 0, which
 the key first. `readWranglerConfig(dir)` reads a worker's bindings (`kv_namespaces`, `d1_databases`)
 when a command needs to find a binding name.
 
+## Devices and app storage
+
+A seed flow for the app on a simulator or emulator: pick the device, replace some files in the app's
+storage, start the app, read a file it wrote back. `target` is `'ios' | 'ipad' | 'android'` (`DeviceTarget`).
+
+```ts
+import { defineCommand, launchApp, pushAppFiles, readAppFile, resolveDevice } from '@jordond/kit'
+
+export default defineCommand({
+  description: 'Seed the app with a generated database and check it opened',
+  async run(ctx) {
+    const device = await resolveDevice(ctx, 'android')
+    const seeded = await pushAppFiles(ctx, 'android', device, {
+      copy: [{ from: `${ctx.callerCwd}/build/seed/app.db`, to: 'databases/app.db' }],
+      remove: ['databases/app.db-wal', 'databases/app.db-shm'],
+    })
+    await launchApp(ctx, 'android', seeded.device) // an emulator can change serial after `adb root`
+    const state = await readAppFile(ctx, 'android', seeded.device, 'files/state.json')
+    ctx.log.info(state === undefined ? 'the app wrote no state yet' : state)
+  },
+})
+```
+
+Paths in the app's storage are relative to the iOS data container or to Android `/data/data/<package>`,
+the same as `fixtures.files`. Each `copy.from` is an absolute path on this machine; a directory's
+contents replace `to`. `pushAppFiles` removes every `remove` path and each `to` first, refuses a
+physical iPhone or iPad, needs a debuggable build (or root) on Android, and under `--dry-run` logs
+the plan and writes nothing. `readAppFile` returns undefined for a file that is not there and
+throws when the storage cannot be reached (not installed, not debuggable); the two are different answers.
+
+Listing, booting and shutting devices down stay on the CLI: `kitArgv('device', 'boot', 'android', '--json')`
+(also `device list`, `device shutdown`) prints one JSON document to parse.
+
 ## Checking the commands
 
 The code under `.kit/` (`commands/`, `preflights/`, `test/` and `kit.config.ts`) is a target named `kit`,

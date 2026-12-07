@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { iosApp } from '../app/config'
 import { type DeviceEnv, quietCapture } from '../devices'
 import { ExitCode, KitError } from '../errors'
-import { describeOps, dumpPlan, type FixtureConfig, loadOps, writtenPaths } from './config'
+import { describeOps, dumpPlan, type FixtureConfig, type LoadOp, loadOps, writtenPaths } from './config'
 import type { FixtureResult } from './index'
 import { commitCapture, hasEntry, runPrepare, stageFixture } from './stage'
 
@@ -35,7 +35,7 @@ export function containerPath(container: string, rel: string): string {
   return path
 }
 
-async function dataContainer(env: DeviceEnv, device: string): Promise<string> {
+export async function dataContainer(env: DeviceEnv, device: string): Promise<string> {
   const bundleId = iosApp(env.config).bundleId
   const { code, stdout } = await quietCapture([
     'xcrun',
@@ -55,7 +55,7 @@ async function dataContainer(env: DeviceEnv, device: string): Promise<string> {
   return containerRoot(stdout.trim(), device)
 }
 
-const terminate = (env: DeviceEnv, device: string) =>
+export const terminate = (env: DeviceEnv, device: string) =>
   quietCapture(['xcrun', 'simctl', 'terminate', device, iosApp(env.config).bundleId]) // not running is fine
 
 export async function loadIos(
@@ -76,24 +76,29 @@ export async function loadIos(
   try {
     await runPrepare(cfg, staged.dir, { name, platform: 'ios', root: env.root })
     const ops = loadOps(cfg, 'ios', (e) => hasEntry(staged.dir, e))
-    // Resolve every destination before the first write: a bad one must not leave a half-loaded app.
-    const targets = ops.map((o) => containerPath(container, o.op === 'remove' ? o.path : o.to))
-    ops.forEach((o, i) => {
-      const to = targets[i]!
-      if (o.op === 'remove') {
-        rmSync(to, { recursive: true, force: true })
-      } else if (o.dir) {
-        mkdirSync(to, { recursive: true })
-        cpSync(join(staged.dir, o.from), to, { recursive: true })
-      } else {
-        mkdirSync(dirname(to), { recursive: true })
-        cpSync(join(staged.dir, o.from), to)
-      }
-    })
+    applyOpsIos(container, ops, staged.dir)
     return { fixture: name, device, via: 'simctl', files: writtenPaths(ops) }
   } finally {
     staged.dispose()
   }
+}
+
+/** Apply `ops` to the data container: copies read from `stagedDir`, and nothing lands outside `container`. */
+export function applyOpsIos(container: string, ops: readonly LoadOp[], stagedDir: string): void {
+  // Resolve every destination before the first write: a bad one must not leave a half-loaded app.
+  const targets = ops.map((o) => containerPath(container, o.op === 'remove' ? o.path : o.to))
+  ops.forEach((o, i) => {
+    const to = targets[i]!
+    if (o.op === 'remove') {
+      rmSync(to, { recursive: true, force: true })
+    } else if (o.dir) {
+      mkdirSync(to, { recursive: true })
+      cpSync(join(stagedDir, o.from), to, { recursive: true })
+    } else {
+      mkdirSync(dirname(to), { recursive: true })
+      cpSync(join(stagedDir, o.from), to)
+    }
+  })
 }
 
 export async function dumpIos(

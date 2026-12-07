@@ -129,7 +129,18 @@ describe.skipIf(!enabled)('packed tarball', () => {
   })
 
   test('the tarball exports the helpers repo commands call', async () => {
-    const names = ['readWranglerConfig', 'childEnv', 'pinCloudflareAccount', 'd1Query', 'kvGet', 'kvPut']
+    const names = [
+      'readWranglerConfig',
+      'childEnv',
+      'pinCloudflareAccount',
+      'd1Query',
+      'kvGet',
+      'kvPut',
+      'resolveDevice',
+      'launchApp',
+      'pushAppFiles',
+      'readAppFile',
+    ]
     const script = [
       "const kit = await import('@jordond/kit')",
       `console.log(${JSON.stringify(names)}.map((n) => typeof kit[n]).join(' '))`,

@@ -2,6 +2,7 @@ import { type KitContext, requireProject } from './cli/command'
 import type { KitConfigInput } from './config/schema'
 import { pinCloudflareAccount as pin } from './lib/cloudflare'
 import type { KvOptions } from './lib/cloudflare-data'
+import type { DeviceTarget } from './lib/devices'
 import type { WorkerCheck } from './lib/env/workers-check'
 
 export type { BuiltinOptions, Flags, Group, KitCommand, KitContext, RemoteCheck } from './cli/command'
@@ -33,7 +34,7 @@ export { commandStep, runSteps, type Step, type StepGroup, type StepResult } fro
 
 export type { WorkerCheck } from './lib/env/workers-check'
 export { readWranglerConfig } from './lib/worker'
-export type { KvOptions }
+export type { DeviceTarget, KvOptions }
 
 /**
  * Pin the Cloudflare account (`cloudflare.accountId`) for every child kit starts afterwards and
@@ -102,4 +103,59 @@ export async function checkWorkerSecrets(
 /** Typed identity helper for `kit.config.ts`. Validation happens when kit loads the file. */
 export function defineConfig(config: KitConfigInput): KitConfigInput {
   return config
+}
+
+/**
+ * The device to drive: `device` verbatim, the only running one, a pick among several (`--yes` takes
+ * the preferred), or an offer to boot one when none is up (`--yes` boots without asking).
+ */
+export async function resolveDevice(ctx: StoreCtx, target: DeviceTarget, device?: string): Promise<string> {
+  const { root, config } = requireProject(ctx)
+  const lib = await import('./lib/devices')
+  return lib.resolveDevice({ root, config, flags: ctx.flags, log: ctx.log }, target, device)
+}
+
+/** Start the app on `device`. Under `--dry-run` it logs the command and starts nothing. */
+export async function launchApp(ctx: StoreCtx, target: DeviceTarget, device: string): Promise<void> {
+  const { root, config } = requireProject(ctx)
+  const { deviceKind, launchCommand } = await import('./lib/app/install')
+  const { runChecked } = await import('./lib/app/build')
+  const cmd = launchCommand({ root, config, log: ctx.log }, target, await deviceKind(target, device), device)
+  ctx.log.step(cmd.join(' '))
+  if (!ctx.flags.dryRun) await runChecked(cmd)
+}
+
+/**
+ * Replace and remove files in the app's storage on a simulator, emulator or debuggable device. The
+ * app is stopped first; every `remove` runs, then each `copy` replaces its `to` (`from` is an
+ * absolute path here, and a directory's contents replace `to`). Paths in the app are relative to the
+ * iOS data container or Android `/data/data/<package>`, as in `fixtures.files`. Refuses a physical
+ * iPhone or iPad; under `--dry-run` logs the plan and writes nothing. Returns the device id to use
+ * afterwards: an emulator can come back under another serial after `adb root`.
+ */
+export async function pushAppFiles(
+  ctx: StoreCtx,
+  target: DeviceTarget,
+  device: string,
+  changes: { copy?: { from: string; to: string }[]; remove?: string[] },
+): Promise<{ device: string }> {
+  const { root, config } = requireProject(ctx)
+  const lib = await import('./lib/fixtures/files')
+  return lib.pushAppFiles({ root, config, flags: ctx.flags, log: ctx.log }, target, device, changes)
+}
+
+/**
+ * The text of a file in the app's storage (a path relative to the iOS data container or Android
+ * `/data/data/<package>`), or undefined when the file is absent. Storage that cannot be reached (not
+ * installed, not debuggable, the device gone) throws.
+ */
+export async function readAppFile(
+  ctx: StoreCtx,
+  target: DeviceTarget,
+  device: string,
+  path: string,
+): Promise<string | undefined> {
+  const { root, config } = requireProject(ctx)
+  const lib = await import('./lib/fixtures/files')
+  return lib.readAppFile({ root, config, flags: ctx.flags, log: ctx.log }, target, device, path)
 }

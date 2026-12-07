@@ -49,6 +49,10 @@ describe('package entry', () => {
       'd1Query',
       'kvGet',
       'kvPut',
+      'resolveDevice',
+      'launchApp',
+      'pushAppFiles',
+      'readAppFile',
     ])
       expect(typeof (kit as Record<string, unknown>)[name]).toBe('function')
   })

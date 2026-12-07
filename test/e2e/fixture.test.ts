@@ -52,6 +52,7 @@ case "$*" in
   "root") if [ "$KIT_ROOT_OK" = 1 ]; then touch "$KIT_TEST_LOG.rooted"; echo restarting; exit 0; fi; echo "adbd cannot run as root in production builds"; exit 1 ;;
   "shell id -u") if [ -f "$KIT_TEST_LOG.rooted" ]; then echo 0; else echo 2000; fi ;;
   push*) [ -f "$2" ] && cp "$2" "$KIT_TEST_LOG.pushed.$(basename "$2")" ;;
+  "shell run-as 'app.example' sh -c 'if [ -e"*) echo "\${KIT_PRESENT:-present}" ;;
   exec-out*) cat "$KIT_TAR" ;;
 esac
 exit 0`,
@@ -332,5 +333,156 @@ describe.if(process.platform === 'darwin')('kit fixture (ios simulator)', () => 
     const r = await f.kit(['fixture', 'load', 'ios'], { env: env() })
     expect(r.code).toBe(4)
     expect(r.stderr).toContain('kit app install ios')
+  })
+})
+
+/** The helpers a repo command calls: `pushAppFiles`, `launchApp`, `readAppFile` over the same transports. */
+describe('app storage helpers from a repo command', () => {
+  const seed = (): string => {
+    const dir = temp()
+    writeFileSync(join(dir, 'seed.json'), '{"seeded":true}')
+    mkdirSync(join(dir, 'pics'))
+    writeFileSync(join(dir, 'pics/p.jpg'), 'pic')
+    return dir
+  }
+  const command = () => {
+    mkdirSync(at('.kit/commands'), { recursive: true })
+    writeFileSync(
+      at('.kit/commands/seed.ts'),
+      `import { defineCommand, launchApp, pushAppFiles, readAppFile, resolveDevice } from '@jordond/kit'
+export default defineCommand({
+  description: 'Seed the app and read its state back',
+  args: { platform: { type: 'string' }, src: { type: 'string' } },
+  async run(ctx) {
+    const target = ctx.args.platform as 'ios' | 'android'
+    const device = await resolveDevice(ctx, target)
+    const pushed = await pushAppFiles(ctx, target, device, {
+      copy: [
+        { from: ctx.args.src + '/seed.json', to: 'files/seed.json' },
+        { from: ctx.args.src + '/pics', to: 'files/pics' },
+      ],
+      remove: ['cache'],
+    })
+    await launchApp(ctx, target, pushed.device)
+    const state = await readAppFile(ctx, target, pushed.device, 'files/state.json')
+    console.log(JSON.stringify({ device: pushed.device, state: state ?? null }))
+  },
+})
+`,
+    )
+  }
+  const state = (): string => {
+    const file = join(temp(), 'state.json')
+    writeFileSync(file, '{"opened":1}')
+    return file
+  }
+
+  test('android: stops the app, pushes under index names, copies through run-as, launches, reads back', async () => {
+    setup()
+    command()
+    const r = await f.kit(['seed', '--platform', 'android', '--src', seed()], {
+      env: env({ KIT_TAR: state() }),
+    })
+    expect(r.stderr).not.toContain('error')
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({ device: 'emulator-5554', state: '{"opened":1}' })
+    const l = log()
+    expect(l).toContain('adb -s emulator-5554 shell am force-stop app.example')
+    expect(l).toMatch(new RegExp(`push \\S*/0 ${TMP}/0`))
+    expect(l).toMatch(new RegExp(`push \\S*/1/\\. ${TMP}/1`))
+    expect(l).toContain("rm -rf -- 'cache'")
+    expect(l).toContain("rm -rf -- 'files/seed.json'")
+    expect(l).toContain(`cp -- '${TMP}/0' 'files/seed.json'`)
+    expect(l).toContain(`cp -R -- '${TMP}/1/.' 'files/pics/'`)
+    expect(l).toContain('shell monkey -p app.example')
+    expect(l).toContain("if [ -e 'files/state.json' ]")
+    expect(l).toContain('exec-out run-as')
+    // Every remove comes before the first copy.
+    expect(l.indexOf("rm -rf -- 'cache'")).toBeLessThan(l.indexOf('cp --'))
+  })
+
+  test('android: an absent file reads as undefined; unreachable storage throws', async () => {
+    setup()
+    command()
+    const absent = await f.kit(['seed', '--platform', 'android', '--src', seed()], {
+      env: env({ KIT_PRESENT: 'absent' }),
+    })
+    expect(absent.code).toBe(0)
+    expect(JSON.parse(absent.stdout).state).toBeNull()
+    const dead = await f.kit(['seed', '--platform', 'android', '--src', seed()], {
+      env: env({ KIT_PRESENT: 'error: closed' }),
+    })
+    expect(dead.code).toBe(4)
+    expect(dead.stderr).toContain("Could not reach app.example's storage")
+  })
+
+  test('android: --dry-run logs the plan and touches nothing', async () => {
+    setup()
+    command()
+    const r = await f.kit(['seed', '--platform', 'android', '--src', seed(), '--dry-run'], {
+      env: env({ KIT_PRESENT: 'absent' }),
+    })
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('remove cache')
+    expect(r.stderr).toContain('copy 1/ -> files/pics')
+    expect(log()).not.toMatch(/push|force-stop|monkey|rm -rf|cp /)
+  })
+
+  test('a path outside the app storage is a usage error', async () => {
+    setup()
+    command()
+    writeFileSync(
+      at('.kit/commands/bad.ts'),
+      `import { defineCommand, readAppFile } from '@jordond/kit'
+export default defineCommand({ description: 'x', async run(ctx) { await readAppFile(ctx, 'android', 'emulator-5554', '../x') } })
+`,
+    )
+    const e = await f.kit(['bad'], { env: env() })
+    expect(e.code).toBe(2)
+    expect(e.stderr).toContain("not a path inside the app's storage")
+  })
+
+  describe.if(process.platform === 'darwin')('ios simulator', () => {
+    const container = (): string => {
+      const dir = join(temp(), `CoreSimulator/Devices/${SIM}/data/Containers/Data/Application/APP-ID-1`)
+      mkdirSync(join(dir, 'files/pics'), { recursive: true })
+      mkdirSync(join(dir, 'cache'))
+      writeFileSync(join(dir, 'files/pics/old.jpg'), 'old')
+      writeFileSync(join(dir, 'files/state.json'), '{"opened":2}')
+      return dir
+    }
+
+    test('copies into the container, removes, and reads a file back', async () => {
+      setup()
+      command()
+      const dir = container()
+      const r = await f.kit(['seed', '--platform', 'ios', '--src', seed()], {
+        env: env({ KIT_DATA_DIR: dir }),
+      })
+      expect(r.stderr).not.toContain('error')
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout)).toEqual({ device: SIM, state: '{"opened":2}' })
+      expect(log()).toContain(`xcrun simctl terminate ${SIM} app.example`)
+      expect(log()).toContain(`xcrun simctl launch ${SIM} app.example`)
+      expect(readFileSync(join(dir, 'files/seed.json'), 'utf8')).toBe('{"seeded":true}')
+      expect(readFileSync(join(dir, 'files/pics/p.jpg'), 'utf8')).toBe('pic')
+      expect(existsSync(join(dir, 'files/pics/old.jpg'))).toBe(false)
+      expect(existsSync(join(dir, 'cache'))).toBe(false)
+    })
+
+    test('--dry-run writes nothing; a missing file reads as undefined', async () => {
+      setup()
+      command()
+      const dir = container()
+      rmSync(join(dir, 'files/state.json'))
+      const r = await f.kit(['seed', '--platform', 'ios', '--src', seed(), '--dry-run'], {
+        env: env({ KIT_DATA_DIR: dir }),
+      })
+      expect(r.code).toBe(0)
+      expect(JSON.parse(r.stdout).state).toBeNull()
+      expect(existsSync(join(dir, 'files/seed.json'))).toBe(false)
+      expect(existsSync(join(dir, 'cache'))).toBe(true)
+      expect(log()).not.toContain('simctl terminate')
+    })
   })
 })
