@@ -1,0 +1,216 @@
+name: pr-accept
+
+# Reusable workflow: CI regenerates checked-in generated files and uploads them as an artifact; a
+# comment on the PR lists what changed with a tick-box; ticking it commits the files to the PR branch
+# as a GitHub App, so the commit starts CI (a GITHUB_TOKEN push does not). Call it from the app repo,
+# pinned by SHA, from two triggers:
+#
+#   on:
+#     workflow_run:
+#       workflows: [ci]
+#       types: [completed]
+#     issue_comment:
+#       types: [edited]
+#
+#   jobs:
+#     accept:
+#       uses: jordond/kit/.github/workflows/pr-accept.yml@<sha> # vX.Y.Z
+#       permissions:
+#         contents: read
+#         actions: read
+#         pull-requests: write
+#       with:
+#         name: codegen              # the comment's marker id; one comment per name
+#         dir: src/generated         # the repo directory the artifact replaces
+#       secrets:
+#         CI_APP_ID: ${{ secrets.CI_APP_ID }}
+#         CI_APP_PRIVATE_KEY_BASE64: ${{ secrets.CI_APP_PRIVATE_KEY_BASE64 }}
+#
+# The artifact's root is the directory: upload `<dir>/` after a failed check. `comment` runs for a
+# finished run of a same-repo PR (or a workflow_dispatch run) and holds no secrets. `apply` runs when
+# the box in kit's own comment is ticked, in the `environment` input (default `ci-commit`), which
+# holds the App secrets. The caller still names the secrets under `secrets:`: this job gets an
+# environment's secret only under a name the caller passes (see mobile-distribute.yml).
+#
+# Both jobs check out the default branch only and install kit from its lockfile, so nothing from the
+# PR branch or the artifact is ever run. kit re-verifies the run, the head sha, the actor's write
+# permission and that the PR is not from a fork, and never force-pushes. Every `github.event` value
+# reaches a script through `env:`.
+# The setup is inlined rather than using kit's composite action: a reusable workflow cannot
+# reference its own repo's action at its own SHA.
+#
+# Not run end to end by kit's own CI: the first real run is the first consumer's.
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Comment marker id (letters, digits, . _ -); one sticky comment per name
+        required: true
+        type: string
+      dir:
+        description: Repo-relative directory the artifact's root replaces (not under .github)
+        required: true
+        type: string
+      artifact:
+        description: Artifact name (empty = name)
+        required: false
+        type: string
+        default: ''
+      title:
+        description: Heading and box label (empty = name)
+        required: false
+        type: string
+        default: ''
+      replace:
+        description: Delete the directory's tracked files before copying, so files the run no longer makes are removed
+        required: false
+        type: boolean
+        default: false
+      pattern:
+        description: Regular expression each artifact-relative path must match
+        required: false
+        type: string
+        default: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+      environment:
+        description: Environment of the apply job; it holds CI_APP_ID and CI_APP_PRIVATE_KEY_BASE64
+        required: false
+        type: string
+        default: ci-commit
+      bun-version:
+        required: false
+        type: string
+        default: 1.3.14
+      runner:
+        required: false
+        type: string
+        default: ubuntu-latest
+    secrets:
+      CI_APP_ID:
+        required: false
+      CI_APP_PRIVATE_KEY_BASE64:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  comment:
+    name: accept comment
+    if: >-
+      github.event_name == 'workflow_run'
+      && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    env:
+      CI: 'true'
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ACCEPT_NAME: ${{ inputs.name }}
+      ACCEPT_DIR: ${{ inputs.dir }}
+      ACCEPT_ARTIFACT: ${{ inputs.artifact }}
+      ACCEPT_TITLE: ${{ inputs.title }}
+      ACCEPT_PATTERN: ${{ inputs.pattern }}
+      ACCEPT_REPLACE: ${{ inputs.replace }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ inputs.bun-version }}
+
+      # kit lives in the root package.json, or in .kit/. `kit` goes on PATH.
+      - name: Install dependencies
+        run: |
+          if [ -f package.json ]; then bun install --frozen-lockfile; fi
+          if [ -f .kit/package.json ]; then
+            (cd .kit && bun install --frozen-lockfile)
+            echo "$PWD/.kit/node_modules/.bin" >> "$GITHUB_PATH"
+          else
+            echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: kit accept comment
+        run: |
+          args=(accept comment --name "$ACCEPT_NAME" --dir "$ACCEPT_DIR" --pattern "$ACCEPT_PATTERN" --run "$RUN_ID" --sha "$HEAD_SHA")
+          [ -z "$ACCEPT_ARTIFACT" ] || args+=(--artifact "$ACCEPT_ARTIFACT")
+          [ -z "$ACCEPT_TITLE" ] || args+=(--title "$ACCEPT_TITLE")
+          [ "$ACCEPT_REPLACE" != true ] || args+=(--replace)
+          kit "${args[@]}"
+
+  apply:
+    name: accept apply
+    if: >-
+      github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && github.event.comment.user.login == 'github-actions[bot]'
+      && github.actor != 'github-actions[bot]'
+      && contains(github.event.comment.body, format('<!-- kit-accept:{0} -->', inputs.name))
+      && contains(github.event.comment.body, '- [x] **Accept')
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    env:
+      CI: 'true'
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ACCEPT_NAME: ${{ inputs.name }}
+      ACCEPT_DIR: ${{ inputs.dir }}
+      ACCEPT_ARTIFACT: ${{ inputs.artifact }}
+      ACCEPT_TITLE: ${{ inputs.title }}
+      ACCEPT_PATTERN: ${{ inputs.pattern }}
+      ACCEPT_REPLACE: ${{ inputs.replace }}
+      PR_NUMBER: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      ACTOR: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ inputs.bun-version }}
+
+      - name: Install dependencies
+        run: |
+          if [ -f package.json ]; then bun install --frozen-lockfile; fi
+          if [ -f .kit/package.json ]; then
+            (cd .kit && bun install --frozen-lockfile)
+            echo "$PWD/.kit/node_modules/.bin" >> "$GITHUB_PATH"
+          else
+            echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          fi
+
+      # The App secrets are in this step's environment only, and kit reads them from there.
+      - name: kit accept apply
+        env:
+          CI_APP_ID: ${{ secrets.CI_APP_ID }}
+          CI_APP_PRIVATE_KEY_BASE64: ${{ secrets.CI_APP_PRIVATE_KEY_BASE64 }}
+        run: |
+          args=(accept apply --name "$ACCEPT_NAME" --dir "$ACCEPT_DIR" --pattern "$ACCEPT_PATTERN" --pr "$PR_NUMBER" --comment "$COMMENT_ID" --actor "$ACTOR")
+          [ -z "$ACCEPT_ARTIFACT" ] || args+=(--artifact "$ACCEPT_ARTIFACT")
+          [ -z "$ACCEPT_TITLE" ] || args+=(--title "$ACCEPT_TITLE")
+          [ "$ACCEPT_REPLACE" != true ] || args+=(--replace)
+          kit "${args[@]}"

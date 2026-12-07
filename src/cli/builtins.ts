@@ -239,6 +239,22 @@ export const builtins: BuiltinEntry[] = [
     load: () => import('../commands/device/shutdown'),
   },
   // end devices
+  // accept: CI-only PR accept workflow
+  {
+    path: ['accept', 'comment'],
+    description:
+      'CI only: comment on the PR with the files a CI artifact would change, with a tick-box to accept',
+    group: 'Quality',
+    load: () => import('../commands/accept/comment'),
+  },
+  {
+    path: ['accept', 'apply'],
+    description:
+      'CI only: commit a CI artifact to the PR branch as a GitHub App, after the comment box is ticked',
+    group: 'Quality',
+    load: () => import('../commands/accept/apply'),
+  },
+  // end accept
   // maestro: qa, shots, maestro passthrough, fixture load/dump
   {
     path: ['qa'],
