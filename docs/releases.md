@@ -14,7 +14,7 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
 | Command                                                                              | Does                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kit version show`                                                                   | Version names from `versions.file` and the last release tags                                                                                                                                                                |
-| `kit version bump <patch\|minor\|major> [--platform ios\|android\|all\|<service>]`   | Edit the TOML value, commit `chore(release): …`, push (`--no-push`, `--pr`)                                                                                                                                                 |
+| `kit version bump <patch\|minor\|major> [--platform ios\|android\|all\|<service>]`   | Edit the TOML value, commit `chore(release): …` (`versions.commitMessage` rewords it), push (`--no-push`, `--pr`)                                                                                                           |
 | `kit release ios\|android --track internal\|alpha\|beta\|prod`                       | Preflight → next build number from the store → confirm → build → upload → tag `<platform>/v<version>+<build>`                                                                                                               |
 | `kit release mobile --track internal\|alpha\|beta\|prod`                             | Both platforms in one run: both preflights, one confirmation, then Android, then iOS                                                                                                                                        |
 | `kit release <service>`                                                              | `release.services.<name>`: build, deploy, tag `<name>/v<version>`. A service cannot be named after a release command (`ios`, `android`, `certs`, `setup`, `status`, `promote`, `rollout`, `metadata`, `rollback`, `mobile`) |
@@ -91,7 +91,10 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
   locally (`--yes` doesn't skip) and in CI relies on the `production` environment's reviewers.
 - `--dry-run` runs preflight and the build, never uploads or tags.
 - Notes default to commit subjects since the last `<platform>/v*` tag (else the last 20); Play notes
-  are clamped to 500 chars. iOS `prod` requires `--notes` (App Store What's New).
+  are clamped to 500 chars. iOS `prod` requires `--notes` (App Store What's New). `--since <ref>`
+  starts the list at a tag or commit instead, for a first release in a repo that already has other
+  tags (`kit release android --track internal --since release/android/1.8.0`); it conflicts with
+  `--notes` and fails before any lane when the ref is not a commit.
 - `--listing` (`prod` only) sends the store listing with the release: see
   [With a release](#with-a-release).
 

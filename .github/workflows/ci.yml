@@ -66,6 +66,7 @@ jobs:
         run: >-
           npx --yes --package renovate@44.235.0 -- renovate-config-validator --strict
           renovate/default.json
+          renovate/kotlin-toolchain.json
           .github/renovate.json
           templates/gradle/renovate.json
           templates/toolchain/renovate.json

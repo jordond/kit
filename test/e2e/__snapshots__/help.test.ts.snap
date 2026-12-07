@@ -1109,6 +1109,7 @@ Examples
   kit deps update              # newest versions the declared ranges allow (bun.lock only)
   kit deps latest wrangler     # rewrite ranges to latest (catalog entry first), then install
   kit deps latest wrangler api # no root package.json: in the api target only
+  kit deps wrapper             # write the pinned Kotlin toolchain's checksum to kotlin and kotlin.bat
 
 Options
   -h, --help     Show help
@@ -1852,6 +1853,7 @@ Examples
   kit release android --track internal
   kit release android --track prod --rollout 0.2
   kit release android --track alpha --draft
+  kit release android --track internal --since release/android/1.8.0
   kit release android --track internal --dry-run
 
 Options
@@ -1866,6 +1868,7 @@ Options
   -t, --track <enum>      Play internal testing · closed (alpha) · open (beta) · production (prod)
       --code <number>     Version code (default: max across Play tracks + 1)
       --notes <string>    Release notes (default: commits since the last android/v* tag; clamped to 500)
+      --since <string>    Default notes list commits after this tag or ref instead of the last <platform>/v* tag (a first release after other tags)
       --rollout <number>  prod staged-rollout fraction, 0 < r <= 1 (default release.android.prodRollout or 0.1)
       --draft             Upload as a draft release (required while the Play app is a draft)
       --listing           prod: also push the store listing (text, and the images the repo has) once the build is in
@@ -1922,6 +1925,7 @@ Options
   -t, --track <enum>    internal: TestFlight internal · alpha/beta: TestFlight group · prod: App Store
       --build <number>  Build number (default: max in App Store Connect + 1)
       --notes <string>  Release notes (default: commits since the last ios/v* tag); prod: What's New, required
+      --since <string>  Default notes list commits after this tag or ref instead of the last <platform>/v* tag (a first release after other tags)
       --listing         prod: also send the store listing (text, and the screenshots the repo has) in the upload that submits
       --skip <string>   Skip release.preflight checks by skipFlag (comma-separated)
 
@@ -2007,6 +2011,7 @@ Options
       --bail              Stop at the first failure
   -t, --track <enum>      The track of both: see \`kit release ios\` and \`kit release android\`
       --notes <string>    Release notes for both (default: commits since each platform's last tag); prod: required
+      --since <string>    Default notes list commits after this tag or ref instead of the last <platform>/v* tag (a first release after other tags)
       --build <number>    iOS build number (default: max in App Store Connect + 1)
       --code <number>     Android version code (default: max across Play tracks + 1)
       --rollout <number>  Android prod staged-rollout fraction, 0 < r <= 1 (default release.android.prodRollout or 0.1)

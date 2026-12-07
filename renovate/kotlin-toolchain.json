@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Kotlin Toolchain (Amper) projects: the `kotlin` and `kotlin.bat` wrapper version and the Maven coordinates written inline in module.yaml. Usage: \"extends\": [\"github>jordond/kit//renovate/kotlin-toolchain\"]. After a wrapper bump, `kit deps wrapper` writes the new checksum.",
+  "customManagers": [
+    {
+      "description": "The Kotlin Toolchain the kotlin and kotlin.bat wrappers download. `kit deps wrapper` writes the new checksum.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)kotlin$/", "/(^|/)kotlin\\.bat$/"],
+      "matchStrings": ["kotlin_cli_version=(?<currentValue>[A-Za-z0-9._+-]+)"],
+      "depNameTemplate": "org.jetbrains.kotlin:kotlin-cli",
+      "datasourceTemplate": "maven",
+      "registryUrlTemplate": "https://packages.jetbrains.team/maven/p/amper/amper"
+    },
+    {
+      "description": "Maven coordinates written inline in a module.yaml (`- group:artifact:1.0`, `dependency: group:artifact:1.0`)",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)module\\.yaml$/"],
+      "matchStrings": [
+        "(?:-\\s+|dependency:\\s*)(?<depName>[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+):(?<currentValue>[0-9][A-Za-z0-9._+-]*)[ \\t]*(?:\\r?\\n|$)"
+      ],
+      "datasourceTemplate": "maven"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The Kotlin Toolchain moves in one PR, with the wrapper's checksum.",
+      "matchPackageNames": ["org.jetbrains.kotlin:kotlin-cli"],
+      "groupName": "kotlin toolchain"
+    }
+  ]
+}

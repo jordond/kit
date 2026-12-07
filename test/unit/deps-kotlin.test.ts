@@ -8,9 +8,12 @@ import {
   expandGlob,
   type KotlinDep,
   resolveKotlinDeps,
+  setWrapperChecksum,
+  wrapperDistUrl,
   wrapperDownloadRoot,
   yamlList,
 } from '../../src/lib/deps/kotlin'
+import { KitError } from '../../src/lib/errors'
 import {
   compareVersions,
   defaultRepos,
@@ -565,5 +568,34 @@ describe('resolveKotlinDeps', () => {
     }) as unknown as typeof fetch
     await resolveKotlinDeps([dep('x:y', '1.0')], { fetch: fn })
     expect(signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
+describe('wrapper checksum', () => {
+  const sh =
+    'kotlin_cli_version=0.14.1\nkotlin_cli_sha256=old\nKOTLIN_CLI_DOWNLOAD_ROOT="${KOTLIN_CLI_DOWNLOAD_ROOT:-https://r.test/m/}"\n'
+  const NEW = 'a'.repeat(64)
+  const tail = 'org/jetbrains/kotlin/kotlin-cli/0.14.1/kotlin-cli-0.14.1-dist.tgz'
+
+  test('the shell script gets its sha line rewritten', () => {
+    expect(setWrapperChecksum(sh, NEW, '0.14.1', false)).toBe(sh.replace('old', NEW))
+  })
+
+  test('kotlin.bat gets sha and version, CRLF kept', () => {
+    const bat = '@rem x\r\nset kotlin_cli_version=0.13.0\r\nset kotlin_cli_sha256=old\r\nset other=1\r\n'
+    expect(setWrapperChecksum(bat, NEW, '0.14.1', true)).toBe(
+      `@rem x\r\nset kotlin_cli_version=0.14.1\r\nset kotlin_cli_sha256=${NEW}\r\nset other=1\r\n`,
+    )
+  })
+
+  test('a wrapper without the sha line is an error', () => {
+    expect(() => setWrapperChecksum('kotlin_cli_version=0.14.1\n', NEW, '0.14.1', false)).toThrow(KitError)
+    expect(() => setWrapperChecksum('set kotlin_cli_version=1\r\n', NEW, '1', true)).toThrow(KitError)
+  })
+
+  test('the dist url: the env root beats the wrapper default', () => {
+    expect(wrapperDistUrl(sh, {})).toBe(`https://r.test/m/${tail}`)
+    expect(wrapperDistUrl(sh, { KOTLIN_CLI_DOWNLOAD_ROOT: 'http://x/y/' })).toBe(`http://x/y/${tail}`)
+    expect(wrapperDistUrl('echo hi', {})).toBeUndefined()
   })
 })

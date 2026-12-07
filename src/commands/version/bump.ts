@@ -24,6 +24,7 @@ export default defineCommand({
     const {
       androidVersionDrift,
       bumpLevels,
+      bumpSubject,
       expandPlatforms,
       iosVersionDrift,
       nextVersion,
@@ -85,7 +86,7 @@ export default defineCommand({
         )
       }
     }
-    const subject = `chore(release): ${changes.map((c) => `${c.name} ${c.to}`).join(', ')}`
+    const subject = bumpSubject(config, changes)
     const json = (extra: Record<string, unknown>) => {
       if (ctx.flags.json)
         emitJson({

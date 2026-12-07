@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { ExitCode, KitError } from '../errors'
 import { getYamlScalar, wrapperVersion } from '../toolchain'
 import { parseToml } from '../toml'
 import { defaultRepos, fetchVersions, pickVersions } from './maven'
@@ -240,6 +241,40 @@ export function wrapperDownloadRoot(text: string): string | undefined {
   return text
     .match(/KOTLIN_CLI_DOWNLOAD_ROOT="\$\{KOTLIN_CLI_DOWNLOAD_ROOT:-([^}"\s]+)\}"/)?.[1]
     ?.replace(/\/+$/, '')
+}
+
+/**
+ * Where the wrapper downloads its dist from, the way the script builds `kotlin_cli_url`:
+ * `<root>/org/jetbrains/kotlin/kotlin-cli/<v>/kotlin-cli-<v>-dist.tgz`. `KOTLIN_CLI_DOWNLOAD_ROOT`
+ * in `env` beats the script's own default, as it does for the script.
+ */
+export function wrapperDistUrl(text: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const version = wrapperVersion(text)
+  const root = (env.KOTLIN_CLI_DOWNLOAD_ROOT || undefined)?.replace(/\/+$/, '') ?? wrapperDownloadRoot(text)
+  if (!version || !root) return undefined
+  return `${root}/org/jetbrains/kotlin/kotlin-cli/${version}/kotlin-cli-${version}-dist.tgz`
+}
+
+/**
+ * Write the dist's checksum into a wrapper: `kotlin_cli_sha256=` in the shell script; in
+ * `kotlin.bat` (`bat`) the `set kotlin_cli_sha256=` and `set kotlin_cli_version=` lines, CRLF kept.
+ */
+export function setWrapperChecksum(text: string, sha: string, version: string, bat: boolean): string {
+  const shaLine = bat ? /^set kotlin_cli_sha256=.*$/m : /^kotlin_cli_sha256=.*$/m
+  if (!shaLine.test(text)) {
+    throw new KitError(
+      `No ${bat ? 'set ' : ''}kotlin_cli_sha256= line in the ${bat ? 'kotlin.bat' : 'kotlin'} wrapper`,
+      'Restore the wrapper from the Kotlin Toolchain release; it declares the checksum next to the version',
+      ExitCode.config,
+    )
+  }
+  // `$` stops before `\n`, so the `\r` of a CRLF line is part of `.*`: capture it back.
+  let out = text.replace(
+    bat ? /^set kotlin_cli_sha256=[^\r\n]*/m : /^kotlin_cli_sha256=[^\r\n]*/m,
+    () => `${bat ? 'set ' : ''}kotlin_cli_sha256=${sha}`,
+  )
+  if (bat) out = out.replace(/^set kotlin_cli_version=[^\r\n]*/m, () => `set kotlin_cli_version=${version}`)
+  return out
 }
 
 export function collectWrapper(text: string, file: string): KotlinDep[] {

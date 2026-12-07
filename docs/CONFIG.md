@@ -112,14 +112,20 @@ versions: {
 },
 ```
 
-| Field  | Type                     | Meaning                                            |
-| ------ | ------------------------ | -------------------------------------------------- |
-| `file` | `string`                 | A TOML file with a `[versions]` table              |
-| `keys` | `Record<string, string>` | kit's name for a version → the key in `[versions]` |
+| Field           | Type                     | Meaning                                                                                                                                                   |
+| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`          | `string`                 | A TOML file with a `[versions]` table                                                                                                                     |
+| `keys`          | `Record<string, string>` | kit's name for a version → the key in `[versions]`                                                                                                        |
+| `commitMessage` | `string`                 | The `kit version bump` commit subject; `{changes}` is `ios 1.5.0, android 1.5.0`. Default `chore(release): {changes}`. One line, and it needs `{changes}` |
 
 Values are `MAJOR.MINOR.PATCH`. `ios` and `android` are the names mobile releases read;
 `kit version bump --platform <name>` takes any name in `keys`, and `release.services.<s>.versionKey`
 refers to one. Build numbers are never stored: they come from the store.
+
+`commitMessage: 'chore(release): {changes} [skip ci]'` keeps CI from running on the bump commit; GitHub
+itself honours `[skip ci]`. A message that keeps the `chore(release):` prefix stays out of
+`kit changelog`. With `kit version bump --pr` the skip marker also skips the PR's checks, so a required
+check never reports: leave the marker out when you bump through a PR.
 
 ## `targets`
 

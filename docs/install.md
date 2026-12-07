@@ -119,7 +119,9 @@ With Renovate, extend kit's preset (the `kit init` templates write this `renovat
 
 The preset puts the npm package and the workflow refs in one group, so a kit release arrives as one
 PR; moves the `package.json` range itself (`^0.6.0` to `^0.6.1`), never only the lockfile; and keeps
-the workflow refs pinned to a commit SHA with the `# vX.Y.Z` comment kit reads.
+the workflow refs pinned to a commit SHA with the `# vX.Y.Z` comment kit reads. A Kotlin toolchain app
+also extends `github>jordond/kit//renovate/kotlin-toolchain` (the wrapper and `module.yaml` versions):
+see [Dependencies](deps.md#renovate).
 
 ## Shell completion
 

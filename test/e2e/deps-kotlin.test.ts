@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
@@ -24,6 +25,10 @@ const PUBLISHED: Record<string, string[]> = {
   'cli/org/jetbrains/kotlin/kotlin-cli': ['0.14.1', '0.15.0-dev-4676'],
 }
 
+const DIST = new TextEncoder().encode('fixed dist bytes')
+const DIST_SHA = createHash('sha256').update(DIST).digest('hex')
+const DIST_PATH = 'cli/org/jetbrains/kotlin/kotlin-cli/0.14.1/kotlin-cli-0.14.1-dist.tgz'
+
 let fx: Fixture
 let maven: ReturnType<typeof Bun.serve>
 let requests: string[]
@@ -35,6 +40,7 @@ beforeEach(() => {
     fetch(req) {
       const path = new URL(req.url).pathname.replace(/^\/|\/maven-metadata\.xml$/g, '')
       requests.push(path)
+      if (path === DIST_PATH) return new Response(DIST)
       const versions = PUBLISHED[path]
       if (!versions) return new Response('not found', { status: 404 })
       const list = versions.map((v) => `<version>${v}</version>`).join('')
@@ -171,7 +177,7 @@ describe('kit deps: Kotlin toolchain versions', () => {
     expect(latest.code).toBe(2)
     const named = await fx.kit(['deps', 'update', 'app'], { env: env() })
     expect(named.code).toBe(2)
-    expect(named.stderr).toContain('lists Kotlin versions; it does not rewrite them yet')
+    expect(named.stderr).toContain('lists Kotlin versions; `kit deps wrapper` writes the wrapper checksum')
     expect(requests).toEqual([])
   })
 })
@@ -224,5 +230,59 @@ esac`,
     expect(kotlin.dirs).toEqual([])
     expect(kotlin.kotlin.length).toBeGreaterThan(5)
     expect(ran()).toEqual([])
+  })
+})
+
+describe('kit deps wrapper', () => {
+  const sha = (file: string) => readFileSync(join(fx.dir, file), 'utf8').match(/kotlin_cli_sha256=(\S+)/)?.[1]
+  const wrapper = (args: string[] = []) => fx.kit(['deps', 'wrapper', ...args, '--json'])
+
+  test('writes the dist checksum to kotlin and kotlin.bat, once', async () => {
+    writeFileSync(
+      join(fx.dir, 'kotlin.bat'),
+      '@rem v\r\nset kotlin_cli_version=0.13.0\r\nset kotlin_cli_sha256=abc\r\n',
+    )
+    const first = await wrapper()
+    expect(first.code).toBe(0)
+    const doc = JSON.parse(first.stdout) as {
+      version: string
+      sha256: string
+      changed: string[]
+      url: string
+    }
+    expect(doc).toMatchObject({ version: '0.14.1', sha256: DIST_SHA, changed: ['kotlin', 'kotlin.bat'] })
+    expect(doc.url).toBe(`http://localhost:${maven.port}/${DIST_PATH}`)
+    expect(sha('kotlin')).toBe(DIST_SHA)
+    const bat = readFileSync(join(fx.dir, 'kotlin.bat'), 'utf8')
+    expect(bat).toBe(`@rem v\r\nset kotlin_cli_version=0.14.1\r\nset kotlin_cli_sha256=${DIST_SHA}\r\n`)
+
+    const second = JSON.parse((await wrapper()).stdout) as { changed: string[] }
+    expect(second.changed).toEqual([])
+  })
+
+  test('--dry-run downloads nothing', async () => {
+    const r = await wrapper(['--dry-run'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toMatchObject({ dryRun: true, changed: [] })
+    expect(requests).toEqual([])
+    expect(sha('kotlin')).toBe('0'.repeat(64))
+  })
+
+  test('a 404 fails, naming the url', async () => {
+    const file = join(fx.dir, 'kotlin')
+    writeFileSync(file, readFileSync(file, 'utf8').replace('0.14.1', '9.9.9'))
+    const r = await wrapper()
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('kotlin-cli-9.9.9-dist.tgz')
+  })
+
+  test('a Gradle project is a usage error', async () => {
+    const gradle = fixture('app-gradle', [])
+    try {
+      const r = await gradle.kit(['deps', 'wrapper'])
+      expect(r.code).toBe(2)
+    } finally {
+      gradle.cleanup()
+    }
   })
 })

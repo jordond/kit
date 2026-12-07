@@ -3,7 +3,8 @@ import { describe, logSince } from '../git'
 /**
  * Release notes and tags (PLAN §9.2).
  * - mobile tags: `ios/v{version}+{build}`, `android/v{version}+{code}`; services: `{name}/v{version}`.
- * - notes: commit subjects since the newest `<prefix>/v*` tag; without one, the last 20 commits.
+ * - notes: commit subjects since `--since <ref>`, else the newest `<prefix>/v*` tag; without either,
+ *   the last 20 commits.
  */
 
 export const FALLBACK_COMMITS = 20
@@ -22,11 +23,12 @@ export function serviceTag(name: string, version: string): string {
 export async function releaseNotes(
   prefix: string,
   cwd: string,
+  since?: string,
 ): Promise<{ since: string | undefined; notes: string }> {
-  const since = await describe(`${prefix}/v*`, { cwd })
-  const commits = await logSince(since, { cwd })
-  const picked = commits.slice(0, since ? MAX_COMMITS : FALLBACK_COMMITS)
-  return { since, notes: picked.map((c) => `- ${c.subject}`).join('\n') }
+  const from = since ?? (await describe(`${prefix}/v*`, { cwd }))
+  const commits = await logSince(from, { cwd })
+  const picked = commits.slice(0, from ? MAX_COMMITS : FALLBACK_COMMITS)
+  return { since: from, notes: picked.map((c) => `- ${c.subject}`).join('\n') }
 }
 
 /** Keep whole lines that fit in `max` chars; hard-truncate with an ellipsis if even the first doesn't. */

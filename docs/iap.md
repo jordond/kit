@@ -258,6 +258,26 @@ parts still sync; the run exits 1. A store that asks kit to wait more than a min
 fails that request with the wait it asked for. A failed step skips the
 rest of that product on that store; the summary lists every failure and the run exits 1.
 
+### Taking the review screenshots
+
+kit does not capture them: a Maestro suite files them (see [Maestro](maestro.md)). Add a suite that
+extends your screenshots suite, with each flow's `takeScreenshot` named after its product id:
+
+```ts
+maestro: {
+  suites: { 'shots-iap': { extends: 'shots', tags: ['iap'], screenshots: 'brand/iap' } },
+},
+```
+
+```yaml
+- takeScreenshot: membership_card
+```
+
+`kit shots ios --suite shots-iap` writes `brand/iap/ios/membership_card.png`. Set
+`apple.reviewScreenshot: 'brand/iap/ios/membership_card.png'` once in the product file, then
+`kit iap check` verifies the files exist and are PNG without an alpha channel. The simulator, the
+sign-in state and the env the flows need are the app's to provide.
+
 ## Credentials
 
 | Store             | Variables                                                                | Needs                                                                                                                                                                                                                                                                           |

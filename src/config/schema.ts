@@ -246,8 +246,19 @@ export const configSchema = z
       .object({
         file: z.string(),
         keys: z.record(z.string(), z.string()),
+        /** Bump commit subject; `{changes}` becomes `ios 1.2.0, android 1.2.0`. Default `chore(release): {changes}`. */
+        commitMessage: z.string().optional(),
       })
       .strict()
+      .refine(
+        (v) =>
+          v.commitMessage === undefined ||
+          (v.commitMessage.includes('{changes}') && !/[\r\n]/.test(v.commitMessage)),
+        {
+          message:
+            "versions.commitMessage needs {changes} (e.g. 'chore(release): {changes} [skip ci]') on one line",
+        },
+      )
       .optional(),
     env: z
       .object({

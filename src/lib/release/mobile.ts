@@ -16,7 +16,7 @@ import type { KitConfig, Track } from '../../config/schema'
 import { interrupted, onCleanup } from '../cleanup'
 import { ExitCode, KitError } from '../errors'
 import { appFastlaneDir, runLane } from '../fastlane'
-import { currentBranch, dirtyFiles, push, tag } from '../git'
+import { currentBranch, dirtyFiles, hasCommit, push, tag } from '../git'
 import { emitJson, withStdoutOnStderr } from '../log'
 import { moduleKind, moduleYaml, releaseAndroidModule, requireModule } from '../module'
 import { ProcError, runLines } from '../proc'
@@ -54,6 +54,8 @@ export interface MobileOptions {
   track: Track
   build?: number
   notes?: string
+  /** `--since`: the tag or ref the default notes list commits after, instead of the last `<platform>/v*` tag. */
+  since?: string
   /** Android prod staged-rollout fraction. */
   rollout?: number
   /** Android: upload as a draft release. */
@@ -334,6 +336,22 @@ async function prepareMobile(
 
   // ---- preconditions
   let notes = opts.notes?.trim()
+  if (opts.since) {
+    if (notes) {
+      throw new KitError(
+        '--since and --notes conflict',
+        '--since picks the commits the default notes list',
+        ExitCode.usage,
+      )
+    }
+    if (!(await hasCommit(opts.since, root))) {
+      throw new KitError(
+        `--since ${opts.since} is not a commit in this repo`,
+        'Fetch tags first: git fetch --tags',
+        ExitCode.usage,
+      )
+    }
+  }
   if (platform === 'ios' && track === 'prod' && !flags.dryRun) {
     if (!notes) {
       throw new KitError(
@@ -462,7 +480,7 @@ async function prepareMobile(
   const resolved: number = build
 
   if (!notes) {
-    const r = await releaseNotes(platform, root)
+    const r = await releaseNotes(platform, root, opts.since)
     notes = r.notes || `${platform} ${version} (${build})`
   }
   if (platform === 'android') notes = clampNotes(notes, config.release?.notes?.maxLength ?? PLAY_NOTES_MAX)
