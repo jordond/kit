@@ -7,6 +7,12 @@
 # Uses only shell builtins on the hot path (no dirname/readlink forks).
 
 if [ -n "$KIT_DEV" ]; then
+  # A literal ~ (fish does not expand `KIT_DEV=~/…`) means $HOME.
+  case $KIT_DEV in
+    "~") KIT_DEV=$HOME ;;
+    "~/"*) KIT_DEV=$HOME/${KIT_DEV#"~/"} ;;
+  esac
+  export KIT_DEV
   exec bun --no-env-file "$KIT_DEV/src/cli.ts" "$@"
 fi
 
