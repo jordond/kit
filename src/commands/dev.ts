@@ -61,11 +61,11 @@ export default defineCommand({
           commands: cmds.map((c) => ({ ...c, env: { ...registry, ...c.env } })),
         }
         // `watch` commands start first, in the target dir, with the same env as the server.
-        const { watch, ready } = verbSpec(t, 'dev')
+        const { watch, ready, mute } = verbSpec(t, 'dev')
         if (watch?.length) {
           const cwd = resolve(root, t.dir)
           const env = { ...registry, ...(envs.get(name) ? { KIT_ENV: envs.get(name)! } : {}) }
-          lane.watch = watch.map((s) => ({ title: s, cmd: shell(s), cwd, env }))
+          lane.watch = watch.map((s) => ({ title: s, cmd: shell(s), cwd, env, mute }))
           if (ready) {
             lane.ready = {
               file: ready.file === undefined ? undefined : resolve(cwd, ready.file),

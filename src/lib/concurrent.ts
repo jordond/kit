@@ -34,6 +34,12 @@ export interface LaneResult {
 // oxlint-disable-next-line no-control-regex -- strips terminal escape sequences
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
 
+/** Longest unfinished line kept while waiting for its end. */
+const MAX_CARRY = 64 * 1024
+
+/** How long a stopped watcher has to exit after SIGTERM before its process group is killed. */
+export const WATCHER_GRACE_MS = 5000
+
 const COLORS = [pc.cyan, pc.magenta, pc.green, pc.yellow, pc.blue, pc.red] as const
 
 export async function runConcurrent(
@@ -65,16 +71,26 @@ export async function runConcurrent(
   ) => {
     const decoder = new TextDecoder()
     let carry = ''
+    // Progress output ends its updates with a bare \r: matching splits on those too.
+    let partial = ''
     const emit = (l: string) => {
-      seen?.(l.replace(ANSI, ''))
       if (!mute?.test(l)) write(`${prefix}${l}\n`)
     }
+    const see = (text: string) => {
+      if (!seen) return
+      const parts = (partial + text).split(/\r\n|\r|\n/)
+      partial = (parts.pop() ?? '').slice(-MAX_CARRY)
+      for (const p of parts) seen(p.replace(ANSI, ''))
+    }
     for await (const chunk of stream) {
-      const lines = (carry + decoder.decode(chunk, { stream: true })).split(/\r?\n/)
-      carry = lines.pop() ?? ''
+      const text = decoder.decode(chunk, { stream: true })
+      see(text)
+      const lines = (carry + text).split(/\r?\n/)
+      carry = (lines.pop() ?? '').slice(-MAX_CARRY)
       for (const l of lines) emit(l)
     }
     if (carry) emit(carry)
+    if (partial) seen?.(partial.replace(ANSI, ''))
   }
 
   /** Spawn `c` in its own process group, tracked so Ctrl-C and `stopOthers` reach it. */
@@ -101,9 +117,10 @@ export async function runConcurrent(
     return { proc, done }
   }
 
-  const kill = (p: Bun.Subprocess) => {
+  const kill = (p: Bun.Subprocess, signal: NodeJS.Signals = 'SIGTERM') => {
+    if (p.exitCode !== null) return
     try {
-      process.kill(-p.pid, 'SIGTERM')
+      process.kill(-p.pid, signal)
     } catch {
       // already gone
     }
@@ -117,18 +134,30 @@ export async function runConcurrent(
     let main: Bun.Subprocess | undefined
     let ended = false
     let watcherCode: number | undefined
+    let matched = false
     let onReady = () => {}
     let onWatcherFailed = () => {}
     const spec = lane.ready
     const watchers = (lane.watch ?? []).map((c) =>
       start(c, prefix, (line) => {
-        if (spec?.line?.test(line)) onReady()
+        if (spec?.line?.test(line)) {
+          matched = true
+          onReady()
+        }
       }),
     )
     const stopWatchers = async () => {
       ended = true
       for (const w of watchers) kill(w.proc)
-      await Promise.all(watchers.map((w) => w.done))
+      // A watcher that traps TERM is killed after a grace period, its whole process group.
+      const timer = setTimeout(() => {
+        for (const w of watchers) kill(w.proc, 'SIGKILL')
+      }, WATCHER_GRACE_MS)
+      try {
+        await Promise.all(watchers.map((w) => w.done))
+      } finally {
+        clearTimeout(timer)
+      }
     }
     for (const w of watchers) {
       void w.done.then((c) => {
@@ -162,8 +191,10 @@ export async function runConcurrent(
           failure = `watch not ready after ${spec.timeoutMs / 1000}s (${what})`
           code = 1
         } else if (outcome === 'exited' && !stopping && !interrupted()) {
-          // Every watcher ended before the ready signal, or one failed.
-          if (watcherCode === undefined) {
+          // Every watcher ended before the ready signal, or one failed. A one-shot watcher that
+          // produced the signal and exited 0 is ready.
+          const produced = matched || (spec.file !== undefined && existsSync(spec.file))
+          if (watcherCode === undefined && !produced) {
             failure = `watch exited before it was ready (${spec.file ?? String(spec.line)})`
             code = 1
           }

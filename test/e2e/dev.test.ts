@@ -186,3 +186,37 @@ describe('dev: watch and ready', () => {
     expect(fx.calls()).toEqual([])
   })
 })
+
+describe('dev: Ctrl-C with watchers', () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const pid = () => Number(readFileSync(join(fx.dir, 'watch.pid'), 'utf8'))
+  const waitFor = async (what: () => boolean) => {
+    for (let i = 0; i < 100 && !what(); i++) await Bun.sleep(100)
+  }
+
+  for (const [name, ready] of [
+    ['during the ready wait', "{ watch: 'serve', ready: { file: 'dist/never' } }"],
+    ['while the server runs', "{ watch: 'serve' }"],
+  ] as const) {
+    test(`SIGINT ${name} leaves no watcher`, async () => {
+      editConfig("build: 'bun run build'", `dev: ${ready}`)
+      fx.script('serve', 'echo $$ > ../../watch.pid; exec sleep 60')
+      fx.script('wrangler', 'exec sleep 60')
+      const proc = fx.spawn(['dev', 'api'])
+      await waitFor(() => existsSync(join(fx.dir, 'watch.pid')))
+      await Bun.sleep(500)
+      const watcher = pid()
+      expect(alive(watcher)).toBe(true)
+      proc.kill('SIGINT')
+      expect(await proc.exited).toBe(130)
+      expect(alive(watcher)).toBe(false)
+    })
+  }
+})

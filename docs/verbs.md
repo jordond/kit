@@ -194,13 +194,16 @@ api: {
   the server. A Gradle task name in `watch` is not resolved; write `./gradlew …`.
 - The watchers start first, with the same environment as the server (`KIT_ENV`, the dev registry).
   Without `ready`, `run` starts at once. With it, `run` waits until `ready.file` exists (checked every
-  250 ms) or a watcher prints a line matching `ready.line` (ANSI colours stripped, before `mute`).
-  The ready file may be stale from an earlier build: delete it in a `before` step or a watcher
-  when `run` must wait for a fresh one.
+  250 ms) or a watcher prints a line matching `ready.line` (ANSI colours stripped, split on `\r` as well
+  as newlines, matched before `mute` drops the line). A watcher that writes the file and exits 0 is ready.
+  The ready file may be stale from an earlier build. To make `run` wait for a fresh one, delete it at the
+  start of the watcher command: `watch: 'rm -f dist/ready && bun run build:watch'`. (`before` takes kit
+  commands only.)
 - No signal within `timeout` seconds (default 120), or every watcher exiting before it, fails the lane
   with `watch not ready after <n>s (<file or line>)`, stops the other lanes and exits 1.
 - A watcher that exits non-zero, at any time, kills the lane's server and fails the lane. One that exits 0
-  is fine. When the server ends, kit stops the lane's watchers and waits for them. Ctrl-C stops all.
+  is fine. When the server ends, kit stops the lane's watchers (SIGTERM to their process group, SIGKILL
+  after 5 seconds) and waits for them. Ctrl-C stops all.
 - A lane with `watch` is not attached to the terminal, even `kit dev api` alone: its output is prefixed
   and filtered like several lanes, and stdin is not forwarded.
 - `kit dev --dry-run` prints the watchers and the ready signal; `--json` adds `watch` and `ready` to the
