@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkPathKit } from '../../src/lib/doctor/checks'
-import { compareVersions, copyVerdict, kitCopyAt, pathKit, repoKit } from '../../src/lib/kit-copy'
+import { compareVersions, copyVerdict, kitBinDir, kitCopyAt, pathKit, repoKit } from '../../src/lib/kit-copy'
 
 const tmp = mkdtempSync(join(tmpdir(), 'kit-copy-'))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -137,6 +137,14 @@ describe('which kit runs in a repo', () => {
       expect(copyVerdict(repo(`odd-${range.replace(/\W/g, '')}`, { range }), global)).toEqual({ kind: 'ok' })
     }
     expect(copyVerdict(repo('unpinned', {}), global)).toEqual({ kind: 'ok' })
+  })
+
+  test('kitBinDir is the launcher directory of the kit holding the path', () => {
+    expect(kitBinDir(join(global.dir, 'dist'))).toBe(join(global.dir, 'bin'))
+    expect(kitBinDir(tmp)).toBeUndefined()
+    const bare = join(tmp, 'no-launcher')
+    write(join(bare, 'package.json'), JSON.stringify({ name: '@jordond/kit', version: '0.1.0' }))
+    expect(kitBinDir(bare)).toBeUndefined()
   })
 
   test('kitCopyAt finds the package from a file inside it; pathKit follows the launcher symlink', () => {

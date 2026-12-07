@@ -142,6 +142,14 @@ export function kitCopyAt(from: string): { dir: string; version: string } | unde
   }
 }
 
+/** The launcher directory of the kit that holds `from`: its `bin/`, when `bin/kit` is there. */
+export function kitBinDir(from: string): string | undefined {
+  const copy = kitCopyAt(from)
+  if (!copy) return undefined
+  const bin = join(copy.dir, 'bin')
+  return existsSync(join(bin, 'kit')) ? bin : undefined
+}
+
 /** The kit a `kit` on PATH would start outside a repo: the launcher's own package. */
 export function pathKit(
   which: (bin: string) => string | null = Bun.which,

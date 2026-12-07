@@ -1,12 +1,15 @@
 import type { Args, Command } from 'gunshi'
 import { cli } from 'gunshi/bone'
+import { delimiter } from 'node:path'
 import pc from 'picocolors'
 import pkg from '../../package.json' with { type: 'json' }
 import { findRoot, loadConfig, loadDotEnv } from '../config/load'
 import type { KitConfig } from '../config/schema'
 import { installSignalHandlers, interrupted, runCleanup } from '../lib/cleanup'
 import { ExitCode, KitError } from '../lib/errors'
+import { kitBinDir } from '../lib/kit-copy'
 import { emitJson, jsonEmitted, log } from '../lib/log'
+import { addChildEnv } from '../lib/proc'
 import { builtins, groupDescriptions } from './builtins'
 import { computeFlags, runCommand, type KitCommand, type Runtime, toGunshi, withBuiltin } from './command'
 import { importRepoCommand, listRepoCommands } from './discover'
@@ -176,6 +179,9 @@ async function main(argv: string[]): Promise<number> {
     // Tab completion must stay quiet: a warning there lands in the middle of the prompt.
     const quiet = ['complete', 'completion'].includes(commandTokens(argv)[0] ?? '')
     config = await loadConfig(root, quiet ? { warn: () => {} } : undefined)
+    // `kit …` in a config string or a repo command's child runs the kit that is running.
+    const bin = kitBinDir(import.meta.dir)
+    if (bin) addChildEnv({ PATH: [bin, process.env.PATH].filter(Boolean).join(delimiter) })
   }
   const rt: Runtime = { root, config }
   const leaves = await collectLeaves(root, config)

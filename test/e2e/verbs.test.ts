@@ -14,6 +14,14 @@ afterEach(() => fx.cleanup())
 const summary = (calls = fx.calls()) => calls.map((c) => `${c.cwd} ${c.bin} ${c.argv.join(' ')}`.trim())
 
 describe('verbs', () => {
+  test('a target command runs `kit` from the running checkout', async () => {
+    const cfg = join(fx.dir, 'kit.config.ts')
+    writeFileSync(cfg, readFileSync(cfg, 'utf8').replace("build: 'bun run build'", "test: 'command -v kit'"))
+    const r = await fx.kit(['test', 'api', '--verbose'])
+    expect(r.code).toBe(0)
+    expect(r.stderr + r.stdout).toContain(join(import.meta.dir, '../../bin/kit'))
+  })
+
   test('check runs prepare, workspace, then targets', async () => {
     const r = await fx.kit(['check'])
     expect(r.code).toBe(0)
