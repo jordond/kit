@@ -82,18 +82,25 @@ export function requireWorker(
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
 
+/** One wrangler config file, parsed (JSONC or TOML). Undefined when it is missing or does not parse. */
+export function readWranglerConfigFile(
+  file: string,
+): { file: string; data: Record<string, unknown> } | undefined {
+  if (!existsSync(file)) return undefined
+  try {
+    const text = readFileSync(file, 'utf8')
+    const data: unknown = file.endsWith('.toml') ? parseToml(text) : JSON.parse(stripJsonc(text))
+    return isRecord(data) ? { file, data } : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The wrangler config in `dir`, parsed (JSONC or TOML). Undefined when there is none or it does not parse. */
 export function readWranglerConfig(dir: string): { file: string; data: Record<string, unknown> } | undefined {
   for (const name of WRANGLER_FILES) {
     const file = join(dir, name)
-    if (!existsSync(file)) continue
-    try {
-      const text = readFileSync(file, 'utf8')
-      const data: unknown = name.endsWith('.toml') ? parseToml(text) : JSON.parse(stripJsonc(text))
-      return isRecord(data) ? { file, data } : undefined
-    } catch {
-      return undefined
-    }
+    if (existsSync(file)) return readWranglerConfigFile(file)
   }
   return undefined
 }
