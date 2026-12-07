@@ -109,6 +109,7 @@ A repo adds its own commands, or wraps a built-in, with a file in `.kit/commands
 | [Affected targets, timings and clean](docs/verbs.md) | `--affected`, `--staged`, step timings, `kit clean`                                                                             |
 | [Devices and the debug app](docs/devices.md)         | `kit device`, `kit app`, emulator images and arguments                                                                          |
 | [Maestro](docs/maestro.md)                           | `kit qa`, `kit shots`, suites, fixtures, the reusable QA workflow                                                               |
+| [PR accept](docs/pr-accept.md)                       | `kit accept`: commit regenerated files from a CI artifact to a PR branch with a tick-box, as a GitHub App                       |
 | [In-app products](docs/iap.md)                       | `kit iap`: one product file synced to App Store Connect, Google Play and RevenueCat                                             |
 | [Store screenshots](docs/shots.md)                   | `kit shots export`, `pages`, `studio` and `migrate`                                                                             |
 | [Gradle plugins](docs/gradle.md)                     | The `dev.jordond.kit.*` plugins: settings snippet, catalog keys, `kit { }` options, adopting them                               |
@@ -134,7 +135,9 @@ kit runs the same in CI as locally. For GitHub Actions the repo also provides:
 - [`baseline-profile.yml`](docs/releases.md#regenerating-the-baseline-profile-in-ci), a reusable
   workflow that regenerates the Android baseline profile and opens a pull request;
 - [`mobile-qa.yml`](docs/maestro.md#maestro-in-ci), a reusable workflow that runs `kit qa` on an iOS
-  simulator and an Android emulator.
+  simulator and an Android emulator;
+- [`pr-accept.yml`](docs/pr-accept.md), a reusable workflow that commits a CI artifact's regenerated files
+  to a PR branch when a comment's box is ticked.
 
 ## Contributing
 
