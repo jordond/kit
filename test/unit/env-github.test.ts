@@ -24,6 +24,7 @@ import { type Destination, executePush, githubScopeDestination, planPush } from 
 import { destinationsFor, pushSelections } from '../../src/lib/env/rotate'
 import { assertSelection, pushCommand } from '../../src/lib/env/push-run'
 import { implicitSchema } from '../../src/lib/env/schema'
+import { githubTargets } from '../../src/lib/release/setup'
 import { resetSecrets } from '../../src/lib/secrets'
 
 afterEach(() => resetSecrets())
@@ -618,5 +619,27 @@ ${secrets}
         hint: expect.stringContaining('`secrets:`'),
       })
     }
+  })
+})
+
+describe('githubTargets: a key another secret takes its place for', () => {
+  const ios = (githubSecrets: unknown) =>
+    parse(githubSecrets, {
+      release: { ios: { bundleIds: ['a.b'], project: 'p', scheme: 's', output: 'o', teamId: 'T' } },
+    })
+
+  test('a secret named like the key but fed from another key keeps the key from its own name', () => {
+    const c = ios(['@release', { name: 'MATCH_GIT_URL', from: 'MATCH_GIT_URL_CI' }])
+    expect(githubTargets(c, ['MATCH_GIT_URL'])).toEqual([])
+    expect(githubTargets(c, ['MATCH_GIT_URL_CI'])).toEqual([
+      { key: 'MATCH_GIT_URL_CI', name: 'MATCH_GIT_URL' },
+    ])
+  })
+
+  test('unchanged without it', () => {
+    expect(githubTargets(ios(['@release']), ['MATCH_GIT_URL'])).toEqual([
+      { key: 'MATCH_GIT_URL', name: 'MATCH_GIT_URL' },
+    ])
+    expect(githubTargets(undefined, ['OTHER'])).toEqual([{ key: 'OTHER', name: 'OTHER' }])
   })
 })

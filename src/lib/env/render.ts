@@ -40,7 +40,8 @@ export interface Output {
   lines: OutputLine[]
   /** `.env` key whose base64-decoded value is the whole file. */
   base64?: string
-  format: OutputFormat
+  /** Default `dotenv`; `outputs()` sets it from config or the path. */
+  format?: OutputFormat
 }
 
 /** The `.env` keys an output reads (static `vars` excluded). */
@@ -83,8 +84,8 @@ export function render(output: Output, values: EnvValues): string {
   for (const l of output.lines)
     out +=
       l.value === undefined
-        ? line(l.name, values[l.source], output.format, output.path)
-        : line(l.name, l.value, output.format, output.path, true)
+        ? line(l.name, values[l.source], output.format ?? 'dotenv', output.path)
+        : line(l.name, l.value, output.format ?? 'dotenv', output.path, true)
   return out
 }
 

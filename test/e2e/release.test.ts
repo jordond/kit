@@ -387,6 +387,73 @@ describe.if(process.platform === 'darwin')('kit release ios', () => {
   })
 })
 
+// release.before: kit commands that run ahead of every check, from a clean tree.
+describe('release.before', () => {
+  const OUT = 'app-env.properties'
+  const names = () => lanes().map((c) => c.argv.slice(2).join(' '))
+
+  function withBefore(before: string[], ignore = true) {
+    const config = join(f.dir, 'kit.config.ts')
+    const env = `  env: { outputs: { '${OUT}': { vars: { MODE: 'ci' } } } },`
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8').replace(
+        '  release: {',
+        `${env}\n  release: {\n    before: ${JSON.stringify(before)},`,
+      ),
+    )
+    if (ignore) writeFileSync(join(f.dir, '.gitignore'), `${OUT}\n`, { flag: 'a' })
+    sh(['git', 'add', '-A'])
+    sh(['git', 'commit', '-qm', 'chore: before'])
+    sh(['git', 'push', '-q', 'origin', 'main'])
+  }
+
+  test('env sync renders the output before the build lane', async () => {
+    withBefore(['env sync'])
+    const r = await run(['release', 'android', '--track', 'internal', '--json'])
+    expect(r.code).toBe(0)
+    expect(readFileSync(join(f.dir, OUT), 'utf8')).toContain('MODE=ci')
+    expect(names()[0]).toBe('android next_code')
+  })
+
+  test('a failing step exits 4 and no lane runs', async () => {
+    withBefore(['env sync no-such-output'])
+    const r = await run(['release', 'android', '--track', 'internal'])
+    expect(r.code).toBe(4)
+    expect(lanes()).toEqual([])
+  })
+
+  test('a step that leaves an unignored file exits 4 with the gitignore hint', async () => {
+    withBefore(['env sync'], false)
+    const r = await run(['release', 'android', '--track', 'internal'])
+    expect(r.code).toBe(4)
+    expect(r.stderr).toContain('A release.before step left uncommitted files: gitignore what it writes')
+    expect(r.stderr).toContain(OUT)
+    // Only the build-number lookup ran: nothing was built.
+    expect(names()).toEqual(['android next_code'])
+  })
+
+  test('release promote does not run it', async () => {
+    withBefore(['env sync'])
+    await run(['release', 'promote', 'android', '--from', 'alpha', '--to', 'beta', '--yes'])
+    expect(existsSync(join(f.dir, OUT))).toBe(false)
+  })
+
+  test.if(process.platform === 'darwin')('release mobile runs it once', async () => {
+    // A repo command that records each run, so the count is visible.
+    mkdirSync(join(f.dir, '.kit/commands'), { recursive: true })
+    writeFileSync(
+      join(f.dir, '.kit/commands/mark.ts'),
+      "import { appendFileSync } from 'node:fs'\nexport default { description: 'mark', args: {}, run() { appendFileSync('.mark.log', 'x\\n') } }\n",
+    )
+    writeFileSync(join(f.dir, '.gitignore'), '.mark.log\n', { flag: 'a' })
+    withBefore(['mark'])
+    const r = await run(['release', 'mobile', '-t', 'beta', '--yes', '--json'], { GITHUB_ACTIONS: 'true' })
+    expect(r.code).toBe(0)
+    expect(readFileSync(join(f.dir, '.mark.log'), 'utf8')).toBe('x\n')
+  })
+})
+
 describe.if(process.platform === 'darwin')('kit release mobile', () => {
   const names = () => lanes().map((c) => c.argv.slice(2).join(' '))
 

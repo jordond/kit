@@ -39,7 +39,7 @@ export function githubTargets(config: KitConfig | undefined, keys: string[]): Gi
     if (placed.length) return placed
     // The config gives a secret of this name another source (`{ name: 'K', from: 'K_CI' }`): pushing the
     // key under its own name would overwrite the value CI uses.
-    if (scopes.some((s) => s.secrets.some((x) => x.name === key))) return []
+    if (scopes.some((s) => s.secrets.some((x) => x.name === key && x.from && x.from !== key))) return []
     return [{ key, name: key }]
   })
 }

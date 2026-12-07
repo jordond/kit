@@ -10,7 +10,7 @@ export default {
     githubSecrets: ['DEPLOY_TOKEN'],
   },
   targets: {
-    edge: { kind: 'worker', dir: 'apps/edge' },
+    edge: { kind: 'worker', dir: 'apps/edge', envs: ['staging'] },
     admin: { kind: 'worker', dir: 'apps/admin' },
     analytics: { kind: 'worker', dir: 'apps/analytics' },
   },
