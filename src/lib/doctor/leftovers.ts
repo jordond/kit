@@ -120,7 +120,8 @@ export function redundantInstalls(
       const name = isRecord(o) && typeof o.name === 'string' ? o.name : next.name
       const shown = typeof name === 'string' ? name.trim() : ''
       // A name that held an expression reads mangled in the rewritten text: show the position instead.
-      out.push(shown && !(name === next.name && shown.includes('$')) ? shown : `step ${i + 2}: ${run}`)
+      if (!shown) out.push(run)
+      else out.push(name === next.name && shown.includes('$') ? `step ${i + 2}: ${run}` : shown)
     }
   }
   return out

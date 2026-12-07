@@ -304,7 +304,7 @@ describe('leftovers: what is not one', () => {
     expect(redundantInstalls(wf([{ uses: SETUP, if: push }, install]), has)).toEqual([])
     expect(redundantInstalls(wf([{ uses: SETUP, 'continue-on-error': true }, install]), has)).toEqual([])
     expect(redundantInstalls(wf([{ uses: SETUP }, { ...install, if: push }]), has)).toEqual([])
-    expect(redundantInstalls(wf([{ uses: SETUP }, install]), has)).toEqual(['step 2: bun install'])
+    expect(redundantInstalls(wf([{ uses: SETUP }, install]), has)).toEqual(['bun install'])
   })
   test('a Gemfile line that is more than a source is a gem', () => {
     expect(emptyGemfile('source "x"; gem "fastlane"\n')).toBe(false)
