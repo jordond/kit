@@ -8,8 +8,16 @@ export default defineCommand({
       type: 'boolean',
       description: 'Validate .env only; skip output drift and GitHub secrets (CI)',
     },
+    workers: {
+      type: 'boolean',
+      description:
+        'Also check each deployed Worker has every env.workerSecrets name (wrangler secret list); name targets after it, else all',
+    },
+    env: { type: 'string', description: 'With --workers: the wrangler environment (--env)' },
   },
-  examples: 'kit env check\nkit env check --schema-only\nkit env check --json',
+  remote: (ctx) => !!ctx.args.workers,
+  examples:
+    'kit env check\nkit env check --schema-only\nkit env check --workers\nkit env check --workers edge --env production\nkit env check --json',
   // GitHub: names in env.githubSecrets in the scope the config gives them (repo, or an environment),
   // plus what a workflow that releases needs: the release secrets for configured platforms and
   // APP_DOTENV, in the environments its mobile-distribute.yml jobs run in, and each named under the
@@ -22,6 +30,22 @@ export default defineCommand({
     const { emitJson } = await import('../../lib/log')
     const { ExitCode } = await import('../../lib/errors')
     const { root, config } = requireProject(ctx)
+    const { KitError } = await import('../../lib/errors')
+    if (ctx.args.workers && ctx.args['schema-only'])
+      throw new KitError(
+        '--workers cannot be combined with --schema-only',
+        '--schema-only stays offline',
+        ExitCode.usage,
+      )
+    if (!ctx.args.workers && (ctx.args.env || ctx.positionals.length))
+      throw new KitError(
+        'Worker targets and --env need --workers',
+        'kit env check --workers [targets…]',
+        ExitCode.usage,
+      )
+    const workerTargets = ctx.args.workers
+      ? (await import('../../lib/env/workers-check')).workerCheckTargets(config, ctx.positionals)
+      : []
     const state = await loadEnv(root, config)
     const drift = ctx.args['schema-only']
       ? []
@@ -30,14 +54,25 @@ export default defineCommand({
     const github = ctx.args['schema-only']
       ? skippedGithub('--schema-only')
       : await checkGithubSecrets(root, config)
-    const ok = !state.issues.length && !drift.length && github.status !== 'missing' && !github.unpassed.length
+    const workers = ctx.args.workers
+      ? await (
+          await import('../../lib/env/workers-check')
+        ).checkWorkerSecrets(ctx, root, config, workerTargets, ctx.args.env)
+      : undefined
+    const workersOk = !workers || Object.values(workers).every((w) => w.status === 'ok')
+    const ok =
+      !state.issues.length &&
+      !drift.length &&
+      github.status !== 'missing' &&
+      !github.unpassed.length &&
+      workersOk
     // Lines Bun, dotenv and kit read differently: a warning, since the value in use may still be right.
     const { dotenvAmbiguities } = await import('../../lib/dotenv')
     const dotenv = Bun.file(`${root}/.env`)
     const ambiguous = (await dotenv.exists()) ? dotenvAmbiguities(await dotenv.text()) : []
 
     if (ctx.flags.json) {
-      emitJson({ ok, invalid: state.issues, drift, github, ambiguous })
+      emitJson({ ok, invalid: state.issues, drift, github, ambiguous, ...(workers ? { workers } : {}) })
     } else {
       for (const i of state.issues) ctx.log.error(`${i.key}: ${i.message}`)
       for (const w of ambiguous) ctx.log.warn(`.env:${w.line} ${w.key} ${w.reason}. ${w.hint}`)
@@ -46,6 +81,18 @@ export default defineCommand({
         ctx.log.error(
           `${d.path} ${d.reason}${d.reason === 'stale' && keys.length ? `: ${keys.join(', ')}` : ''}`,
         )
+      }
+      for (const [target, w] of Object.entries(workers ?? {})) {
+        if (w.status === 'missing')
+          ctx.log.error(
+            `Worker secrets missing on ${target}: ${w.missing.join(', ')}`,
+            `kit env push --target ${target}`,
+          )
+        else if (w.status === 'error')
+          ctx.log.error(
+            `Worker secrets on ${target} could not be listed: ${w.error}`,
+            'Check wrangler auth and that the Worker is deployed',
+          )
       }
       if (github.status === 'missing') {
         ctx.log.error(

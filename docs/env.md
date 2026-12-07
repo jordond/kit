@@ -62,6 +62,16 @@ githubSecrets: {
   `match`, a bundle that no scope lists, a name listed twice in one scope, and, with `env.schema`,
   a key the schema does not declare (the release secrets kit defines are known; the list form's
   plain names are not checked). A bundle that ends up with no line is an error when pushing.
+- `kit env check --workers [targets…]` also checks the deployed Workers: per target in
+  `env.workerSecrets` (all, or the ones named; an unknown name exits 2 and lists the valid ones) it
+  runs `wrangler secret list --format json` from the target's dir, with the Cloudflare account
+  pinned, and compares names. `--env <name>` is passed to wrangler. A missing name is an error
+  pointing at `kit env push --target <target>`; a list that cannot be read (no auth, Worker not
+  deployed) is an error with wrangler's stderr tail, never a pass. Opt-in: without the flag nothing
+  touches Cloudflare, and `--schema-only` with `--workers` exits 2. `--json` adds
+  `workers: { <target>: { status: 'ok' | 'missing' | 'error', missing, error? } }`, and any
+  non-`ok` target makes `ok` false (exit 3, like the other checks). As a deploy gate:
+  `deploy: { before: ['env sync', 'env check --workers edge'] }`.
 - `kit env check` and `kit doctor` (`github-secrets`) compare names per scope. A `repo` name must be
   at the repo level (an org secret shared with the repo counts); an environment's name must be in
   that environment, reported as `production/NAME` when it is not. A repo-level copy of a secret the
