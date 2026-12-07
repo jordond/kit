@@ -236,6 +236,10 @@ describe('the kit target commands', () => {
         '@jordond/kit/zod': [join(checkout, 'dist/zod.d.ts')],
       })
       expect(dev.include).toContain(join(root, '.kit/kit.config.ts'))
+      tools('tsc', 'vp')
+      const lint = kitTargetCommands(root, 'lint')[0]!.cmd
+      // The linter finds each file's tsconfig itself: its compiler diagnostics are off, tsc has them.
+      expect(readFileSync(lint[lint.indexOf('-c') + 1]!, 'utf8')).toContain('typeCheck: false')
       // A checkout without a build: the repo's config as it is.
       rmSync(join(checkout, 'dist'), { recursive: true })
       expect(kitTargetCommands(root, 'typecheck')[0]!.cmd[3]).toBe('tsconfig.json')

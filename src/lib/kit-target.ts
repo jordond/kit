@@ -266,14 +266,30 @@ export function kitTargetCommands(root: string, verb: Verb, extra: readonly stri
   }
   const vp = kitTool(root, 'vp')
   if (!vp) return []
-  const config = repoViteConfig(root) ? [] : ['-c', presetPath()]
+  const repoVite = repoViteConfig(root)
+  const config = repoVite ? [] : ['-c', presetPath()]
   if (verb === 'format') return [command('vp fmt', [vp, 'fmt', ...config])]
   // Type-aware rules need the project: without a tsconfig in `.kit/`, the one kit writes.
   const project = own ? [] : ['--tsconfig', ensureFallbackTsconfig(root)]
+  // Under KIT_DEV the linter's compiler diagnostics would read the release's types (it finds each
+  // file's tsconfig itself), so they are off there: `tsc` reports them against the checkout's.
+  const lintConfig = devKitPaths()
+    ? ['-c', devLintConfig(root, repoVite ? join(root, repoVite) : presetPath())]
+    : config
   return [
-    command('vp lint', [vp, 'lint', ...config, ...project]),
+    command('vp lint', [vp, 'lint', ...lintConfig, ...project]),
     command('vp fmt --check', [vp, 'fmt', '--check', ...config]),
   ]
+}
+
+/** A vite config for `vp lint` under KIT_DEV: `base` with the compiler's diagnostics off. */
+function devLintConfig(root: string, base: string): string {
+  const content = [
+    `import base from ${JSON.stringify(base)}`,
+    'export default { ...base, lint: { ...base.lint, options: { ...base.lint?.options, typeCheck: false } } }',
+    '',
+  ].join('\n')
+  return ensureFile(join(cacheDir(), 'tsconfig', Bun.hash(root).toString(36), 'vite.dev.config.mjs'), content)
 }
 
 export interface Tsconfig {
