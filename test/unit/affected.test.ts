@@ -65,6 +65,39 @@ describe('root target with paths', () => {
     expect(affectedTargets('/r', c, ['mobile/a.kt'])).toEqual(['app'])
     expect(affectedTargets('/r', c, ['stray.txt'])).toEqual(['app', 'admin'])
   })
+  test('affected.unclaimed: false is selected only by files it claims', () => {
+    const c = parse({
+      targets: {
+        app: { kind: 'kotlin', dir: '.', paths: ['mobile/**'], affected: { unclaimed: false } },
+        site: { kind: 'vite', dir: 'site' },
+        web: { kind: 'vite', dir: 'web', affected: { unclaimed: true } },
+      },
+    })
+    expect(affectedTargets('/r', c, ['README.md', 'site/a.ts'])).toEqual(['site', 'web'])
+    expect(affectedTargets('/r', c, ['README.md'])).toEqual(['site', 'web'])
+    expect(affectedTargets('/r', c, ['README.md', 'mobile/a.kt'])).toEqual(['app', 'site', 'web'])
+    expect(affectedTargets('/r', c, ['site/a.ts'])).toEqual(['site'])
+  })
+  test('a non-root target with unclaimed: false ignores orphans too', () => {
+    const c = parse({
+      targets: {
+        api: { kind: 'worker', dir: 'api', affected: { unclaimed: false } },
+        web: { kind: 'vite', dir: 'web' },
+      },
+    })
+    expect(affectedTargets('/r', c, ['bun.lock'])).toEqual(['web'])
+    expect(affectedTargets('/r', c, ['api/a.ts'])).toEqual(['api'])
+  })
+  test('a root target without positive paths cannot set unclaimed: false', () => {
+    const bad = (paths?: string[]) =>
+      configSchema.safeParse({
+        name: 'x',
+        targets: { app: { kind: 'kotlin', dir: '.', paths, affected: { unclaimed: false } } },
+      })
+    expect(bad().success).toBe(false)
+    expect(bad(['!docs']).success).toBe(false)
+    expect(bad(['mobile']).success).toBe(true)
+  })
   test('touches (--staged) uses the same rule', () => {
     const t = two(['mobile/**']).targets.app!
     expect(touches('/r', t, ['mobile/a.kt'])).toBe(true)
@@ -208,5 +241,52 @@ describe('resolveChanges', () => {
     expect(r.reason).toBe('base-not-found')
     expect(r.hint).toContain('fetch-depth: 0')
     expect(r.hint).toContain('GH_TOKEN')
+  })
+
+  describe('an event with no base of its own (workflow_dispatch)', () => {
+    // No main, no origin: the local default base cannot be resolved.
+    const dev = () => {
+      const { d } = repo()
+      sh(d, 'branch', '-m', 'trunk')
+      return d
+    }
+    const dispatch = (branch?: unknown) => {
+      const p = join(scratch(), 'e.json')
+      writeFileSync(p, JSON.stringify(branch === undefined ? {} : { repository: { default_branch: branch } }))
+      return { ...actions, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: p }
+    }
+    test('compares the default branch with HEAD through the API', async () => {
+      const d = dev()
+      calls.length = 0
+      const r = await resolveChanges(d, config, undefined, {
+        env: dispatch('release/main'),
+        fetch: reply({ files: [{ filename: 'apps/client/a.ts' }] }),
+      })
+      expect(r).toMatchObject({ source: 'github-api', base: 'release/main', files: ['apps/client/a.ts'] })
+      expect(calls[0]!.url).toMatch(/\/repos\/o\/r\/compare\/release%2Fmain\.\.\.[0-9a-f]{40}$/)
+    })
+    test('a compare listing no files selects nothing', async () => {
+      const r = await resolveChanges(dev(), config, undefined, {
+        env: dispatch('main'),
+        fetch: reply({ files: [] }),
+      })
+      expect(r).toMatchObject({ source: 'github-api', files: [] })
+      expect(r.reason).toBeUndefined()
+    })
+    test('no default_branch in the payload still reports every target', async () => {
+      const r = await resolveChanges(dev(), config, undefined, {
+        env: dispatch(),
+        fetch: reply({ files: [] }),
+      })
+      expect(r.reason).toBe('base-not-found')
+    })
+    test('a local default base wins, and HEAD being it keeps head-is-base', async () => {
+      const { d } = repo()
+      const r = await resolveChanges(d, config, undefined, {
+        env: dispatch('main'),
+        fetch: reply({ files: [] }),
+      })
+      expect(r).toMatchObject({ source: 'git', reason: 'head-is-base' })
+    })
   })
 })

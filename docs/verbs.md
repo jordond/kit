@@ -36,6 +36,15 @@ by files no target claims), not by every change; without `paths` it is affected 
 top-level `affected.ignore` (dirs or globs, `!` to keep) drops matching changed files before selection, for
 `--affected` and `kit affected` but not `--staged`; see [CONFIG](CONFIG.md#affected).
 
+A target with `affected: { unclaimed: false }` is selected only by files it claims, never by one no target
+claims; set it on an expensive target that should run for its own `paths` alone (a root target needs `paths`
+for this, else config error):
+
+```ts
+app: { kind: 'kotlin', dir: '.', paths: ['mobile/**', 'libs.versions.toml'], affected: { unclaimed: false } },
+site: { kind: 'vite', dir: 'site' },
+```
+
 A changed file that no target claims (the root lockfile, `kit.config.ts`, `.kit/package.json`, CI
 workflows) affects every target, and the workspace commands run whenever anything changed. Nothing changed exits 0. Unlike
 `--staged`, tools get no file list: `--affected` only picks targets, and the two can't be combined.
@@ -56,13 +65,17 @@ staged files and, as for the verbs, a file no target claims selects none.
 **The base in GitHub Actions.** With no `--base`, when `GITHUB_ACTIONS=true` and the event payload
 (`GITHUB_EVENT_PATH`) is readable, the base comes from it: `pull_request` and `pull_request_target` use
 `pull_request.base.sha`, `push` uses `before`, `merge_group` uses `merge_group.base_sha`; any other event
-keeps the default above. This makes push builds of `main` compare against the previous tip, not
+has no base of its own (a `workflow_dispatch` or `schedule` run) and uses the default above; when that
+default is not in the clone, the payload's `repository.default_branch` is the base for the compare API
+below. This makes push builds of `main` compare against the previous tip, not
 against themselves. A `before` of all zeros is a new branch: every target, `reason: "new-branch"`.
 
 **No history.** When that base commit is not in the clone (a shallow or sparse checkout) and
 `GITHUB_REPOSITORY` plus `GITHUB_TOKEN` or `GH_TOKEN` are set, kit asks the GitHub compare API
 (`GITHUB_API_URL` is honoured, for GHES) and uses the changed files, a rename counting under both its
-paths. 300 files or more is more than the API lists: every target, `reason: "too-many-files"`. A failed
+paths. 300 files or more is more than the API lists: every target, `reason: "too-many-files"`. A compare
+that lists no files (a run of the default branch's own tip) selects no target; in git mode that case is
+`head-is-base`, every target. A failed
 request reports every target, as a missing base does. Without a token the warning says to use
 `fetch-depth: 0` or set `GH_TOKEN`.
 
