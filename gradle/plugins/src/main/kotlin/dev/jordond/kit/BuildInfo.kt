@@ -33,6 +33,8 @@ import javax.inject.Inject
  * All of these are execution-time inputs, never configuration inputs.
  */
 internal object BuildInfo {
+    private const val VERSION_KEY_WHY = "BuildInfo VERSION_NAME (kit { buildInfo { versionKey } })"
+
     fun register(
         project: Project,
         kit: KitExtension,
@@ -61,28 +63,25 @@ internal object BuildInfo {
         val task =
             project.tasks.register("kitGenerateBuildInfo", KitGenerateBuildInfoTask::class.java) {
                 group = "kit"
-                description = "Generates BuildConstants (version, build number, internal flag, git SHA) ."
+                description = "Generates BuildConstants (version, build number, internal flag, git SHA)."
                 packageName.set(kit.buildInfo.packageName.orElse(providers.provider { appName?.let { "$it.core.platform" } }))
                 className.set(kit.buildInfo.className)
                 publicApi.set(kit.buildInfo.publicApi)
+                versionName.set(
+                    kit.buildInfo.versionKey
+                        .map { catalog.require(it, VERSION_KEY_WHY) }
+                        .orElse(xcodeVersionName.orElse(providers.provider { KitVersions.versionName(project).get() })),
+                )
                 versionCode.set(xcodeVersionCode.orElse(KitVersions.versionCode(project)))
                 internalBuild.set(internalFlag)
                 gitSha.set(gitShaSource)
                 outputDir.set(project.layout.buildDirectory.dir("generated/kit/buildinfo/$sourceSet/kotlin"))
             }
 
-        // versionKey is read after the module's `kit { }` block has run.
+        // Validate only: a missing versionKey fails at configuration time. The value itself is wired lazily
+        // in the register action, so a module's own `versionName.set(...)` on the task still wins.
         project.afterEvaluate {
-            val key = kit.buildInfo.versionKey.orNull
-            // Resolved here, not in task.configure, so a missing key fails at configuration time.
-            val version =
-                if (key != null) {
-                    providers.provider { catalog.require(key, "BuildInfo VERSION_NAME (kit { buildInfo { versionKey } })") }
-                        .also { it.get() }
-                } else {
-                    xcodeVersionName.orElse(KitVersions.versionName(project))
-                }
-            task.configure { versionName.set(version) }
+            kit.buildInfo.versionKey.orNull?.let { catalog.require(it, VERSION_KEY_WHY) }
         }
 
         (project.extensions.getByName("kotlin") as KotlinProjectExtension)

@@ -34,17 +34,21 @@ class KitMatrixTest {
                     dynamicTest("allowDebugFallback signs with AGP's debug key (empty ANDROID_USER_HOME)") {
                         SigningScenarios.debugFallback(fixture)
                     },
+                    dynamicTest("without compileMinor, compileSdk is the plain integer") { absentMinor(fixture) },
                     dynamicTest("a missing catalog key fails naming it") { missingCatalogKey(fixture) },
                     dynamicTest("nested modules get path namespaces; duplicates fail") {
                         SigningScenarios.nestedNamespaces(Fixture(File(tmp, "${cell.name}-nested"), cell))
                     },
                 )
             val b3 =
-                if (cell == KitMatrixCell.MAX) {
-                    listOf(dynamicTest("android.baseline + jvm.app configure") { b3(Fixture(File(tmp, "b3"), cell)) })
-                } else {
-                    emptyList()
-                }
+                listOf(
+                    dynamicTest("android.baseline + jvm.app + js + compileMinor + versionKey") {
+                        b3(Fixture(File(tmp, "b3-${cell.name}"), cell))
+                    },
+                    dynamicTest("versionName on the task wins; no app-android-version still configures") {
+                        versionNameWiring(Fixture(File(tmp, "versionname-${cell.name}"), cell))
+                    },
+                )
             dynamicContainer(cell.toString(), nodes + b3) as DynamicContainer
         }
 
@@ -97,6 +101,41 @@ class KitMatrixTest {
         }
     }
 
+    private fun absentMinor(fixture: Fixture) {
+        val out = fixture.build(":android:printCompileSdk").output
+        assertTrue(out.contains("kit-compileSdk=37 minor=null"), out.takeLast(2000))
+        val kmp = fixture.build(":shared:printCompileSdk").output
+        assertTrue(kmp.contains("kit-kmp compileSdk=37 minor=null"), kmp.takeLast(2000))
+    }
+
+    private fun versionNameWiring(fixture: Fixture) {
+        fixture.create(withB3 = true)
+        val server = fixture.file("server/build.gradle.kts")
+        val original = server.readText()
+        val override = "\ntasks.named<dev.jordond.kit.KitGenerateBuildInfoTask>(\"kitGenerateBuildInfo\") { versionName.set(\"from-task\") }\n"
+        val generated = fixture.file("server/build/generated/kit/buildinfo/main/kotlin/dev/kit/fixture/server/Version.kt")
+        // With versionKey.
+        server.writeText(original + override)
+        fixture.build(":server:kitGenerateBuildInfo")
+        assertTrue(generated.readText().contains("VERSION_NAME: String = \"from-task\""), generated.readText())
+        // Without versionKey.
+        server.writeText(original.replace("versionKey = \"api-server-version\"", "") + override)
+        fixture.build(":server:kitGenerateBuildInfo")
+        assertTrue(generated.readText().contains("VERSION_NAME: String = \"from-task\""), generated.readText())
+        // No app-android-version and no versionKey: configuring (help) still works, as before.
+        server.writeText(original.replace("versionKey = \"api-server-version\"", ""))
+        val catalog = fixture.file("gradle/libs.versions.toml")
+        catalog.writeText(catalog.readText().lines().filterNot { it.startsWith("app-android-version") }.joinToString("\n"))
+        val settings = fixture.file("settings.gradle.kts")
+        settings.writeText(
+            settings.readText().replace("include(\":shared\", \":android\")", "").replace("include(\":android:baseline\", \":server\", \":jslib\")", "include(\":server\")"),
+        )
+        fixture.build(":server:help")
+        // ... and realising the task then fails naming the key.
+        val result = fixture.fail(":server:kitGenerateBuildInfo")
+        assertTrue(result.output.contains("has no version 'app-android-version'"), result.output.takeLast(3000))
+    }
+
     private fun b3(fixture: Fixture) {
         fixture.create(withB3 = true)
         val result = fixture.fail(":android:verifyBaselineProfile")
@@ -110,8 +149,10 @@ class KitMatrixTest {
         assertTrue(fixture.file(generated).isFile, "missing $generated")
         listOf(":android", ":android:baseline").forEach {
             val out = fixture.build("$it:printCompileSdk").output
-            assertTrue(out.contains("kit-compileSdkMinor=1"), "$it compileSdk minor: ${out.takeLast(2000)}")
+            assertTrue(out.contains("kit-compileSdk=37 minor=1"), "$it compileSdk minor: ${out.takeLast(2000)}")
         }
+        val kmp = fixture.build(":shared:printCompileSdk").output
+        assertTrue(kmp.contains("kit-kmp compileSdk=37 minor=1"), kmp.takeLast(3000))
         val js = fixture.build(":jslib:tasks", "--all").output
         assertTrue(js.contains("jsNodeTest") && js.contains("jsBrowserTest"), "js(nodejs = true) did not add both: ${js.takeLast(2000)}")
         val server = fixture.file("server/build.gradle.kts")

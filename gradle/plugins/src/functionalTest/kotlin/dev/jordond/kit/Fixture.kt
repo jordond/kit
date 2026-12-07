@@ -176,6 +176,7 @@ class Fixture(
                 }
                 ios { frameworkName = "Shared" }
             }
+            $KMP_PROBE
             """,
         )
         write(
@@ -219,7 +220,7 @@ class Fixture(
             dependencies {
                 implementation(projects.shared) // typesafe accessors come from kit.settings
             }
-            ${if (withB3) COMPILE_SDK_PROBE else ""}
+            $COMPILE_SDK_PROBE
             """,
         )
         write(
@@ -302,7 +303,11 @@ class Fixture(
 
     companion object {
         const val COMPILE_SDK_PROBE =
-            """run { val minor = android.compileSdkMinor; tasks.register("printCompileSdk") { doLast { println("kit-compileSdkMinor=" + minor) } } }"""
+            """run { val sdk = android.compileSdk; val minor = android.compileSdkMinor; tasks.register("printCompileSdk") { doLast { println("kit-compileSdk=" + sdk + " minor=" + minor) } } }"""
+
+        /** The KMP android target has no public minor getter: read it from AGP's CompileSdkDelegate (test only). */
+        const val KMP_PROBE =
+            """run { val t = (kotlin as org.gradle.api.plugins.ExtensionAware).extensions.getByName("android"); val f0 = generateSequence<Class<*>>(t.javaClass) { it.superclass }.flatMap { c -> c.declaredFields.toList() }.first { it.name == "compileSdkDelegate" }; f0.isAccessible = true; val d = f0.get(t); val lines = listOf("kit-kmp compileSdk=" + d.javaClass.getMethod("getCompileSdk").invoke(d) + " minor=" + d.javaClass.getMethod("getCompileSdkMinor").invoke(d)); tasks.register("printCompileSdk") { doLast { lines.forEach { println(it) } } } }"""
         const val SPOTLESS = "8.10.4"
         const val BASELINE_PROFILE = "1.5.0"
     }
