@@ -175,7 +175,10 @@ describe('env push --worker-env', () => {
 
 describe('env sync [paths]', () => {
   const dropRequired = () =>
-    writeFileSync(join(fx.dir, '.env'), 'API_SECRET=s3cr3t-value-0123456789\nDEPLOY_TOKEN=ghp_token_value_xyz\n')
+    writeFileSync(
+      join(fx.dir, '.env'),
+      'API_SECRET=s3cr3t-value-0123456789\nDEPLOY_TOKEN=ghp_token_value_xyz\n',
+    )
 
   test('with paths only the keys those outputs read are validated', async () => {
     dropRequired()

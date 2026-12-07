@@ -396,7 +396,9 @@ describe('base64 outputs', () => {
     expect(r).toEqual({ path: FILE, changed: true, added: [], updated: [], removed: [] })
     expect(new Uint8Array(readFileSync(join(root, FILE)))).toEqual(bytes)
     expect(statSync(join(root, FILE)).mode & 0o777).toBe(0o600)
-    expect(writeOutputs(root, list(), { GS_JSON: `${b64.slice(0, 4)}\n${b64.slice(4)}` })[0]?.changed).toBe(false)
+    expect(writeOutputs(root, list(), { GS_JSON: `${b64.slice(0, 4)}\n${b64.slice(4)}` })[0]?.changed).toBe(
+      false,
+    )
   })
 
   test('no value leaves an existing file alone and reports skipped', () => {
@@ -448,7 +450,12 @@ describe('base64 outputs', () => {
 
   test('the implicit schema declares the key; config rejects base64 with other fields', () => {
     expect(implicitSchema(cfg()).keys.map((k) => k.name)).toEqual(['GS_JSON'])
-    for (const extra of [{ pick: ['A'] }, { rename: { A: 'B' } }, { vars: { A: '1' } }, { format: 'dotenv' }]) {
+    for (const extra of [
+      { pick: ['A'] },
+      { rename: { A: 'B' } },
+      { vars: { A: '1' } },
+      { format: 'dotenv' },
+    ]) {
       const r = configSchema.safeParse({
         name: 'T',
         env: { outputs: { [FILE]: { base64: 'GS_JSON', ...extra } } },
@@ -505,7 +512,10 @@ describe('properties outputs', () => {
   })
 
   test('an invalid name is exit 3 naming the output, not the value', () => {
-    const c = configSchema.parse({ name: 'T', env: { outputs: { 'a.properties': { rename: { 'BAD NAME': 'A' } } } } })
+    const c = configSchema.parse({
+      name: 'T',
+      env: { outputs: { 'a.properties': { rename: { 'BAD NAME': 'A' } } } },
+    })
     const o = outputs(c, implicitSchema(c))[0]!
     expect(() => render(o, { A: 'secret-value' })).toThrow(expect.objectContaining({ exitCode: 3 }))
     try {

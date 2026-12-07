@@ -1,7 +1,8 @@
 import { defineCommand } from '../../cli/command'
 
 export default defineCommand({
-  description: 'Render env outputs (.dev.vars, .properties, secret files) from .env; name paths to render only those',
+  description:
+    'Render env outputs (.dev.vars, .properties, secret files) from .env; name paths to render only those',
   group: 'Infra',
   examples:
     'kit env sync\nkit env sync --dry-run\nkit env sync --json\nkit env sync apps/android/google-services.json',

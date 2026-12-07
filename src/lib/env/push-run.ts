@@ -178,8 +178,7 @@ export async function preflightPush(
         ExitCode.usage,
       )
     }
-    if (!ctx.flags.json)
-      for (const t of lacking) ctx.log.dim(`${t}  skipped (no env "${workerEnv}")`)
+    if (!ctx.flags.json) for (const t of lacking) ctx.log.dim(`${t}  skipped (no env "${workerEnv}")`)
   }
   const destinations = workerNames.map((t) => workerDestination(root, config, t, workerEnv))
   if (everything || github) {

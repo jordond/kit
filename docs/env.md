@@ -4,14 +4,50 @@ One `.env` per repo; `env.schema` (a zod object, usually `.kit/env.ts`) declares
 `env.workerSecrets` / `env.githubSecrets` say which remotes hold it. Keys are secret unless marked
 `.meta({ secret: false })`. Values never reach output: only names and statuses are printed.
 
-| Command                                  | Does                                                                                                                                                                                                  |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kit env`                                | Copies every key `.env.example` names and `.env` lacks into `.env` with the example's value (a missing `.env` starts as a copy); set lines never change, no config needed. `kit doctor --fix` runs it |
-| `kit env push`                           | Every worker in `env.workerSecrets` (`wrangler secret put`) and `env.githubSecrets` (`gh secret set`); lists names, confirms (`--yes` skips), `--dry-run` only lists                                  |
-| `kit env push --workers`                 | Every worker, GitHub skipped. Exclusive with `--all`, `--target` and `--github`                                                                                                                       |
-| `kit env push --target <t>` / `--github` | One worker / GitHub only; both flags together push that worker and GitHub                                                                                                                             |
-| `kit env push --env <name>`              | GitHub only, and only that environment of `env.githubSecrets.environments` (repeatable; the repo level is skipped). Exclusive with `--workers` and `--all`                                            |
-| `kit env rotate <KEY...> [--push]`       | New generated value in `.env`, outputs re-rendered as `kit env sync` does, then prints where the key lives and the `kit env push …` to run; `--push` runs it                                          |
+| Command                                  | Does                                                                                                                                                                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit env`                                | Copies every key `.env.example` names and `.env` lacks into `.env` with the example's value (a missing `.env` starts as a copy); set lines never change, no config needed. `kit doctor --fix` runs it                                    |
+| `kit env push`                           | Every worker in `env.workerSecrets` (`wrangler secret put`) and `env.githubSecrets` (`gh secret set`); lists names, confirms (`--yes` skips), `--dry-run` only lists                                                                     |
+| `kit env push --workers`                 | Every worker, GitHub skipped. Exclusive with `--all`, `--target` and `--github`                                                                                                                                                          |
+| `kit env push --target <t>` / `--github` | One worker / GitHub only; both flags together push that worker and GitHub                                                                                                                                                                |
+| `kit env push --worker-env <name>`       | Workers only, to that wrangler environment (`wrangler secret put --env <name>`); GitHub skipped. Exclusive with `--github`, `--env` and `--all`. A target whose `envs` lack the name is skipped, never pushed to its default environment |
+| `kit env push --env <name>`              | GitHub only, and only that environment of `env.githubSecrets.environments` (repeatable; the repo level is skipped). Exclusive with `--workers` and `--all`                                                                               |
+| `kit env sync [paths…]`                  | Render every output, or only the named `env.outputs` paths (and validate only the keys they read)                                                                                                                                        |
+| `kit env rotate <KEY...> [--push]`       | New generated value in `.env`, outputs re-rendered as `kit env sync` does, then prints where the key lives and the `kit env push …` to run; `--push` runs it                                                                             |
+
+## Files from a value
+
+An output with `base64` is a file made from one `.env` key, written as the decoded bytes (mode 0600), for a
+secret file an app build reads (`google-services.json`, a keystore):
+
+```ts
+env: { outputs: { 'apps/android/google-services.json': { base64: 'GOOGLE_SERVICES_B64' } } }
+```
+
+Encode the file into `.env` once:
+
+```sh
+printf 'GOOGLE_SERVICES_B64=%s\n' "$(base64 < google-services.json | tr -d '\n')" >> .env
+```
+
+- Gitignore the path. `kit env sync` leaves the file alone when the key has no value (`skipped`), and
+  `kit env check` does not check it then. An invalid value is exit 3 naming the key and path, never the value.
+- On CI put the key in the `APP_DOTENV` bundle and render it with `release.before`
+  ([releases](releases.md)). One GitHub secret holds at most 48 KB, so keep the file small.
+- `kit env sync <path>` renders only that file.
+
+A `.properties` output (or `format: 'properties'`) is written as `java.util.Properties`, which has no quotes: `\` is
+`\\`, newline, carriage return, tab and form feed are `\n \r \t \f`, a leading space is `\ `, and anything outside
+printable ASCII is `\uXXXX`. `=`, `:`, `#` and `!` in a value are written as they are. Names are letters, digits,
+`_`, `.` and `-`. An existing `.properties` output written as dotenv shows as stale in `kit env check` until
+`kit env sync`.
+
+- `kit env rotate --push` covers the default wrangler environment only. A different value for one
+  environment: set the key in the shell for that run (`API_SECRET=… kit env push --target edge --worker-env staging`).
+- A secret whose CI value differs from the local one takes it from its own `.env` key:
+  `{ name: 'MATCH_GIT_URL', from: 'MATCH_GIT_URL_CI' }` beside `'@release'`. `kit env push` and
+  `kit release setup` then send `MATCH_GIT_URL_CI` under that name and never overwrite it with `MATCH_GIT_URL`.
+- `env.outputs` and `env.workerSecrets` list names on purpose: keep them in one `const` and spread it into both.
 
 ## GitHub environments and bundles
 
