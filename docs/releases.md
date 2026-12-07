@@ -257,7 +257,17 @@ jobs:
 (`branch`, default `chore/baseline-profile`) is force-pushed each run and its pull request is reused while
 open. No change means no pull request. The repo setting "Allow GitHub Actions to create pull requests"
 must be on. A pull request opened with `github.token` does not start CI, so pass `PR_TOKEN` (a token with
-contents and pull-requests write access) when the profile PR needs checks. The token is given to the last step only; the build runs with none in git's config.
+contents and pull-requests write access) when the profile PR needs checks.
+
+The workflow is two jobs so the write token never meets the repo's build. `regenerate` has read-only
+permissions and no token: it runs the task, stages `paths` and uploads the staged diff as a one-day patch
+artifact. `pull-request` runs only when the patch is not empty. It checks out a fresh copy, applies the
+patch, fails if the patch touches anything outside `paths`, commits with hooks off, and only its last step
+holds the token: that step pushes to the repository's `https://github.com/` URL through a one-shot
+credential helper and opens the pull request. `branch` must look like `chore/baseline-profile` (a
+`<segment>/<name>` ref) and cannot be the branch the run started on or the default branch. `task` cannot
+start with `-`, and `gradle-args` must be one line. Runs are grouped per repository and `branch`, so two
+modules in one repo need different `branch` values.
 
 ## Store listing
 
@@ -426,7 +436,9 @@ preflights run before either build, an Android failure stops iOS, and a prod rel
 `production` approval. It is release only (`promote` and `rollout` are rejected) and takes no `build`,
 since one number cannot name two stores' builds. The Android build is billed at macOS rates and uses the
 runner's `ANDROID_HOME` (a custom `runs-on` needs the Android SDK). Its concurrency group is `mobile`, so
-it does not serialize against a concurrent ios or android run on the same track. For cheaper Android
+it does not serialize against a concurrent ios or android run on the same track. A `mobile` run and an
+`ios` or `android` run at the same time can both take the same next build number, so do not dispatch
+both. For cheaper Android
 minutes, call the workflow twice in one dispatch instead: an `android` job on Linux, then an `ios` job
 with `needs: android`.
 

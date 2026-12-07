@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Picks the Xcode app for XCODE_INPUT ('26', '26.2', '26.2.1') under XCODE_APPS_DIR (default
 # /Applications) and writes `path=<app>/Contents/Developer` to $GITHUB_OUTPUT.
-# Order: Xcode_<v>.app, else the highest Xcode_<v>.*.app, else the highest Xcode_<v>_*.app.
+# Order: Xcode_<v>.app, else the highest stable Xcode_<v>.*.app or Xcode_<v>_*.app, else the highest beta.
 set -euo pipefail
 
 input=${XCODE_INPUT:-}
@@ -12,14 +12,16 @@ if ! [[ "$input" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   exit 2
 fi
 
+# Candidates are Xcode_<v>.*.app and Xcode_<v>_*.app. Stable releases win over names containing beta
+# or release candidate, which are taken only when nothing else matches. Highest by `sort -V`.
+candidates=$( (cd "$dir" 2>/dev/null && { compgen -G "Xcode_$input.*.app" || true; compgen -G "Xcode_${input}_*.app" || true; }) | sort -u -V)
 pick=""
 if [ -d "$dir/Xcode_$input.app" ]; then
   pick="$dir/Xcode_$input.app"
-else
-  for pattern in "Xcode_$input.*.app" "Xcode_${input}_*.app"; do
-    pick=$(cd "$dir" 2>/dev/null && compgen -G "$pattern" | sort -V | tail -n 1 || true)
-    if [ -n "$pick" ]; then pick="$dir/$pick"; break; fi
-  done
+elif [ -n "$candidates" ]; then
+  best=$(printf '%s\n' "$candidates" | { grep -v -i -E 'beta|release_candidate' || true; } | tail -n 1)
+  [ -n "$best" ] || best=$(printf '%s\n' "$candidates" | tail -n 1)
+  pick="$dir/$best"
 fi
 
 if [ -z "$pick" ]; then

@@ -91,3 +91,36 @@ describe('select-xcode.sh', () => {
     expect((await run('')).code).toBe(2)
   })
 })
+
+describe('select-xcode.sh prefers stable releases', () => {
+  const pickIn = async (installed: string[], input: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'kit-xcode-stable-'))
+    try {
+      for (const a of installed) mkdirSync(join(dir, a))
+      const proc = Bun.spawn(['bash', join(DIR, 'select-xcode.sh')], {
+        env: { PATH: process.env.PATH ?? '', XCODE_INPUT: input, XCODE_APPS_DIR: dir },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const out = await new Response(proc.stdout).text()
+      return { code: await proc.exited, out: out.replace(dir, '<dir>').trim() }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  test('a stable 26.2 beats later betas for 26', async () => {
+    const r = await pickIn(['Xcode_26.2.app', 'Xcode_26.2_beta.app', 'Xcode_26.3_beta_2.app'], '26')
+    expect(r).toEqual({ code: 0, out: 'Xcode: <dir>/Xcode_26.2.app' })
+  })
+
+  test('only betas installed: the highest beta', async () => {
+    const r = await pickIn(['Xcode_26.2_beta.app', 'Xcode_26.3_beta_2.app'], '26')
+    expect(r).toEqual({ code: 0, out: 'Xcode: <dir>/Xcode_26.3_beta_2.app' })
+  })
+
+  test('a release candidate is skipped while a stable release exists', async () => {
+    const r = await pickIn(['Xcode_26.1.app', 'Xcode_26.2_Release_Candidate.app'], '26')
+    expect(r.out).toBe('Xcode: <dir>/Xcode_26.1.app')
+  })
+})

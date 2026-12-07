@@ -33,7 +33,8 @@ name: mobile-distribute
 # `platform: mobile` (release only, no `build`) runs `kit release mobile` in one macOS job: both
 # preflights before either build, an Android failure stops iOS, one `production` approval. Its
 # concurrency group is `mobile`, so it does not serialize against an ios or android run on the same
-# track. The Android build runs on the macOS runner's ANDROID_HOME (a custom runner needs the SDK).
+# track: a `mobile` run and an `ios` or `android` run at the same time can both take the same next
+# build number, so do not dispatch both. The Android build runs on the macOS runner's ANDROID_HOME (a custom runner needs the SDK).
 # The setup is inlined rather than using kit's composite action: a reusable workflow cannot
 # reference its own repo's action at its own SHA.
 
