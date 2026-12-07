@@ -22,6 +22,7 @@ name: pr-accept
 #       with:
 #         name: codegen              # the comment's marker id; one comment per name
 #         dir: src/generated         # the repo directory the artifact replaces
+#         workflow: ci.yml           # recommended: the workflow the artifact must come from
 #       secrets:
 #         CI_APP_ID: ${{ secrets.CI_APP_ID }}
 #         CI_APP_PRIVATE_KEY_BASE64: ${{ secrets.CI_APP_PRIVATE_KEY_BASE64 }}
@@ -31,6 +32,10 @@ name: pr-accept
 # the box in kit's own comment is ticked, in the `environment` input (default `ci-commit`), which
 # holds the App secrets. The caller still names the secrets under `secrets:`: this job gets an
 # environment's secret only under a name the caller passes (see mobile-distribute.yml).
+#
+# `workflow` stops an artifact from an unrelated workflow, not a PR author: a same-repo PR runs its own
+# edit of that workflow file. Keep the two secrets in the environment only, require reviewers with
+# "prevent self-review" on it, and keep the App off every bypass list (docs/pr-accept.md, Residual risks).
 #
 # Both jobs check out the default branch only and install kit from its lockfile, so nothing from the
 # PR branch or the artifact is ever run. kit re-verifies the run, the head sha, the actor's write
@@ -113,7 +118,7 @@ jobs:
       actions: read
       pull-requests: write
     concurrency:
-      group: pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.head_sha }}
+      group: pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     env:
       CI: 'true'
@@ -175,7 +180,7 @@ jobs:
       actions: read
       pull-requests: write
     concurrency:
-      group: pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.head_sha }}
+      group: pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     env:
       CI: 'true'

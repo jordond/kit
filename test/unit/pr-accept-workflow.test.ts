@@ -95,7 +95,7 @@ describe('pr-accept.yml', () => {
       expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'write' })
       expect(job.concurrency['cancel-in-progress']).toBe(false)
       expect(job.concurrency.group).toBe(
-        'pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.head_sha }}',
+        'pr-accept-${{ inputs.name }}-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}',
       )
     }
     const run = (job: string, name: string): string => doc.jobs[job]!.steps.find((s) => s.name === name)!.run!

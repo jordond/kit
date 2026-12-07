@@ -43,6 +43,7 @@ jobs:
       name: codegen
       dir: src/generated
       title: Generated code
+      workflow: ci.yml
     secrets:
       CI_APP_ID: ${{ secrets.CI_APP_ID }}
       CI_APP_PRIVATE_KEY_BASE64: ${{ secrets.CI_APP_PRIVATE_KEY_BASE64 }}
@@ -51,18 +52,18 @@ jobs:
 `workflows` names the workflow that uploads the artifact. The permissions are the ceiling the called jobs
 get; both jobs use all three.
 
-| Input         | Default                         | Meaning                                                                                               |
-| ------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `name`        | required                        | The comment's marker id (`<!-- kit-accept:<name> -->`); one sticky comment per name                   |
-| `dir`         | required                        | The repo-relative directory the artifact's root goes into; not under `.github`                        |
-| `artifact`    | the `name`                      | The artifact to download                                                                              |
-| `title`       | the `name`                      | The heading and the box label                                                                         |
-| `workflow`    | empty (any workflow)            | The workflow file the run must come from, such as `ci.yml`, compared with the run's path. Recommended |
-| `replace`     | `false`                         | Delete the directory's tracked files first, so a file the run no longer makes is removed              |
-| `pattern`     | `^[A-Za-z0-9][A-Za-z0-9._/-]*$` | A regular expression every artifact-relative path must match                                          |
-| `environment` | `ci-commit`                     | The environment the `apply` job runs in; it holds the App secrets                                     |
-| `bun-version` | the sibling workflows'          | Bun for installing kit                                                                                |
-| `runner`      | `ubuntu-latest`                 | The runner of both jobs                                                                               |
+| Input         | Default                         | Meaning                                                                                                                                                                                           |
+| ------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | required                        | The comment's marker id (`<!-- kit-accept:<name> -->`); one sticky comment per name                                                                                                               |
+| `dir`         | required                        | The repo-relative directory the artifact's root goes into; not under `.github`                                                                                                                    |
+| `artifact`    | the `name`                      | The artifact to download                                                                                                                                                                          |
+| `title`       | the `name`                      | The heading and the box label                                                                                                                                                                     |
+| `workflow`    | empty (any workflow)            | The workflow file the run must come from, such as `ci.yml`. Recommended. It stops an artifact from an unrelated workflow, not a PR author: a same-repo PR runs its own edit of that workflow file |
+| `replace`     | `false`                         | Delete the directory's tracked files first, so a file the run no longer makes is removed                                                                                                          |
+| `pattern`     | `^[A-Za-z0-9][A-Za-z0-9._/-]*$` | A regular expression every artifact-relative path must match                                                                                                                                      |
+| `environment` | `ci-commit`                     | The environment the `apply` job runs in; it holds the App secrets                                                                                                                                 |
+| `bun-version` | the sibling workflows'          | Bun for installing kit                                                                                                                                                                            |
+| `runner`      | `ubuntu-latest`                 | The runner of both jobs                                                                                                                                                                           |
 
 Two calls with different `name` values give two comments. The `issue_comment` run is spawned for every edited
 comment on every PR and skipped by the job's `if` unless it is kit's comment with the box ticked.
@@ -95,7 +96,12 @@ Upload the directory after a failed check, only when it is stale:
 ```
 
 `path: <dir>/` makes the artifact's root the directory, which is what `kit accept` expects. A run that
-passes uploads nothing, and `comment` then marks the comment up to date.
+passes uploads nothing.
+
+Which run conclusion carries the artifact: the artifact decides first. A run with the artifact, whatever its
+conclusion (normally `failure`, because the check failed), writes or updates the comment. A run without it
+marks an existing comment up to date only when it concluded `success`; a failed, cancelled or unfinished run
+without the artifact (it died before uploading) leaves the comment as it is and posts nothing.
 
 ## Creating the GitHub App
 
@@ -135,24 +141,59 @@ the caller passes), but it is unproven for this workflow: check it on the first 
 
 Anyone with write access can edit the bot's comment, so the comment is only a prompt. `apply` verifies:
 
-1. The run is a `pull_request` run for the PR's branch (or a `workflow_dispatch` run), and with `workflow` set,
-   from that workflow file. `comment` applies the same rule, so no box is posted that `apply` would refuse.
-2. The actor has `admin`, `maintain` or `write` permission on the repo.
-3. The PR is open and neither its head nor its base is another repository (fork PRs are refused), and the
-   comment is the bot's, on this PR, with the box ticked. The run named in the comment ran the PR's current
-   head sha, in this repo. Then it marks the comment in progress.
-4. The head branch is not the repo's default branch and not protected (`branches/<ref>`); a failed lookup
+1. The actor has `admin`, `maintain` or `write` permission on the repo. A refusal here touches nothing.
+2. The comment is the bot's, on this PR, for this `name`, with the box ticked and a run marker. From here on,
+   any refusal puts the box back, unticked, with a link to the run and a short reason, so a later edit of
+   the comment by someone else cannot fire `apply` again.
+3. The PR is open and neither its head nor its base is another repository (fork PRs are refused), and its
+   branch name is plain (no `..`, `//`, `/.`, leading `-`). The comment's sha is the PR's head. The run named
+   in the comment ran that sha, in this repo, was a `pull_request` run for the PR's branch (or a
+   `workflow_dispatch` run), and with `workflow` set, came from that file. `comment` applies the same run
+   rule, so no box is posted that `apply` would refuse.
+4. The artifact is the one the comment showed: the same Actions artifact id, not expired.
+5. The comment is re-read right before it is written; when its run marker is no longer the one being applied
+   (a newer `comment` run replaced it), it is left alone and nothing is committed. It then goes in progress.
+6. The head branch is not the repo's default branch and not protected (`branches/<ref>`); a failed lookup
    refuses.
-5. It stages the artifact; an empty result fails.
-6. It commits (`Accept <title>`, body `Written by CI run <run>, accepted by <actor> in #<pr>.`) with
+7. It stages the artifact. The digest of what was downloaded (sha256 over the sorted path and file hashes)
+   must equal the digest in the comment's marker, the staged list must be the one the comment showed, and an
+   empty result fails. A re-run with overwrite, or a delete and re-upload, after the comment is refused.
+8. It commits (`Accept <title>`, body `Written by CI run <run>, accepted by <actor> in #<pr>.`) with
    `--no-verify`.
-7. `git ls-remote` still gives the head sha for the branch; if the branch moved, it stops.
-8. It mints the token and pushes `HEAD:refs/heads/<branch>`. There is no force push: a rejected push fails.
+9. `git ls-remote --exit-code` on the exact ref `refs/heads/<branch>` still gives the head sha; if the
+   branch moved, it stops.
+10. It mints the token and pushes `HEAD:refs/heads/<branch>`, with no force: a rejected push fails. The
+    token is revoked afterwards (`DELETE /installation/token`, best effort) whatever the result.
 
-Any failure after step 3 puts the box back, unticked, with a link to the failed run, and exits 1.
+Any failure after the comment goes in progress puts the box back the same way and exits 1; a refusal before
+it exits 4. The App key, the App id and `GH_TOKEN` are read once and removed from kit's environment: `gh`
+gets `GH_TOKEN`, git gets only the variable its credential helper reads for the fetch, the `ls-remote` or
+the push, and the App key stays in memory for the mint. The git fetch checks objects
+(`transfer.fsckObjects`, `fetch.fsckObjects`).
 
 Nothing from the artifact or the branch is executed: git runs with `core.hooksPath=/dev/null`, no user or
 system config, `--no-verify`, and kit installs nothing in the checkout.
+
+## Residual risks
+
+- Ticking approves content the comment does not show. The comment lists file names only (at most 60 rows),
+  and the content comes from the PR's own code. Review the diff after the commit lands, as with any commit
+  on the branch.
+- Anyone with write access can tick the box, including the PR's author. kit has no self-approval check.
+  Required reviewers with "prevent self-review" on the environment is the control for that.
+- The two secrets must be environment secrets only. At repository or organisation level any workflow on a
+  same-repo branch can read them. Setting `environment: ''` removes the gate.
+- The `workflow` input narrows accidents, not a PR author: a same-repo PR runs its own version of the
+  workflow file it names.
+- kit refuses the default branch and branches the API reports as protected. Whether that flag covers
+  rulesets is unverified, so the App must not be on any bypass list: server-side rules are the real stop. The
+  App needs Contents: write on this repo only.
+- Artifact extraction by `gh run download` (layout, file modes, zip-slip handling) and delivery of
+  environment secrets under caller-named secrets are unproven until a first real run. Do the first run on a
+  throwaway PR in the repo, with a small `dir` that holds nothing else, and read the diff of the commit it
+  makes.
+- The kit that runs these checks comes from the caller's lockfile on the default branch, not from this
+  workflow's SHA, so the guards are only as new as the caller's kit pin.
 
 ## Limits
 

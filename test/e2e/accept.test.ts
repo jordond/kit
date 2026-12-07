@@ -487,6 +487,8 @@ describe('kit accept apply', () => {
       expect(w).not.toMatch(/^\+/)
       expect(w).not.toMatch(/^--force|^-f$|^--mirror|^--delete|^--prune/)
     }
+    expect(gits.find((c) => c.argv.includes(' commit '))!.argv).toContain('--no-verify')
+    expect(push.argv).toContain(' --no-verify ')
     const fetch = gits.find((c) => c.argv.includes(' fetch '))!
     expect(fetch.argv).toContain('transfer.fsckObjects=true')
     expect(fetch.argv).toContain('fetch.fsckObjects=true')
@@ -603,7 +605,7 @@ describe('kit accept apply', () => {
     expect(remoteHead()).toBe(sha)
   })
 
-  test.each(['-flag', 'a..b', 'a//b', 'a/.b', 'a b', 'a/', 'a.lock'])(
+  test.each(['-flag', 'a..b', 'a//b', 'a/.b', 'a b', 'a/', 'a.lock', 'a.'])(
     'the branch name %j is not accepted',
     async (ref) => {
       setState('pr.json', prJson({ head: { sha, ref, repo: { full_name: REPO } } }))
@@ -799,6 +801,19 @@ describe('kit accept apply', () => {
     const r = await apply()
     refused(r, 1, 'symlink')
     expect(readdirSync(outside)).toEqual([])
+  })
+
+  test('a dir with glob characters is a literal path: it cannot match, add or remove other directories', async () => {
+    const dirFlags = ['--name', 'codegen', '--dir', 'g*', '--title', TITLE, '--replace']
+    await fx.kit(['accept', 'comment', ...dirFlags, '--run', RUN, '--sha', sha], { env: env() })
+    seedComment(readFileSync(join(state, 'posted.txt'), 'utf8').replace(boxLine(TITLE), boxLine(TITLE, true)))
+    const r = await fx.kit(
+      ['accept', 'apply', ...dirFlags, '--pr', '5', '--comment', '11', '--actor', 'octocat'],
+      { env: env() },
+    )
+    expect({ code: r.code, err: r.code === 0 ? '' : r.stderr }).toEqual({ code: 0, err: '' })
+    expect(sh(bare, 'git', 'show', 'feature:gen/old.txt')).toBe('old')
+    expect(sh(bare, 'git', 'show', 'feature:g*/new.txt')).toBe('new')
   })
 
   test('a gitlink under dir whose removal stages .gitmodules outside dir is refused, nothing committed', async () => {
