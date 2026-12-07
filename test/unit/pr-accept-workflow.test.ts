@@ -45,6 +45,7 @@ describe('pr-accept.yml', () => {
         'replace',
         'runner',
         'title',
+        'workflow',
       ].sort(),
     )
     expect(inputs.name).toMatchObject({ required: true, type: 'string' })

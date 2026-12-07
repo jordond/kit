@@ -344,6 +344,7 @@ Options
       --artifact <string>  Artifact name (default: --name)
       --title <string>     Heading and box label (default: --name)
       --pattern <string>   Regular expression each artifact-relative path must match (default ^[A-Za-z0-9][A-Za-z0-9._/-]*$)
+      --workflow <string>  Workflow file the run must come from, such as ci.yml (recommended; default: any)
       --replace            Delete the directory's tracked files before copying the artifact
       --pr <number>        The pull request number
       --comment <number>   The id of the comment whose box was ticked
@@ -376,6 +377,7 @@ Options
       --artifact <string>  Artifact name (default: --name)
       --title <string>     Heading and box label (default: --name)
       --pattern <string>   Regular expression each artifact-relative path must match (default ^[A-Za-z0-9][A-Za-z0-9._/-]*$)
+      --workflow <string>  Workflow file the run must come from, such as ci.yml (recommended; default: any)
       --replace            Delete the directory's tracked files before copying the artifact
       --run <string>       The workflow run whose artifact to show
       --sha <string>       The run head sha: the PR whose head it is gets the comment

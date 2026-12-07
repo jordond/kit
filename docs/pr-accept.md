@@ -51,17 +51,18 @@ jobs:
 `workflows` names the workflow that uploads the artifact. The permissions are the ceiling the called jobs
 get; both jobs use all three.
 
-| Input         | Default                         | Meaning                                                                                  |
-| ------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `name`        | required                        | The comment's marker id (`<!-- kit-accept:<name> -->`); one sticky comment per name      |
-| `dir`         | required                        | The repo-relative directory the artifact's root goes into; not under `.github`           |
-| `artifact`    | the `name`                      | The artifact to download                                                                 |
-| `title`       | the `name`                      | The heading and the box label                                                            |
-| `replace`     | `false`                         | Delete the directory's tracked files first, so a file the run no longer makes is removed |
-| `pattern`     | `^[A-Za-z0-9][A-Za-z0-9._/-]*$` | A regular expression every artifact-relative path must match                             |
-| `environment` | `ci-commit`                     | The environment the `apply` job runs in; it holds the App secrets                        |
-| `bun-version` | the sibling workflows'          | Bun for installing kit                                                                   |
-| `runner`      | `ubuntu-latest`                 | The runner of both jobs                                                                  |
+| Input         | Default                         | Meaning                                                                                               |
+| ------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `name`        | required                        | The comment's marker id (`<!-- kit-accept:<name> -->`); one sticky comment per name                   |
+| `dir`         | required                        | The repo-relative directory the artifact's root goes into; not under `.github`                        |
+| `artifact`    | the `name`                      | The artifact to download                                                                              |
+| `title`       | the `name`                      | The heading and the box label                                                                         |
+| `workflow`    | empty (any workflow)            | The workflow file the run must come from, such as `ci.yml`, compared with the run's path. Recommended |
+| `replace`     | `false`                         | Delete the directory's tracked files first, so a file the run no longer makes is removed              |
+| `pattern`     | `^[A-Za-z0-9][A-Za-z0-9._/-]*$` | A regular expression every artifact-relative path must match                                          |
+| `environment` | `ci-commit`                     | The environment the `apply` job runs in; it holds the App secrets                                     |
+| `bun-version` | the sibling workflows'          | Bun for installing kit                                                                                |
+| `runner`      | `ubuntu-latest`                 | The runner of both jobs                                                                               |
 
 Two calls with different `name` values give two comments. The `issue_comment` run is spawned for every edited
 comment on every PR and skipped by the job's `if` unless it is kit's comment with the box ticked.
@@ -104,6 +105,8 @@ passes uploads nothing, and `comment` then marks the comment up to date.
 3. Generate a private key. Store the App id as `CI_APP_ID` and the key as `CI_APP_PRIVATE_KEY_BASE64`, the
    `.pem` encoded on one line: `base64 < key.pem | tr -d '\n'`. It is base64 because `.env` and
    `kit env push` hold single-line values.
+4. Give it Contents: write on this repo only, and do not put the App on any branch-protection or ruleset
+   bypass list: its push stays subject to the same rules as anyone's.
 
 kit mints the token itself with `node:crypto`: an RS256 JWT for the App (valid five minutes), the repo's
 installation, then an installation token limited to this repo with `contents: write`. The token and the key
@@ -132,17 +135,21 @@ the caller passes), but it is unproven for this workflow: check it on the first 
 
 Anyone with write access can edit the bot's comment, so the comment is only a prompt. `apply` verifies:
 
-1. The actor has `admin`, `maintain` or `write` permission on the repo.
-2. The PR is open and neither its head nor its base is another repository (fork PRs are refused), and the
+1. The run is a `pull_request` run for the PR's branch (or a `workflow_dispatch` run), and with `workflow` set,
+   from that workflow file. `comment` applies the same rule, so no box is posted that `apply` would refuse.
+2. The actor has `admin`, `maintain` or `write` permission on the repo.
+3. The PR is open and neither its head nor its base is another repository (fork PRs are refused), and the
    comment is the bot's, on this PR, with the box ticked. The run named in the comment ran the PR's current
    head sha, in this repo. Then it marks the comment in progress.
-3. It stages the artifact; an empty result fails.
-4. It commits (`Accept <title>`, body `Written by CI run <run>, accepted by <actor> in #<pr>.`) with
+4. The head branch is not the repo's default branch and not protected (`branches/<ref>`); a failed lookup
+   refuses.
+5. It stages the artifact; an empty result fails.
+6. It commits (`Accept <title>`, body `Written by CI run <run>, accepted by <actor> in #<pr>.`) with
    `--no-verify`.
-5. `git ls-remote` still gives the head sha for the branch; if the branch moved, it stops.
-6. It mints the token and pushes `HEAD:refs/heads/<branch>`. There is no force push: a rejected push fails.
+7. `git ls-remote` still gives the head sha for the branch; if the branch moved, it stops.
+8. It mints the token and pushes `HEAD:refs/heads/<branch>`. There is no force push: a rejected push fails.
 
-Any failure after step 2 puts the box back, unticked, with a link to the failed run, and exits 1.
+Any failure after step 3 puts the box back, unticked, with a link to the failed run, and exits 1.
 
 Nothing from the artifact or the branch is executed: git runs with `core.hooksPath=/dev/null`, no user or
 system config, `--no-verify`, and kit installs nothing in the checkout.

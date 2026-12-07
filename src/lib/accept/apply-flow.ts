@@ -7,7 +7,16 @@ import { maskLine, mintInstallationToken, redact } from './app-token'
 import { downloadArtifact, stageArtifact } from './apply'
 import { checkoutSha, git } from './checkout'
 import { isTicked, markInProgress, nameMarker, parseRunMarker, restoreBox, type StagedFile } from './comment'
-import { type AcceptEnv, type AcceptOptions, type PrInfo, ghJson, ghWrite, sameRepo } from './gh'
+import {
+  type AcceptEnv,
+  type AcceptOptions,
+  type PrInfo,
+  type RunInfo,
+  ghJson,
+  ghWrite,
+  runProblem,
+  sameRepo,
+} from './gh'
 
 export interface ApplyResult {
   ok: true
@@ -111,13 +120,13 @@ export async function acceptApply(
   if (!marker) throw precondition('the comment names no run')
   if (marker.sha !== sha)
     throw precondition(`the comment is for ${marker.sha.slice(0, 7)} but the branch is at ${sha.slice(0, 7)}`)
-  const run = await ghJson<{ head_sha: string; head_repository: { full_name: string } | null }>(
-    `repos/${repo}/actions/runs/${marker.run}`,
-  )
+  const run = await ghJson<RunInfo>(`repos/${repo}/actions/runs/${marker.run}`)
   if (run.head_sha !== sha)
     throw precondition(`run ${marker.run} ran ${run.head_sha.slice(0, 7)}, not ${sha.slice(0, 7)}`)
   if (!sameRepo(run.head_repository?.full_name, repo))
     throw precondition(`run ${marker.run} is not from ${repo}`)
+  const runIssue = runProblem(run, opts.workflow, info.head_ref)
+  if (runIssue) throw precondition(`run ${marker.run}: ${runIssue}`)
 
   const here = `${env.server}/${repo}/actions/runs/${env.runId}`
   const commentPath = `repos/${repo}/issues/comments/${input.comment}`
@@ -130,6 +139,20 @@ export async function acceptApply(
   let cleanup = () => {}
   let minted: string | undefined
   try {
+    // The App must never write the default branch or a protected one. Fail closed.
+    const repoInfo = await ghJson<{ default_branch: string }>(`repos/${repo}`)
+    if (info.head_ref === repoInfo.default_branch) {
+      throw precondition(`${info.head_ref} is the default branch: kit accept never pushes to it`)
+    }
+    let isProtected: boolean
+    try {
+      const branch = await ghJson<{ protected?: boolean }>(`repos/${repo}/branches/${info.head_ref}`)
+      isProtected = branch.protected !== false
+    } catch {
+      throw precondition(`could not read branch ${info.head_ref}: refusing to push`)
+    }
+    if (isProtected) throw precondition(`${info.head_ref} is protected: kit accept never pushes to it`)
+
     // 3. Check out the head and stage the artifact.
     const checkout = await checkoutSha({ remote, sha, credential: readCred })
     cleanup = checkout.cleanup

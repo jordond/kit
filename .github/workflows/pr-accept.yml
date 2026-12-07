@@ -62,6 +62,11 @@ on:
         required: false
         type: string
         default: ''
+      workflow:
+        description: Workflow file the run must come from, such as ci.yml (recommended; empty = any workflow)
+        required: false
+        type: string
+        default: ''
       replace:
         description: Delete the directory's tracked files before copying, so files the run no longer makes are removed
         required: false
@@ -120,6 +125,7 @@ jobs:
       ACCEPT_TITLE: ${{ inputs.title }}
       ACCEPT_PATTERN: ${{ inputs.pattern }}
       ACCEPT_REPLACE: ${{ inputs.replace }}
+      ACCEPT_WORKFLOW: ${{ inputs.workflow }}
       RUN_ID: ${{ github.event.workflow_run.id }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
@@ -148,6 +154,7 @@ jobs:
           args=(accept comment --name "$ACCEPT_NAME" --dir "$ACCEPT_DIR" --pattern "$ACCEPT_PATTERN" --run "$RUN_ID" --sha "$HEAD_SHA")
           [ -z "$ACCEPT_ARTIFACT" ] || args+=(--artifact "$ACCEPT_ARTIFACT")
           [ -z "$ACCEPT_TITLE" ] || args+=(--title "$ACCEPT_TITLE")
+          [ -z "$ACCEPT_WORKFLOW" ] || args+=(--workflow "$ACCEPT_WORKFLOW")
           [ "$ACCEPT_REPLACE" != true ] || args+=(--replace)
           kit "${args[@]}"
 
@@ -180,6 +187,7 @@ jobs:
       ACCEPT_TITLE: ${{ inputs.title }}
       ACCEPT_PATTERN: ${{ inputs.pattern }}
       ACCEPT_REPLACE: ${{ inputs.replace }}
+      ACCEPT_WORKFLOW: ${{ inputs.workflow }}
       PR_NUMBER: ${{ github.event.issue.number }}
       COMMENT_ID: ${{ github.event.comment.id }}
       ACTOR: ${{ github.actor }}
@@ -212,5 +220,6 @@ jobs:
           args=(accept apply --name "$ACCEPT_NAME" --dir "$ACCEPT_DIR" --pattern "$ACCEPT_PATTERN" --pr "$PR_NUMBER" --comment "$COMMENT_ID" --actor "$ACTOR")
           [ -z "$ACCEPT_ARTIFACT" ] || args+=(--artifact "$ACCEPT_ARTIFACT")
           [ -z "$ACCEPT_TITLE" ] || args+=(--title "$ACCEPT_TITLE")
+          [ -z "$ACCEPT_WORKFLOW" ] || args+=(--workflow "$ACCEPT_WORKFLOW")
           [ "$ACCEPT_REPLACE" != true ] || args+=(--replace)
           kit "${args[@]}"

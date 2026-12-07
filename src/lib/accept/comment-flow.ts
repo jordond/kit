@@ -14,7 +14,9 @@ import {
   findSticky,
   ghJson,
   ghLines,
+  type RunInfo,
   ghWrite,
+  runProblem,
   sameRepo,
 } from './gh'
 
@@ -51,6 +53,14 @@ export async function acceptComment(
   if (!pr) {
     log.info(`No open pull request of ${env.repo} has head ${input.sha.slice(0, 7)}; nothing to do`)
     return { ok: true, action: 'none' }
+  }
+
+  // The same run rule as `apply`, so no box is posted that apply would refuse.
+  const run = await ghJson<RunInfo>(`repos/${env.repo}/actions/runs/${input.run}`)
+  const problem = runProblem(run, opts.workflow, pr.head_ref)
+  if (problem) {
+    log.info(`Run ${input.run} is not accepted from: ${problem}`)
+    return { ok: true, action: 'none', pr: pr.number }
   }
 
   const marker = nameMarker(opts.name)

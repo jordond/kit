@@ -12,6 +12,10 @@ export const acceptArgs = {
     type: 'string',
     description: `Regular expression each artifact-relative path must match (default ${DEFAULT_PATTERN})`,
   },
+  workflow: {
+    type: 'string',
+    description: 'Workflow file the run must come from, such as ci.yml (recommended; default: any)',
+  },
   replace: {
     type: 'boolean',
     description: "Delete the directory's tracked files before copying the artifact",
@@ -25,6 +29,8 @@ export interface AcceptOptions {
   title: string
   pattern: string
   replace: boolean
+  /** Empty: the run's workflow is not checked. */
+  workflow: string
 }
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -37,6 +43,7 @@ export function acceptOptions(args: {
   title?: string
   pattern?: string
   replace?: boolean
+  workflow?: string
 }): AcceptOptions {
   const { name, dir } = args
   if (!name || !NAME.test(name)) throw usage('--name may only hold letters, digits, . _ and -')
@@ -48,6 +55,10 @@ export function acceptOptions(args: {
   // oxlint-disable-next-line no-control-regex -- control characters are exactly what is refused
   if (/[\u0000-\u001f\u007f]/.test(title) || title.length > 80)
     throw usage('--title must be one line of at most 80 characters')
+  const workflow = args.workflow ?? ''
+  if (workflow !== '' && !/^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/.test(workflow)) {
+    throw usage('--workflow must be a workflow file name such as ci.yml')
+  }
   return {
     name,
     dir,
@@ -55,6 +66,7 @@ export function acceptOptions(args: {
     title,
     pattern: args.pattern || DEFAULT_PATTERN,
     replace: args.replace === true,
+    workflow,
   }
 }
 
@@ -140,4 +152,30 @@ export async function findSticky(
     '.[] | {id, body, user: .user.login}',
   )
   return comments.find((c) => c.user === 'github-actions[bot]' && c.body.includes(marker))
+}
+
+/** The run fields `kit accept` verifies. */
+export interface RunInfo {
+  head_sha: string
+  head_branch: string | null
+  event: string
+  path: string
+  head_repository: { full_name: string } | null
+}
+
+/** Why a run may not be accepted from, or undefined. The same rule for `comment` and `apply`. */
+export function runProblem(run: RunInfo, workflow: string, prBranch: string): string | undefined {
+  if (run.event !== 'pull_request' && run.event !== 'workflow_dispatch') {
+    return `the run's event is ${run.event}, not pull_request or workflow_dispatch`
+  }
+  if (run.event === 'pull_request' && run.head_branch !== prBranch) {
+    return `the run is for branch ${run.head_branch ?? '(none)'}, not ${prBranch}`
+  }
+  if (workflow !== '') {
+    const path = (run.path ?? '').replace(/@.*$/, '')
+    if (path !== workflow && path !== `.github/workflows/${workflow}`) {
+      return `the run came from ${path || 'an unknown workflow'}, not ${workflow}`
+    }
+  }
+  return undefined
 }

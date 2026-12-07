@@ -54,6 +54,8 @@ case "$path" in
   *"/issues/"*"/comments"*)
     if [ "$method" = POST ]; then printf '%s' "$body" > "$S/posted.txt"; else cat "$S/comments.jsonl"; fi;;
   *"/pulls/"*) cat "$S/pr.json";;
+  *"/branches/"*) [ -f "$S/branch.fail" ] && { echo "HTTP 404" >&2; exit 1; }; cat "$S/branch.json";;
+  "repos/o/r") cat "$S/repo.json";;
   *) echo "fake gh: unexpected $*" >&2; exit 9;;
 esac
 `
@@ -80,6 +82,14 @@ const prJson = (over: Record<string, unknown> = {}) => ({
   state: 'open',
   head: { sha, ref: 'feature', repo: { full_name: REPO } },
   base: { repo: { full_name: REPO } },
+  ...over,
+})
+const runJson = (over: Record<string, unknown> = {}) => ({
+  head_sha: sha,
+  head_branch: 'feature',
+  event: 'pull_request',
+  path: '.github/workflows/ci.yml',
+  head_repository: { full_name: REPO },
   ...over,
 })
 const tickedBody = (runSha = sha) =>
@@ -133,8 +143,10 @@ beforeEach(() => {
   setState('comments.jsonl', '')
   setState('artifacts.json', { artifacts: [{ name: 'codegen', expired: false }] })
   setState('permission.json', { permission: 'write' })
-  setState('run.json', { head_sha: sha, head_repository: { full_name: REPO } })
+  setState('run.json', runJson())
   setState('pr.json', prJson())
+  setState('repo.json', { default_branch: 'main' })
+  setState('branch.json', { protected: false })
   setState('comment.json', {
     body: tickedBody(),
     user: { login: 'github-actions[bot]' },
@@ -378,9 +390,9 @@ describe('kit accept apply', () => {
       user: { login: 'github-actions[bot]' },
       issue_url: `https://api.github.com/repos/${REPO}/issues/5`,
     })
-    setState('run.json', { head_sha: 'c'.repeat(40), head_repository: { full_name: REPO } })
+    setState('run.json', runJson({ head_sha: 'c'.repeat(40) }))
     expect((await apply()).stderr).toContain(`run ${RUN} ran`)
-    setState('run.json', { head_sha: sha, head_repository: { full_name: 'fork/r' } })
+    setState('run.json', runJson({ head_repository: { full_name: 'fork/r' } }))
     expect((await apply()).stderr).toContain('is not from')
     expect(remoteHead()).toBe(sha)
   })
@@ -398,6 +410,55 @@ describe('kit accept apply', () => {
       issue_url: `https://api.github.com/repos/${REPO}/issues/5`,
     })
     expect((await apply()).stderr).toContain('not ticked')
+  })
+
+  const lastPatch = () => patches().split('=====\n').filter(Boolean).at(-1) ?? ''
+
+  test('a head on the default branch is refused, nothing pushed, box restored', async () => {
+    setState('repo.json', { default_branch: 'feature' })
+    const r = await apply()
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('feature is the default branch')
+    expect(remoteHead()).toBe(sha)
+    expect(lastPatch()).toContain('Last accept failed')
+  })
+
+  test('a protected branch is refused, and so is one whose lookup fails', async () => {
+    setState('branch.json', { protected: true })
+    const r = await apply()
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('feature is protected')
+    expect(remoteHead()).toBe(sha)
+    expect(lastPatch()).toContain('Last accept failed')
+    writeFileSync(join(state, 'branch.fail'), '')
+    const r2 = await apply()
+    expect(r2.code).toBe(1)
+    expect(r2.stderr).toContain('could not read branch feature')
+    expect(remoteHead()).toBe(sha)
+  })
+
+  test('a run of another event, branch or workflow file is refused by apply and by comment', async () => {
+    setState('run.json', runJson({ event: 'push' }))
+    const push = await apply()
+    expect(push.code).toBe(4)
+    expect(push.stderr).toContain('event is push')
+    expect(remoteHead()).toBe(sha)
+    expect((JSON.parse((await comment('--json')).stdout) as { action: string }).action).toBe('none')
+    expect(existsSync(join(state, 'posted.txt'))).toBe(false)
+
+    setState('run.json', runJson({ head_branch: 'other' }))
+    expect((await apply()).stderr).toContain('not feature')
+
+    setState('run.json', runJson({ path: '.github/workflows/other.yml@refs/heads/main' }))
+    const wf = await apply(['--workflow', 'ci.yml'])
+    expect(wf.code).toBe(4)
+    expect(wf.stderr).toContain('not ci.yml')
+    expect(remoteHead()).toBe(sha)
+    const cw = await comment('--json', '--workflow', 'ci.yml')
+    expect((JSON.parse(cw.stdout) as { action: string }).action).toBe('none')
+    // The matching file, with the ref suffix GitHub adds, passes.
+    setState('run.json', runJson({ path: '.github/workflows/ci.yml@refs/heads/main' }))
+    expect((await apply(['--workflow', 'ci.yml'])).code).toBe(0)
   })
 
   test('a hostile artifact path fails and restores the box', async () => {
