@@ -269,7 +269,10 @@ export const configSchema = z
           .record(
             z.string(),
             z.array(
-              z.union([z.string(), z.object({ name: z.string().min(1), optional: z.boolean().optional() }).strict()]),
+              z.union([
+                z.string(),
+                z.object({ name: z.string().min(1), optional: z.boolean().optional() }).strict(),
+              ]),
             ),
           )
           .optional(),

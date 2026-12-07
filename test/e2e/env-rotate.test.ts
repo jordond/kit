@@ -104,7 +104,7 @@ describe('env rotate', () => {
     expect(doc.pushed).toBe(true)
     expect(doc.outcomes).toEqual([
       { destination: 'edge', key: 'API_SECRET', status: 'pushed' },
-      { destination: 'edge', key: 'OPTIONAL_KEY', status: 'skipped-empty' },
+      { destination: 'edge', key: 'OPTIONAL_KEY', status: 'skipped-optional' },
       { destination: 'admin', key: 'API_SECRET', status: 'pushed' },
     ])
     expect(r.stdout + r.stderr).not.toContain(value)

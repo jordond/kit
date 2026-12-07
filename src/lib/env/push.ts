@@ -49,7 +49,13 @@ export interface Destination {
   put(key: string, value: string): Promise<PipeResult>
 }
 
-export type PlanStatus = 'new' | 'overwrite' | 'unknown' | 'skipped-empty' | 'skipped-optional' | 'list-failed'
+export type PlanStatus =
+  | 'new'
+  | 'overwrite'
+  | 'unknown'
+  | 'skipped-empty'
+  | 'skipped-optional'
+  | 'list-failed'
 
 export interface PlannedDestination {
   destination: Destination
@@ -57,7 +63,13 @@ export interface PlannedDestination {
   items: { key: string; status: PlanStatus }[]
 }
 
-export type PushStatus = 'pushed' | 'skipped-empty' | 'skipped-optional' | 'list-failed' | 'failed' | 'not-run'
+export type PushStatus =
+  | 'pushed'
+  | 'skipped-empty'
+  | 'skipped-optional'
+  | 'list-failed'
+  | 'failed'
+  | 'not-run'
 
 export interface PushOutcome {
   destination: string

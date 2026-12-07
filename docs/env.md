@@ -76,7 +76,7 @@ githubSecrets: {
   `deploy: { before: ['env sync', 'env check --workers edge'] }`.
 - An optional Worker secret is an entry `{ name: 'AUDIO_PROVIDER_API_KEY', optional: true }` in the
   target's list, beside plain names: `workerSecrets: { edge: ['API_SECRET', { name: 'AUDIO_PROVIDER_API_KEY', optional: true }] }`.
-  `kit env push` skips it with a dim `skipped (optional, not in .env)` line when `.env` has no value
+  `kit env push` skips it with a dim `skipped (optional, not in .env)` line (status `skipped-optional` in `--json`) when `.env` has no value
   (a plain name with no value shows `skipped-empty`), and pushes it when there is one. `.env` does not
   require it, and `kit env rotate` treats it like any other name.
 - `kit env check` and `kit doctor` (`github-secrets`) compare names per scope. A `repo` name must be
