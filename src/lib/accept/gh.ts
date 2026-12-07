@@ -1,5 +1,6 @@
 import { ExitCode, KitError } from '../errors'
 import { runCapture } from '../proc'
+import { ghEnv } from './token'
 import { DEFAULT_PATTERN } from './apply'
 
 /** Options every `kit accept` command shares, and the environment GitHub Actions gives them. */
@@ -75,6 +76,8 @@ export interface AcceptEnv {
   server: string
   runId: string
   apiUrl: string
+  /** GH_TOKEN, to be handed to `isolateEnv`. */
+  token: string
 }
 
 export function acceptEnv(env: Record<string, string | undefined> = process.env): AcceptEnv {
@@ -92,12 +95,13 @@ export function acceptEnv(env: Record<string, string | undefined> = process.env)
     server: (env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/+$/, ''),
     runId: env.GITHUB_RUN_ID ?? '',
     apiUrl: env.GITHUB_API_URL || 'https://api.github.com',
+    token: env.GH_TOKEN,
   }
 }
 
 /** Run `gh`; stderr passes through (gh does not print its token). */
 async function gh(args: readonly string[]): Promise<string> {
-  const { code, stdout } = await runCapture(['gh', ...args])
+  const { code, stdout } = await runCapture(['gh', ...args], { env: ghEnv() })
   if (code !== 0) throw new KitError(`gh ${args.slice(0, 2).join(' ')} failed`, undefined, ExitCode.failed)
   return stdout
 }
@@ -161,6 +165,7 @@ export interface RunInfo {
   event: string
   path: string
   head_repository: { full_name: string } | null
+  conclusion?: string | null
 }
 
 /** Why a run may not be accepted from, or undefined. The same rule for `comment` and `apply`. */

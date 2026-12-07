@@ -5,6 +5,7 @@ import type { KitContext } from '../../cli/command'
 import { ExitCode, KitError } from '../errors'
 import { downloadArtifact, stageArtifact } from './apply'
 import { checkoutSha } from './checkout'
+import { readCredential } from './token'
 import { currentBody, mergedOnlyBody, nameMarker, staleBody, type StagedFile } from './comment'
 import {
   type AcceptEnv,
@@ -65,12 +66,20 @@ export async function acceptComment(
 
   const marker = nameMarker(opts.name)
   const existing = await findSticky(env.repo, pr.number, marker)
-  const artifacts = await ghJson<{ artifacts: { name: string; expired: boolean }[] }>(
+  const artifacts = await ghJson<{ artifacts: { id: number; name: string; expired: boolean }[] }>(
     `repos/${env.repo}/actions/runs/${input.run}/artifacts?per_page=100`,
   )
-  const has = artifacts.artifacts.some((a) => a.name === opts.artifact && !a.expired)
-  if (!has) {
+  const shown = artifacts.artifacts.find((a) => a.name === opts.artifact && !a.expired)
+  // The artifact decides first: a failed check is the normal run that uploads one. Without one, only a
+  // run that succeeded says the files are current; a failed or cancelled run says nothing.
+  if (!shown) {
     if (!existing) return { ok: true, action: 'none', pr: pr.number }
+    if (run.conclusion !== 'success') {
+      log.info(
+        `Run ${input.run} ${run.conclusion ?? 'has not finished'} without an ${opts.artifact} artifact: leaving the comment as it is`,
+      )
+      return { ok: true, action: 'none', pr: pr.number }
+    }
     log.info(`Run ${input.run} has no ${opts.artifact} artifact: marking the comment current`)
     if (!ctx.flags.dryRun)
       await ghWrite('PATCH', `repos/${env.repo}/issues/comments/${existing.id}`, currentBody(opts))
@@ -81,11 +90,11 @@ export async function acceptComment(
   const checkout = await checkoutSha({
     remote: `${env.server}/${env.repo}.git`,
     sha: input.sha,
-    credential: { env: 'GH_TOKEN', value: process.env.GH_TOKEN ?? '' },
+    credential: readCredential(),
   })
   try {
     await downloadArtifact(input.run, opts.artifact, tmp)
-    const files = await stageArtifact({
+    const { files, digest } = await stageArtifact({
       checkout: checkout.dir,
       artifact: tmp,
       dir: opts.dir,
@@ -96,6 +105,8 @@ export async function acceptComment(
       ...opts,
       sha: input.sha,
       run: input.run,
+      artifact: String(shown.id),
+      digest,
       runUrl: `${env.server}/${env.repo}/actions/runs/${input.run}`,
     }
     const text = files.length > 0 ? staleBody({ ...body, files }) : mergedOnlyBody(body)

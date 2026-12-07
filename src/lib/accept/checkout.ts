@@ -85,7 +85,20 @@ export async function checkoutSha(opts: {
   try {
     await git(['init', '-q'], { cwd: dir })
     await git(
-      ['fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', opts.remote, opts.sha],
+      [
+        '-c',
+        'transfer.fsckObjects=true',
+        '-c',
+        'fetch.fsckObjects=true',
+        'fetch',
+        '-q',
+        '--depth',
+        '1',
+        '--no-tags',
+        '--no-recurse-submodules',
+        opts.remote,
+        opts.sha,
+      ],
       {
         cwd: dir,
         ...(opts.credential ? { credential: opts.credential } : {}),

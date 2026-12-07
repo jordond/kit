@@ -1,9 +1,11 @@
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { ExitCode, KitError } from '../errors'
 import { runOrThrow } from '../proc'
 import { type StagedFile, parseNameStatus } from './comment'
 import { git } from './checkout'
+import { ghEnv } from './token'
 
 /**
  * Staging: take the files of a downloaded CI artifact and put them, as a staged change, under one
@@ -117,6 +119,14 @@ export function listArtifact(root: string, pattern: RegExp): ArtifactFile[] {
   return files
 }
 
+/** sha256 over the sorted (path, file sha256) of an artifact: what the comment's approval is bound to. */
+export function digestArtifact(files: readonly ArtifactFile[]): string {
+  const lines = files
+    .map((f) => `${f.path}\0${createHash('sha256').update(readFileSync(f.abs)).digest('hex')}`)
+    .sort()
+  return createHash('sha256').update(lines.join('\n')).digest('hex')
+}
+
 export interface StageOptions {
   /** The checkout. */
   checkout: string
@@ -128,7 +138,7 @@ export interface StageOptions {
 }
 
 /** Copy the artifact into `dir` of the checkout and stage it; returns the staged name-status list. */
-export async function stageArtifact(opts: StageOptions): Promise<StagedFile[]> {
+export async function stageArtifact(opts: StageOptions): Promise<{ files: StagedFile[]; digest: string }> {
   let pattern: RegExp
   try {
     pattern = new RegExp(opts.pattern)
@@ -139,14 +149,12 @@ export async function stageArtifact(opts: StageOptions): Promise<StagedFile[]> {
   const dir = validateDir(opts.checkout, opts.dir)
   const inCheckout = { cwd: opts.checkout }
   if (opts.replace) await git(['rm', '-r', '-q', '--ignore-unmatch', '--', dir], inCheckout)
-  // `git rm` can leave an empty directory or have removed a symlink: check again before writing.
-  assertNoSymlinks(opts.checkout, dir)
   for (const f of files) {
     const rel = `${dir}/${f.path}`
+    // Before anything is created: a tracked symlink inside `dir` must not carry the copy out of the checkout.
     assertNoSymlinks(opts.checkout, rel)
     const dest = join(opts.checkout, rel)
     mkdirSync(dirname(dest), { recursive: true })
-    assertNoSymlinks(opts.checkout, rel)
     copyFileSync(f.abs, dest)
   }
   await git(['add', '-A', '--', dir], inCheckout)
@@ -154,7 +162,7 @@ export async function stageArtifact(opts: StageOptions): Promise<StagedFile[]> {
   const staged = parseNameStatus(out)
   const stray = staged.find((s) => !s.path.startsWith(`${dir}/`))
   if (stray) throw refuse(`staged ${JSON.stringify(stray.path)} outside ${dir}`)
-  return staged
+  return { files: staged, digest: digestArtifact(files) }
 }
 
 /** `gh run download <run> --name <artifact> --dir <dest>`. */
@@ -162,6 +170,7 @@ export async function downloadArtifact(run: string, artifact: string, dest: stri
   try {
     await runOrThrow(['gh', 'run', 'download', run, `--name=${artifact}`, `--dir=${dest}`], {
       separate: true,
+      env: ghEnv(),
     })
   } catch {
     throw refuse(`could not download artifact ${artifact} of run ${run}`, 'It may have expired')

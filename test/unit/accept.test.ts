@@ -7,13 +7,20 @@ import { ExitCode, KitError } from '../../src/lib/errors'
 import {
   assertNoSymlinks,
   DEFAULT_PATTERN,
+  digestArtifact,
   listArtifact,
   MAX_FILE_BYTES,
   pathProblem,
   validateDir,
   validateDirName,
 } from '../../src/lib/accept/apply'
-import { maskLine, mintInstallationToken, redact, signJwt } from '../../src/lib/accept/app-token'
+import {
+  maskLine,
+  mintInstallationToken,
+  redact,
+  revokeInstallationToken,
+  signJwt,
+} from '../../src/lib/accept/app-token'
 import {
   BOX_TAG,
   boxLine,
@@ -28,13 +35,24 @@ import {
   parseRunMarker,
   restoreBox,
   runMarker,
+  sameMarker,
+  sanitizeReason,
   sanitizePath,
   staleBody,
 } from '../../src/lib/accept/comment'
 import { acceptOptions } from '../../src/lib/accept/gh'
 
 const SHA = 'a'.repeat(40)
-const input = { name: 'codegen', title: 'Generated code', sha: SHA, run: '42', runUrl: 'https://x/runs/42' }
+const DIGEST = 'd'.repeat(64)
+const input = {
+  name: 'codegen',
+  title: 'Generated code',
+  sha: SHA,
+  run: '42',
+  artifact: '7',
+  digest: DIGEST,
+  runUrl: 'https://x/runs/42',
+}
 const dirs: string[] = []
 const tmp = (): string => {
   const d = mkdtempSync(join(tmpdir(), 'kit-accept-unit-'))
@@ -56,7 +74,7 @@ describe('comment bodies', () => {
       ],
     })
     expect(body).toContain(nameMarker('codegen'))
-    expect(parseRunMarker(body)).toEqual({ sha: SHA, run: '42' })
+    expect(parseRunMarker(body)).toEqual({ sha: SHA, run: '42', artifact: '7', digest: DIGEST })
     expect(body).toContain('```\nA a.txt\nM b/c.txt\nD d.txt\n```')
     expect(body).toContain(
       '- [ ] **Accept Generated code** (commits it to this branch) <!-- kit-accept-box -->',
@@ -86,8 +104,13 @@ describe('comment bodies', () => {
   })
 
   test('the name marker and run marker parse back; a bad run marker does not', () => {
-    expect(parseRunMarker(`text\n${runMarker(SHA, '7')}\n`)).toEqual({ sha: SHA, run: '7' })
+    const m = { sha: SHA, run: '7', artifact: '9', digest: DIGEST }
+    expect(parseRunMarker(`text\n${runMarker(m)}\n`)).toEqual(m)
     expect(parseRunMarker('<!-- kit-accept-run abc 7 -->')).toBeUndefined()
+    expect(parseRunMarker(`<!-- kit-accept-run ${SHA} 7 -->`)).toBeUndefined()
+    expect(sameMarker(m, { ...m })).toBe(true)
+    expect(sameMarker(m, { ...m, artifact: '10' })).toBe(false)
+    expect(sameMarker(m, { ...m, digest: 'e'.repeat(64) })).toBe(false)
     expect(parseRunMarker('')).toBeUndefined()
   })
 })
@@ -120,6 +143,20 @@ describe('box transitions', () => {
     )
     expect(again.match(/Last accept failed/g)).toHaveLength(1)
     expect(again).toContain('runs/100')
+  })
+
+  test('the failure line carries a short sanitised reason', () => {
+    const failed = restoreBox(
+      ticked,
+      'Generated code',
+      'https://x/runs/9',
+      'branch moved\n<script>`x`</script> ' + 'y'.repeat(300),
+    )
+    const line = failed.split('\n').find((l) => l.includes('Last accept failed'))!
+    expect(line).toContain(': branch moved')
+    expect(line).not.toContain('\n')
+    expect(line.length).toBeLessThan(260)
+    expect(sanitizeReason('a<b>`c`\nsecond')).toBe('a?b??c?')
   })
 
   test('a body without the box is returned unchanged', () => {
@@ -274,6 +311,22 @@ describe('dir', () => {
   })
 })
 
+test('digestArtifact depends on paths and contents, not on order or timestamps', () => {
+  const a = tmp()
+  writeFileSync(join(a, 'x.txt'), '1')
+  writeFileSync(join(a, 'y.txt'), '2')
+  const re = new RegExp(DEFAULT_PATTERN)
+  const base = digestArtifact(listArtifact(a, re))
+  expect(base).toMatch(/^[0-9a-f]{64}$/)
+  expect(digestArtifact(listArtifact(a, re).reverse())).toBe(base)
+  writeFileSync(join(a, 'y.txt'), '3')
+  expect(digestArtifact(listArtifact(a, re))).not.toBe(base)
+  const b = tmp()
+  writeFileSync(join(b, 'x.txt'), '1')
+  writeFileSync(join(b, 'z.txt'), '2')
+  expect(digestArtifact(listArtifact(b, re))).not.toBe(base)
+})
+
 describe('app token', () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
@@ -339,6 +392,32 @@ describe('app token', () => {
     }).catch((e: Error) => e)
     expect((garbage as Error).message).toContain('not a usable RSA private key')
     expect((garbage as Error).message).not.toContain('not a key')
+  })
+
+  test('every request carries a 30 second timeout; revoke is DELETE /installation/token with the token, and never throws', async () => {
+    const seen: { url: string; method?: string; signal?: AbortSignal | null; auth?: string }[] = []
+    const stub = (async (url: string, init: RequestInit) => {
+      seen.push({
+        url,
+        ...(init.method ? { method: init.method } : {}),
+        signal: init.signal,
+        auth: (init.headers as Record<string, string>).authorization!,
+      })
+      if (url.endsWith('/installation')) return Response.json({ id: 1 })
+      return Response.json({ token: 'ghs_x' }, { status: 201 })
+    }) as unknown as typeof fetch
+    await mintInstallationToken({ appId: '1', privateKeyBase64: b64, repo: 'o/r', fetch: stub })
+    expect(await revokeInstallationToken({ token: 'ghs_x', fetch: stub })).toBe(true)
+    expect(seen.every((c) => c.signal instanceof AbortSignal)).toBe(true)
+    expect(seen.at(-1)).toMatchObject({
+      url: 'https://api.github.com/installation/token',
+      method: 'DELETE',
+      auth: 'Bearer ghs_x',
+    })
+    const boom = (async () => {
+      throw new Error('down ghs_x')
+    }) as unknown as typeof fetch
+    expect(await revokeInstallationToken({ token: 'ghs_x', fetch: boom })).toBe(false)
   })
 
   test('the mask line and redaction', () => {

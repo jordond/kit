@@ -19,8 +19,11 @@ export default defineCommand({
   async run(ctx) {
     const { acceptOptions, acceptEnv } = await import('../../lib/accept/gh')
     const { acceptComment } = await import('../../lib/accept/comment-flow')
+    const { isolateEnv } = await import('../../lib/accept/token')
     const { emitJson } = await import('../../lib/log')
-    const result = await acceptComment(ctx, acceptOptions(ctx.args), acceptEnv(), {
+    const env = acceptEnv()
+    isolateEnv(env.token)
+    const result = await acceptComment(ctx, acceptOptions(ctx.args), env, {
       run: ctx.args.run ?? '',
       sha: ctx.args.sha ?? '',
     })

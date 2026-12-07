@@ -16,15 +16,20 @@ export default defineCommand({
   async run(ctx) {
     const { acceptOptions, acceptEnv } = await import('../../lib/accept/gh')
     const { acceptApply } = await import('../../lib/accept/apply-flow')
+    const { isolateEnv } = await import('../../lib/accept/token')
     const { emitJson } = await import('../../lib/log')
-    const result = await acceptApply(ctx, acceptOptions(ctx.args), acceptEnv(), {
+    // Read the secrets once and take them out of the environment before any child is spawned.
+    const secrets = {
+      appId: process.env.CI_APP_ID,
+      privateKeyBase64: process.env.CI_APP_PRIVATE_KEY_BASE64,
+    }
+    const env = acceptEnv()
+    isolateEnv(env.token)
+    const result = await acceptApply(ctx, acceptOptions(ctx.args), env, {
       pr: ctx.args.pr ?? 0,
       comment: ctx.args.comment ?? 0,
       actor: ctx.args.actor ?? '',
-      secrets: {
-        appId: process.env.CI_APP_ID,
-        privateKeyBase64: process.env.CI_APP_PRIVATE_KEY_BASE64,
-      },
+      secrets,
     })
     if (ctx.flags.json) emitJson(result)
   },
