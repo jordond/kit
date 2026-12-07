@@ -264,7 +264,15 @@ export const configSchema = z
               .strict(),
           )
           .optional(),
-        workerSecrets: z.record(z.string(), z.array(z.string())).optional(),
+        /** Per Worker target: secret names, or `{ name, optional: true }` for one whose absence is only a warning. */
+        workerSecrets: z
+          .record(
+            z.string(),
+            z.array(
+              z.union([z.string(), z.object({ name: z.string().min(1), optional: z.boolean().optional() }).strict()]),
+            ),
+          )
+          .optional(),
         githubSecrets: githubSecrets.optional(),
       })
       .strict()

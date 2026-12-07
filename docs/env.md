@@ -69,9 +69,16 @@ githubSecrets: {
   pointing at `kit env push --target <target>`; a list that cannot be read (no auth, Worker not
   deployed) is an error with wrangler's stderr tail, never a pass. Opt-in: without the flag nothing
   touches Cloudflare, and `--schema-only` with `--workers` exits 2. `--json` adds
-  `workers: { <target>: { status: 'ok' | 'missing' | 'error', missing, error? } }`, and any
-  non-`ok` target makes `ok` false (exit 3, like the other checks). As a deploy gate:
+  `workers: { <target>: { status: 'ok' | 'missing' | 'error', missing, optionalMissing, error? } }`,
+  and any non-`ok` target makes `ok` false (exit 3, like the other checks). A name written
+  `{ name, optional: true }` that the Worker lacks is a warning: it is listed in `optionalMissing`
+  and the status stays `ok`. As a deploy gate:
   `deploy: { before: ['env sync', 'env check --workers edge'] }`.
+- An optional Worker secret is an entry `{ name: 'AUDIO_PROVIDER_API_KEY', optional: true }` in the
+  target's list, beside plain names: `workerSecrets: { edge: ['API_SECRET', { name: 'AUDIO_PROVIDER_API_KEY', optional: true }] }`.
+  `kit env push` skips it with a dim `skipped (optional, not in .env)` line when `.env` has no value
+  (a plain name with no value shows `skipped-empty`), and pushes it when there is one. `.env` does not
+  require it, and `kit env rotate` treats it like any other name.
 - `kit env check` and `kit doctor` (`github-secrets`) compare names per scope. A `repo` name must be
   at the repo level (an org secret shared with the repo counts); an environment's name must be in
   that environment, reported as `production/NAME` when it is not. A repo-level copy of a secret the

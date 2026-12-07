@@ -83,6 +83,8 @@ export default defineCommand({
         )
       }
       for (const [target, w] of Object.entries(workers ?? {})) {
+        if (w.optionalMissing.length)
+          ctx.log.warn(`Worker secrets on ${target}: optional ${w.optionalMissing.join(', ')} unset`)
         if (w.status === 'missing')
           ctx.log.error(
             `Worker secrets missing on ${target}: ${w.missing.join(', ')}`,

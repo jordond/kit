@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { configSchema, type KitConfig } from '../../src/config/schema'
 import { assertSelection, pushCommand } from '../../src/lib/env/push-run'
 import { destinationsFor, generateValue, pushSelections, rewriteKey } from '../../src/lib/env/rotate'
+import { workerSecrets } from '../../src/lib/env/worker-secrets'
 import { describeSchema } from '../../src/lib/env/schema'
 import { KitError } from '../../src/lib/errors'
 import { redact, resetSecrets } from '../../src/lib/secrets'
@@ -144,6 +145,16 @@ describe('where a rotated key goes', () => {
     expect(destinationsFor(config, 'SHARED')).toEqual(['edge', 'admin', 'jobs'])
     expect(destinationsFor(config, 'BOTH')).toEqual(['admin', 'github'])
     expect(destinationsFor(config, 'LOCAL')).toEqual([])
+  })
+
+  test('an entry in object form holds its key like a plain name; `optional` must be a boolean', () => {
+    const c = make({ workerSecrets: { edge: ['A', { name: 'B', optional: true }], admin: ['A'] } })
+    expect(destinationsFor(c, 'B')).toEqual(['edge'])
+    expect(workerSecrets(c, 'edge')).toEqual([
+      { name: 'A', optional: false },
+      { name: 'B', optional: true },
+    ])
+    expect(() => make({ workerSecrets: { edge: [{ name: 'B', optional: 'yes' }] } })).toThrow()
   })
 
   test('the push command reaches every holder and no remote that holds none', () => {

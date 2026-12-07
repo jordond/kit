@@ -193,7 +193,10 @@ export async function preflightPush(
       if (p.destination.name !== header) ctx.log.info(p.destination.name)
       header = p.destination.name
       if (p.listError) ctx.log.warn(`could not list existing secrets on ${remoteLabel(p)}: ${p.listError}`)
-      for (const i of p.items) ctx.log.dim(`  ${keyLabel(p.destination, i.key)}  ${i.status}`)
+      for (const i of p.items)
+        ctx.log.dim(
+          `  ${keyLabel(p.destination, i.key)}  ${i.status === 'skipped-optional' ? 'skipped (optional, not in .env)' : i.status}`,
+        )
     }
     if (listFailed.length && !opts.strict)
       ctx.log.warn('Skipping remotes kit could not list; re-run with --yes to push anyway')

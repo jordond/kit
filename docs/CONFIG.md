@@ -390,7 +390,10 @@ env: {
     'apps/api/.dev.vars': { pick: ['API_SECRET', 'PUBLIC_URL'], vars: { ENVIRONMENT: 'dev' } },
     'apps/admin/.dev.vars': { rename: { X_INTERNAL_SECRET: 'API_SECRET' } },
   },
-  workerSecrets: { api: ['API_SECRET'], admin: ['API_SECRET'] },
+  workerSecrets: {
+    api: ['API_SECRET'],
+    edge: ['API_SECRET', { name: 'AUDIO_PROVIDER_API_KEY', optional: true }],
+  },
   githubSecrets: ['DEPLOY_TOKEN'],
 },
 ```
@@ -402,7 +405,7 @@ env: {
 | `outputs.<path>.pick`   | `string[]`                                         | Keys written under their own name                                                 |
 | `outputs.<path>.rename` | `Record<string, string>`                           | `{ OUTPUT_NAME: 'SOURCE_KEY' }`                                                   |
 | `outputs.<path>.vars`   | `Record<string, string>`                           | Static lines for local dev; never pushed anywhere                                 |
-| `workerSecrets`         | `Record<target, string[]>`                         | Keys `kit env push` sends to that worker with `wrangler secret put`               |
+| `workerSecrets`         | `Record<target, (string \| { name, optional? })[]>` | Keys `kit env push` sends to that worker with `wrangler secret put`; `optional: true` makes a missing one a warning in `kit env check --workers` and a skip in push |
 | `githubSecrets`         | `Secret[]` or `{ repo?, environments?, bundles? }` | Secrets `kit env push` sends with `gh secret set`; a list is the repo level       |
 
 `githubSecrets` in its object form ([GitHub environments and bundles](env.md#github-environments-and-bundles)):

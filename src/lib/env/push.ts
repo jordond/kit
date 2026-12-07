@@ -8,6 +8,7 @@ import { runPiped } from '../proc'
 import { type PipeResult, pipeSecret, redact } from '../secrets'
 import { type GithubScope, sameEnvironment, secretLabel, secretValue } from './github-config'
 import type { EnvValues } from './schema'
+import { workerSecrets } from './worker-secrets'
 
 /**
  * Push secrets to their remotes (ported from brewd `lib/env.ts` pushSecrets/pushGithubSecrets and
@@ -40,13 +41,15 @@ export interface Destination {
   /** GitHub environment the keys belong to; unset for a worker and the repo level. */
   environment?: string
   keys: string[]
+  /** Keys in `keys` that may have no value: skipped with a note, not as an empty one. */
+  optional?: string[]
   /** The value sent for `key`; default `values[key]`. */
   value?(key: string, values: EnvValues): string | undefined
   list(): Promise<ListResult>
   put(key: string, value: string): Promise<PipeResult>
 }
 
-export type PlanStatus = 'new' | 'overwrite' | 'unknown' | 'skipped-empty' | 'list-failed'
+export type PlanStatus = 'new' | 'overwrite' | 'unknown' | 'skipped-empty' | 'skipped-optional' | 'list-failed'
 
 export interface PlannedDestination {
   destination: Destination
@@ -54,7 +57,7 @@ export interface PlannedDestination {
   items: { key: string; status: PlanStatus }[]
 }
 
-export type PushStatus = 'pushed' | 'skipped-empty' | 'list-failed' | 'failed' | 'not-run'
+export type PushStatus = 'pushed' | 'skipped-empty' | 'skipped-optional' | 'list-failed' | 'failed' | 'not-run'
 
 export interface PushOutcome {
   destination: string
@@ -92,7 +95,9 @@ export async function planPush(
     items: dest.keys.map((key) => ({
       key,
       status: !valueOf(dest, key, values)
-        ? 'skipped-empty'
+        ? dest.optional?.includes(key)
+          ? 'skipped-optional'
+          : 'skipped-empty'
         : !listed.ok
           ? 'unknown'
           : existing.has(key)
@@ -117,7 +122,7 @@ export async function executePush(
     const base = { destination, ...(environment ? { environment } : {}) }
     for (const { key, status } of plan.items) {
       if (!pushable(status)) {
-        out.push({ ...base, key, status: status as 'skipped-empty' | 'list-failed' })
+        out.push({ ...base, key, status: status as 'skipped-empty' | 'skipped-optional' | 'list-failed' })
         continue
       }
       if (failed) {
@@ -148,8 +153,7 @@ async function capture(
 
 /** A worker target's secrets via wrangler, run from the target's dir. */
 export function workerDestination(root: string, config: KitConfig, target: string): Destination {
-  const keys = config.env?.workerSecrets?.[target]
-  if (!keys) {
+  if (!config.env?.workerSecrets?.[target]) {
     const known = Object.keys(config.env?.workerSecrets ?? {})
     throw new KitError(
       `No env.workerSecrets for "${target}"`,
@@ -157,9 +161,11 @@ export function workerDestination(root: string, config: KitConfig, target: strin
       ExitCode.usage,
     )
   }
+  const secrets = workerSecrets(config, target)
   return {
     name: target,
-    keys,
+    keys: secrets.map((s) => s.name),
+    optional: secrets.filter((s) => s.optional).map((s) => s.name),
     async list() {
       const w = wrangler(root, config, target, 'secret', 'list', '--format', 'json')
       const r = await capture(w.cmd, w.cwd)

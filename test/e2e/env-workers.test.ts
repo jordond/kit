@@ -37,8 +37,8 @@ describe('env check --workers', () => {
     const out = JSON.parse(r.stdout)
     expect(out.ok).toBe(true)
     expect(out.workers).toEqual({
-      edge: { status: 'ok', missing: [] },
-      admin: { status: 'ok', missing: [] },
+      edge: { status: 'ok', missing: [], optionalMissing: [] },
+      admin: { status: 'ok', missing: [], optionalMissing: [] },
     })
     expect(wranglerCalls().filter((c) => c.includes('wrangler'))).toEqual([
       './apps/edge wrangler secret list --format json',
@@ -52,11 +52,37 @@ describe('env check --workers', () => {
     expect(r.code).toBe(3)
     const out = JSON.parse(r.stdout)
     expect(out.ok).toBe(false)
-    expect(out.workers.edge).toEqual({ status: 'missing', missing: ['API_SECRET'] })
+    expect(out.workers.edge).toEqual({
+      status: 'missing',
+      missing: ['API_SECRET'],
+      optionalMissing: [],
+    })
     expect(out.workers.admin.status).toBe('ok')
     const text = await fx.kit(['env', 'check', '--workers'])
     expect(text.stderr).toContain('Worker secrets missing on edge: API_SECRET')
     expect(text.stderr).toContain('kit env push --target edge')
+  })
+
+  test('an optional name the Worker lacks is a warning: status ok, exit 0, listed as optionalMissing', async () => {
+    fx.script('wrangler', listing(['API_SECRET'], ['API_SECRET']))
+    const r = await fx.kit(['env', 'check', '--workers', '--json'])
+    expect(r.code).toBe(0)
+    const out = JSON.parse(r.stdout)
+    expect(out.ok).toBe(true)
+    expect(out.workers.edge).toEqual({ status: 'ok', missing: [], optionalMissing: ['OPTIONAL_KEY'] })
+    const text = await fx.kit(['env', 'check', '--workers'])
+    expect(text.code).toBe(0)
+    expect(text.stderr).toContain('Worker secrets on edge: optional OPTIONAL_KEY unset')
+  })
+
+  test('a required name missing still fails beside a missing optional one', async () => {
+    fx.script('wrangler', listing([], ['API_SECRET']))
+    const out = JSON.parse((await fx.kit(['env', 'check', '--workers', '--json'])).stdout)
+    expect(out.workers.edge).toEqual({
+      status: 'missing',
+      missing: ['API_SECRET'],
+      optionalMissing: ['OPTIONAL_KEY'],
+    })
   })
 
   test('error: an unreadable list is an error with the stderr tail', async () => {

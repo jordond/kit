@@ -215,12 +215,13 @@ describe('push', () => {
   const KEY = 'CLOUDFLARE_API_TOKEN'
 
   function dest(
-    opts: { list?: ListResult; fail?: string; keys?: string[] } = {},
+    opts: { list?: ListResult; fail?: string; keys?: string[]; optional?: string[] } = {},
   ): Destination & { pushed: [string, string][] } {
     const pushed: [string, string][] = []
     return {
       name: GITHUB,
       keys: opts.keys ?? [KEY],
+      ...(opts.optional ? { optional: opts.optional } : {}),
       pushed,
       list: async () => opts.list ?? { ok: true, names: [] },
       put: async (key, value) => {
@@ -245,6 +246,24 @@ describe('push', () => {
     const out = await executePush([await planPush(d, { [KEY]: '' })], { [KEY]: '' })
     expect(d.pushed).toEqual([])
     expect(out[0]?.status).toBe('skipped-empty')
+  })
+
+  test('an optional key with no value is skipped-optional; a required one stays skipped-empty', async () => {
+    const d = dest({ keys: [KEY, 'OPT'], optional: ['OPT'] })
+    const plan = await planPush(d, { [KEY]: '' })
+    expect(plan.items).toEqual([
+      { key: KEY, status: 'skipped-empty' },
+      { key: 'OPT', status: 'skipped-optional' },
+    ])
+    const out = await executePush([plan], {})
+    expect(out.map((o) => o.status)).toEqual(['skipped-empty', 'skipped-optional'])
+    expect(d.pushed).toEqual([])
+  })
+
+  test('an optional key with a value is pushed like any other', async () => {
+    const d = dest({ keys: ['OPT'], optional: ['OPT'] })
+    const plan = await planPush(d, { OPT: 'v' })
+    expect(plan.items).toEqual([{ key: 'OPT', status: 'new' }])
   })
 
   test('marks an already-set secret as an overwrite', async () => {

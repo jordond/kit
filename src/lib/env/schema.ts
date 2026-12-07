@@ -5,6 +5,7 @@ import type { KitConfig } from '../../config/schema'
 import { ExitCode, KitError } from '../errors'
 import { redact, registerSecret } from '../secrets'
 import { githubSourceKeys } from './github-config'
+import { allWorkerSecrets } from './worker-secrets'
 
 /**
  * The env schema (PLAN §11): `env.schema` in kit.config.ts points at a module whose default export
@@ -206,7 +207,7 @@ export function referencedKeys(config: KitConfig): string[] {
   const env = config.env ?? {}
   return [
     ...Object.values(env.outputs ?? {}).flatMap((o) => [...(o.pick ?? []), ...Object.values(o.rename ?? {})]),
-    ...Object.values(env.workerSecrets ?? {}).flat(),
+    ...allWorkerSecrets(config).map((s) => s.name),
     ...githubSourceKeys(config),
   ]
 }

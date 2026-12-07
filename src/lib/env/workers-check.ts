@@ -3,11 +3,14 @@ import { ensureWrangler, parseSecretNames, pinCloudflareAccount, wrangler } from
 import { ExitCode, KitError } from '../errors'
 import { runPiped } from '../proc'
 import { redact } from '../secrets'
+import { workerSecrets } from './worker-secrets'
 
 /** One target's deployed secrets against `env.workerSecrets[target]`. */
 export interface WorkerCheck {
   status: 'ok' | 'missing' | 'error'
   missing: string[]
+  /** Optional names the Worker lacks: a warning, the status stays `ok`. */
+  optionalMissing: string[]
   error?: string
 }
 
@@ -50,7 +53,7 @@ export async function checkWorkerSecrets(
   pinCloudflareAccount(root, config)
   const out: Record<string, WorkerCheck> = {}
   for (const target of targets) {
-    const keys = config.env?.workerSecrets?.[target] ?? []
+    const keys = workerSecrets(config, target)
     const w = wrangler(
       root,
       config,
@@ -66,13 +69,16 @@ export async function checkWorkerSecrets(
       out[target] = {
         status: 'error',
         missing: [],
+        optionalMissing: [],
         error: tail(r.stderr || r.stdout) || `wrangler exited ${r.code}`,
       }
       continue
     }
     const have = new Set(parseSecretNames(r.stdout))
-    const missing = keys.filter((k) => !have.has(k))
-    out[target] = { status: missing.length ? 'missing' : 'ok', missing }
+    const lacking = keys.filter((k) => !have.has(k.name))
+    const missing = lacking.filter((k) => !k.optional).map((k) => k.name)
+    const optionalMissing = lacking.filter((k) => k.optional).map((k) => k.name)
+    out[target] = { status: missing.length ? 'missing' : 'ok', missing, optionalMissing }
   }
   return out
 }

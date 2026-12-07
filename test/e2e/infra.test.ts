@@ -158,7 +158,7 @@ describe('env push', () => {
     ])
     expect(stdinLog()).toBe(`${SECRET}\n\n${SECRET}\n\n${TOKEN}\n`)
     expect(new Set(read('.account.log').trim().split('\n'))).toEqual(new Set([EDGE_ID]))
-    expect(r.stderr).toContain('OPTIONAL_KEY  skipped-empty')
+    expect(r.stderr).toContain('OPTIONAL_KEY  skipped (optional, not in .env)')
     expect(r.stderr + r.stdout).not.toContain(SECRET)
   })
 

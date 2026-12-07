@@ -3,6 +3,7 @@ import type { KitConfig } from '../../config/schema'
 import { dotenvEncode, dotenvLine } from '../dotenv'
 import { registerSecret } from '../secrets'
 import { githubHolds, githubScopesHolding, hasGithubSecrets } from './github-config'
+import { workerSecrets } from './worker-secrets'
 import { GITHUB } from './push'
 import type { PushSelection } from './push-run'
 import type { EnvGenerate } from './schema'
@@ -61,7 +62,7 @@ export function rewriteKey(text: string, key: string, value: string): string {
  */
 export function destinationsFor(config: KitConfig, key: string): string[] {
   const workers = Object.entries(config.env?.workerSecrets ?? {})
-    .filter(([, keys]) => keys.includes(key))
+    .filter(([target]) => workerSecrets(config, target).some((s) => s.name === key))
     .map(([target]) => target)
   return githubHolds(config, key) ? [...workers, GITHUB] : workers
 }
