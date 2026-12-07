@@ -65,6 +65,13 @@ export default defineCommand({
       type: 'boolean',
       description: 'Worker targets: upload a preview version, leave production traffic; prints its URL',
     },
+    build: {
+      type: 'boolean',
+      default: true,
+      negatable: true,
+      description: "With --preview: --no-build uploads the output that's already built",
+    },
+    alias: { type: 'string', description: 'With --preview: the preview alias, instead of the branch name' },
     comment: { type: 'boolean', description: "With --preview: post or update the URL on the branch's PR" },
   },
   examples: [
@@ -75,6 +82,7 @@ export default defineCommand({
     'kit deploy api --dry-run --json',
     'kit deploy api --preview          # wrangler versions upload; the preview URL on stdout',
     'kit deploy api --preview --comment',
+    'kit deploy web --preview --no-build --alias pr-12 --json -- --tag pr-12   # upload what is built',
   ].join('\n'),
   async run(ctx) {
     const { requireProject } = await import('../cli/command')
@@ -95,6 +103,13 @@ export default defineCommand({
       throw new KitError(
         '--comment needs --preview',
         'kit deploy <target> --preview --comment',
+        ExitCode.usage,
+      )
+    }
+    if (!ctx.args.preview && (ctx.args.build === false || ctx.args.alias !== undefined)) {
+      throw new KitError(
+        `${ctx.args.alias !== undefined ? '--alias' : '--no-build'} needs --preview`,
+        'kit deploy <target> --preview --no-build --alias <name>',
         ExitCode.usage,
       )
     }
@@ -120,7 +135,13 @@ export default defineCommand({
     if (ctx.args.preview) {
       // The install runs inside, once the env and the target have been checked.
       const { runPreview } = await import('./_preview')
-      await runPreview(ctx, names, { env: ctx.args.env, comment: !!ctx.args.comment, install: installDeps })
+      await runPreview(ctx, names, {
+        env: ctx.args.env,
+        comment: !!ctx.args.comment,
+        build: ctx.args.build,
+        alias: ctx.args.alias,
+        install: installDeps,
+      })
       return
     }
     const envs = envsFor(config, names, ctx.args.env)

@@ -130,6 +130,42 @@ describe('deploy --preview', () => {
     })
   })
 
+  test('--alias, --no-build and args after --: the URL is in --json', async () => {
+    const r = await fx.kit(
+      [
+        'deploy',
+        'edge',
+        '--preview',
+        '--no-build',
+        '--alias',
+        'PR_12',
+        '--json',
+        '--',
+        '--tag',
+        'pr-12',
+        '--message',
+        'PR #12',
+      ],
+      { env: BRANCH },
+    )
+    expect(r.code).toBe(0)
+    expect(summary()).toEqual([
+      './apps/edge wrangler versions upload --preview-alias pr-12 --tag pr-12 --message PR #12',
+    ])
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      ok: true,
+      alias: 'pr-12',
+      url: expect.stringContaining('https://'),
+    })
+  })
+
+  test('--alias and --no-build need --preview; a bad alias is a usage error', async () => {
+    expect((await fx.kit(['deploy', 'edge', '--alias', 'x'])).code).toBe(2)
+    expect((await fx.kit(['deploy', 'edge', '--no-build'])).code).toBe(2)
+    expect((await fx.kit(['deploy', 'edge', '--preview', '--alias', '12'])).code).toBe(2)
+    expect(fx.calls()).toEqual([])
+  })
+
   test('no branch: no alias, the version URL', async () => {
     const r = await fx.kit(['deploy', 'edge', '--preview'], { env: { GITHUB_HEAD_REF: '' } })
     expect(r.code).toBe(0)
