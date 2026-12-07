@@ -118,6 +118,8 @@ export interface UpgradeFacts {
   overrides: Overrides
   /** kit's docs as installed (`node_modules/@jordond/kit/docs`), repo-relative; absent when the copy ships none. */
   docs?: string
+  /** `KIT_DEV`: the local kit checkout this repo runs instead of its pin. */
+  dev?: string
 }
 
 /** The `--json` body of a run with nothing to do. */
@@ -165,10 +167,14 @@ export function upgradePrompt(facts: UpgradeFacts, entries: ChangelogSection[], 
       ]
     : []
 
+  const intro = facts.dev
+    ? `This repository runs [kit](https://github.com/jordond/kit) from a local checkout (\`KIT_DEV=${facts.dev}\`), ahead of the pin in \`${manifest}\`: apply what changed from ${from} to ${to}. Leave the pin as it is and do not run \`kit upgrade\`; keep \`KIT_DEV\` set for every kit command. `
+    : `This repository moved from [kit](https://github.com/jordond/kit) ${from} to ${to}. The pin in \`${manifest}\` is already moved and installed (\`kit upgrade\` ran): do not run it again. `
+
   return [
     `# Upgrade this repo from kit ${from} to ${to}`,
     '',
-    `This repository moved from [kit](https://github.com/jordond/kit) ${from} to ${to}. The pin in \`${manifest}\` is already moved and installed (\`kit upgrade\` ran): do not run it again. Your job is to apply what the releases in between changed: config keys, workflows, repo commands, env, release setup. The docs for this release ${facts.docs ? `ship with kit at \`${facts.docs}\` (search them before you decide kit lacks something), and are also` : 'are'} at ${DOCS}; \`kit <command> --help\` is the reference when you cannot fetch them.`,
+    `${intro}Your job is to apply what the releases in between changed: config keys, workflows, repo commands, env, release setup. The docs for this release ${facts.docs ? `ship with kit at \`${facts.docs}\` (search them before you decide kit lacks something), and are also` : 'are'} at ${DOCS}; \`kit <command> --help\` is the reference when you cannot fetch them.`,
     '',
     '## Changelog',
     '',

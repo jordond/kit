@@ -211,6 +211,13 @@ describe('upgradePrompt', () => {
     expect(upgradePrompt({ ...facts, entries: [] }, [])).toContain('no entry between 0.20.0 and 0.21.0')
   })
 
+  test('KIT_DEV: the prompt keeps the pin and KIT_DEV', () => {
+    const dev = upgradePrompt({ ...facts, dev: '/src/kit' }, entries)
+    expect(dev).toContain('from a local checkout (`KIT_DEV=/src/kit`)')
+    expect(dev).toContain('Leave the pin as it is and do not run `kit upgrade`')
+    expect(dev).not.toContain('already moved and installed')
+  })
+
   test('the declined list goes in without its title, ahead of the steps', () => {
     const declined = '# Declined requests\n\nIntro.\n\n- **A thing.** Why not.\n- **B thing.** Why not.\n'
     const withList = upgradePrompt(facts, entries, declined)

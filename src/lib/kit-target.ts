@@ -114,14 +114,75 @@ export function fallbackTsconfig(root: string): { path: string; content: string 
   }
 }
 
-/** Write the fallback tsconfig when it is missing or stale; its path. */
-function ensureFallbackTsconfig(root: string): string {
-  const { path, content } = fallbackTsconfig(root)
+/**
+ * Under `KIT_DEV=<kit checkout>`: `paths` that send `@jordond/kit` imports to that checkout's built
+ * types (`dist/*.d.ts`, from `bun run build`), so `.kit/` type-checks against the kit that runs, not
+ * the release in node_modules: a config key the release lacks is not an error. Its sources are not
+ * used: they would be type-checked under the repo's compiler options. Undefined otherwise, or when
+ * the checkout has no build.
+ */
+export function devKitPaths(env: NodeJS.ProcessEnv = process.env): Record<string, string[]> | undefined {
+  if (!env.KIT_DEV) return undefined
+  const dist = join(resolve(env.KIT_DEV), 'dist')
+  if (!existsSync(join(dist, 'index.d.ts'))) return undefined
+  return {
+    '@jordond/kit': [join(dist, 'index.d.ts')],
+    '@jordond/kit/vite': [join(dist, 'vite.d.ts')],
+    '@jordond/kit/zod': [join(dist, 'zod.d.ts')],
+  }
+}
+
+/** Write `content` to `path` when it is missing or stale; the path. */
+function ensureFile(path: string, content: string): string {
   if (!existsSync(path) || readFileSync(path, 'utf8') !== content) {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, content)
   }
   return path
+}
+
+/** Write the fallback tsconfig when it is missing or stale; its path. */
+function ensureFallbackTsconfig(root: string): string {
+  const { path, content } = fallbackTsconfig(root)
+  return ensureFile(path, content)
+}
+
+/**
+ * The tsconfig `tsc` runs with: the repo's `.kit/tsconfig.json`, else kit's fallback. Under
+ * `KIT_DEV`, a config beside the fallback that extends it and adds `devKitPaths` (after any `paths`
+ * the repo's own config has). `own` is relative to `.kit/`.
+ */
+function typecheckTsconfig(root: string, own: boolean): string {
+  const base = own ? join(root, KIT_DIR, 'tsconfig.json') : ensureFallbackTsconfig(root)
+  const dev = devKitPaths()
+  if (!dev) return own ? 'tsconfig.json' : base
+  const dir = join(root, KIT_DIR)
+  let repoPaths: Record<string, string[]> = {}
+  let include: string[] | undefined
+  if (own) {
+    try {
+      const parsed = JSON.parse(stripJsonc(readFileSync(base, 'utf8'))) as Tsconfig
+      const paths = parsed.compilerOptions?.paths
+      if (typeof paths === 'object' && paths !== null) repoPaths = paths as Record<string, string[]>
+      include = parsed.include?.map((p) => resolve(dir, p))
+    } catch {
+      // Unreadable: tsc reports it from the base.
+    }
+  }
+  // `${configDir}` in kit's base, and `types` lookups, resolve from this config's dir, which is not
+  // `.kit/`: name the files and the type roots absolutely, as the fallback does.
+  const content = {
+    extends: base,
+    compilerOptions: {
+      paths: { ...repoPaths, ...dev },
+      ...(own ? { typeRoots: [join(installRoot(dir, root), 'node_modules', '@types')] } : {}),
+    },
+    ...(own
+      ? { include: include ?? [...KIT_CODE_DIRS.map((d) => join(dir, d)), join(dir, 'kit.config.ts')] }
+      : {}),
+  }
+  const path = join(cacheDir(), 'tsconfig', Bun.hash(root).toString(36), 'tsconfig.dev.json')
+  return ensureFile(path, `${JSON.stringify(content, null, 2)}\n`)
 }
 
 /** The dependencies `<dir>/package.json` declares, of any sort. */
@@ -201,9 +262,7 @@ export function kitTargetCommands(root: string, verb: Verb, extra: readonly stri
   if (verb === 'typecheck') {
     const tsc = kitTool(root, 'tsc')
     if (!tsc) return []
-    return [
-      command('tsc --noEmit', [tsc, '--noEmit', '-p', own ? 'tsconfig.json' : ensureFallbackTsconfig(root)]),
-    ]
+    return [command('tsc --noEmit', [tsc, '--noEmit', '-p', typecheckTsconfig(root, own)])]
   }
   const vp = kitTool(root, 'vp')
   if (!vp) return []

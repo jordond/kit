@@ -28,8 +28,8 @@ export default defineCommand({
     const { isVersion, KIT_PACKAGE, latestVersion } = await import('../../lib/kitref')
     const { emitJson } = await import('../../lib/log')
     const { kitArgv, run, runToStderr } = await import('../../lib/proc')
-    const { repoKit } = await import('../../lib/kit-copy')
-    const { entriesBetween, kitDocsDir, readKitChangelog, readKitDeclined } =
+    const { compareVersions, repoKit } = await import('../../lib/kit-copy')
+    const { entriesBetween, kitDocsDir, parseChangelog, readKitChangelog, readKitDeclined } =
       await import('../../lib/changelog-entries')
     const {
       committedManifest,
@@ -63,7 +63,12 @@ export default defineCommand({
     }
     const committedText = committedManifest(root, repo.manifest)
     const committed = pinVersion(committedText === undefined ? undefined : manifestRange(committedText))
-    const to = toArg ?? pkg.version
+    // KIT_DEV=<kit checkout>: kit runs from a local checkout, so the range ends at the newest entry of
+    // that checkout's changelog (unreleased included) and starts at the pin, which never moves.
+    const dev = process.env.KIT_DEV || undefined
+    const devTop = dev ? parseChangelog(readKitChangelog() ?? '')[0]?.version : undefined
+    const to = toArg ?? (devTop && compareVersions(devTop, pkg.version) > 0 ? devTop : pkg.version)
+    const devSince = dev && since === undefined ? working : undefined
 
     const nothing = (v: string) => {
       if (ctx.flags.json) emitJson(nothingToUpgrade(v))
@@ -72,9 +77,10 @@ export default defineCommand({
 
     // The newest release is only looked up when the pin has not moved and nothing says where from.
     let latest: string | undefined
-    const settled = since !== undefined || (committed !== undefined && committed !== working)
+    const settled =
+      since !== undefined || devSince !== undefined || (committed !== undefined && committed !== working)
     const plan = planUpgrade({
-      ...(since ? { since } : {}),
+      ...(since ? { since } : devSince ? { since: devSince } : {}),
       ...(committed ? { committed } : {}),
       working,
       to,
@@ -152,6 +158,7 @@ export default defineCommand({
       manifest: repo.manifest,
       overrides: scanOverrides(root, ctx.config),
       docs: kitDocsDir(root),
+      ...(dev ? { dev } : {}),
     }
     const prompt = upgradePrompt(facts, entries, readKitDeclined())
     if (ctx.flags.json) emitJson({ prompt, facts })

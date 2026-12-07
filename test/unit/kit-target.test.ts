@@ -210,6 +210,41 @@ describe('the kit target commands', () => {
     expect(cmd!.cmd.slice(1)).toEqual(['--noEmit', '-p', 'tsconfig.json', '--pretty'])
   })
 
+  test('KIT_DEV: tsc sees the checkout’s built types, the repo’s own config kept', () => {
+    put({
+      '.kit/commands/hello.ts': '',
+      '.kit/tsconfig.json':
+        '{ "extends": "@jordond/kit/tsconfig.json", "compilerOptions": { "paths": { "zod": ["./z.ts"] } } }',
+    })
+    tools('tsc')
+    // A kit checkout with a build: only its dist/*.d.ts matter.
+    const checkout = join(root, 'kit-checkout')
+    mkdirSync(join(checkout, 'dist'), { recursive: true })
+    writeFileSync(join(checkout, 'dist/index.d.ts'), '')
+    const before = process.env.KIT_DEV
+    process.env.KIT_DEV = checkout
+    try {
+      const [cmd] = kitTargetCommands(root, 'typecheck')
+      const path = cmd!.cmd[3]!
+      expect(path).toEndWith('tsconfig.dev.json')
+      const dev = JSON.parse(readFileSync(path, 'utf8'))
+      expect(dev.extends).toBe(join(root, '.kit/tsconfig.json'))
+      expect(dev.compilerOptions.paths).toEqual({
+        zod: ['./z.ts'],
+        '@jordond/kit': [join(checkout, 'dist/index.d.ts')],
+        '@jordond/kit/vite': [join(checkout, 'dist/vite.d.ts')],
+        '@jordond/kit/zod': [join(checkout, 'dist/zod.d.ts')],
+      })
+      expect(dev.include).toContain(join(root, '.kit/kit.config.ts'))
+      // A checkout without a build: the repo's config as it is.
+      rmSync(join(checkout, 'dist'), { recursive: true })
+      expect(kitTargetCommands(root, 'typecheck')[0]!.cmd[3]).toBe('tsconfig.json')
+    } finally {
+      if (before === undefined) delete process.env.KIT_DEV
+      else process.env.KIT_DEV = before
+    }
+  })
+
   test('tools in the root node_modules serve a .kit/ of a root install', () => {
     put({ '.kit/commands/hello.ts': '', 'package.json': '{}', 'node_modules/.bin/tsc': '' })
     expect(kitTargetCommands(root, 'typecheck')[0]!.cmd[0]).toBe(join(root, 'node_modules/.bin/tsc'))

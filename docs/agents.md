@@ -152,3 +152,24 @@ apply the entries that touch the repo (Breaking is mandatory), remove workaround
 run `kit agents sync`, `kit doctor` and `kit check`, then report per entry and name each workaround that
 stays as a gap in kit, with `file:line` evidence. It stops for your approval before committing.
 Every release's section is also the body of its GitHub Release.
+
+### Against a local kit checkout
+
+To try unreleased kit changes in an app without publishing, run the app on a kit checkout with
+`KIT_DEV`. Every `kit` (the repo's launcher, a global install, the hook) then runs the checkout's
+sources, and repo commands and `kit.config.ts` import `@jordond/kit` from it at run time:
+
+```sh
+(cd ~/dev/kit && bun run build)        # the types: .kit/ type-checks against dist/*.d.ts
+export KIT_DEV=~/dev/kit               # in the shell the agent starts from, so its commands inherit it
+claude "$(kit agents upgrade)"
+```
+
+Under `KIT_DEV`, `kit agents upgrade` never runs `kit upgrade`: the range starts at the repo's pin (or
+`--since`) and ends at the newest section of the checkout's `CHANGELOG.md`, unreleased ones included
+(or `--to`). The prompt tells the agent to leave the pin alone and keep `KIT_DEV` set. `kit check kit`
+type-checks `.kit/` against the checkout's `dist/*.d.ts`, so rebuild after changing kit's config schema
+or API; without a build it uses the installed release's types.
+
+CI still runs the pinned release, so push app changes that use new config keys only once that release
+is published and pinned.
