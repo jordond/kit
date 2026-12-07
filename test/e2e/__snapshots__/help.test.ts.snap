@@ -30,6 +30,7 @@ Quality
   affected    Print the targets a change affects (runs nothing)
   codegen     Run code generation; --check fails on uncommitted output
   test        Run the test suites
+  accept       …
   qa          Run the Maestro flows on a device: build, install, fixture, flows
   shots       Capture screenshots with the Maestro flows: 9:41 status bar, fixture, PNGs …
 
@@ -54,6 +55,21 @@ Setup
   upgrade     Move the repo to a kit release (npm pin, workflow SHAs, $schema URLs); --global updates the kit on PATH
   config      Print the resolved kit.config.ts
   completion  Print a shell completion script
+
+"
+`;
+
+exports[`help kit accept --help 1`] = `
+"Usage
+  kit accept <command> [options]
+
+Commands
+  comment  CI only: comment on the PR with the files a CI artifact would change, with a tick-box to accept
+  apply    CI only: commit a CI artifact to the PR branch as a GitHub App, after the comment box is ticked
+
+Options
+  -h, --help     Show help
+  -V, --version  Show kit version
 
 "
 `;
@@ -300,6 +316,69 @@ Commands
 Options
   -h, --help     Show help
   -V, --version  Show kit version
+
+"
+`;
+
+exports[`help kit accept apply --help 1`] = `
+"CI only: commit a CI artifact to the PR branch as a GitHub App, after the comment box is ticked
+
+Usage
+  kit accept apply [options]
+
+Examples
+  kit accept apply --name codegen --dir src/generated --pr 12 --comment 987654 --actor octocat
+  kit accept apply --name licences --dir licences --replace --pr 12 --comment 987654 --actor octocat --dry-run
+
+Options
+  -h, --help               Show help
+  -V, --version            Show kit version
+      --json               Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run            Plan and run read-only steps; skip mutations
+  -y, --yes                Accept confirmations (never skips prod)
+  -v, --verbose            Stream all child output
+  -q, --quiet              Errors and summary only
+      --bail               Stop at the first failure
+      --name <string>      Comment marker id: one sticky comment per name
+      --dir <string>       Repo-relative directory the artifact replaces
+      --artifact <string>  Artifact name (default: --name)
+      --title <string>     Heading and box label (default: --name)
+      --pattern <string>   Regular expression each artifact-relative path must match (default ^[A-Za-z0-9][A-Za-z0-9._/-]*$)
+      --replace            Delete the directory's tracked files before copying the artifact
+      --pr <number>        The pull request number
+      --comment <number>   The id of the comment whose box was ticked
+      --actor <string>     Who ticked it; must have write access
+
+"
+`;
+
+exports[`help kit accept comment --help 1`] = `
+"CI only: comment on the PR with the files a CI artifact would change, with a tick-box to accept
+
+Usage
+  kit accept comment [options]
+
+Examples
+  kit accept comment --name codegen --dir src/generated --run 123456 --sha <head sha>
+  kit accept comment --name licences --dir licences --replace --run 123456 --sha <head sha> --dry-run
+
+Options
+  -h, --help               Show help
+  -V, --version            Show kit version
+      --json               Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run            Plan and run read-only steps; skip mutations
+  -y, --yes                Accept confirmations (never skips prod)
+  -v, --verbose            Stream all child output
+  -q, --quiet              Errors and summary only
+      --bail               Stop at the first failure
+      --name <string>      Comment marker id: one sticky comment per name
+      --dir <string>       Repo-relative directory the artifact replaces
+      --artifact <string>  Artifact name (default: --name)
+      --title <string>     Heading and box label (default: --name)
+      --pattern <string>   Regular expression each artifact-relative path must match (default ^[A-Za-z0-9][A-Za-z0-9._/-]*$)
+      --replace            Delete the directory's tracked files before copying the artifact
+      --run <string>       The workflow run whose artifact to show
+      --sha <string>       The run head sha: the PR whose head it is gets the comment
 
 "
 `;
