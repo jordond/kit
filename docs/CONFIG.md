@@ -489,8 +489,9 @@ Everything else (`kit dev`, `build`, `test`, `--help` of any command) never refu
 pins the id when there is one and runs unpinned when there is none or the two disagree.
 
 A command is on the left because its definition says so (`remote`), and a repo command marks itself
-the same way: see [commands.md](commands.md#reaching-the-cloudflare-account). A literal id and
-`'from-wrangler'` behave as before: no command refuses for them.
+the same way: see [commands.md](commands.md#reaching-the-cloudflare-account). With a literal id or
+`'from-wrangler'`, a `remote` command gets the account pinned (built-ins already did); `'from-wrangler'`
+without an `account_id` in the worker's wrangler config exits 3.
 
 ## `app`
 

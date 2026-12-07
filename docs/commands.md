@@ -82,20 +82,28 @@ export default defineCommand({
 
 `kit test`, `kit test client` and `kit test --json` all keep working; only the noise is gone.
 
+An override that handles only some invocations runs the built-in for the rest: a repo `config.ts` with
+`override: true` calls `await ctx.builtin('config')` for the subcommands it does not handle.
+
 ## Helpers
 
 `@jordond/kit` exports what repo commands otherwise copy into a `_lib` folder:
 
-| Export                                       | Does                                                                                                                                                 |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireProject(ctx)`                        | `{ root, config }`, both defined, or exit 3 when kit runs outside a repo                                                                             |
-| `requireTools(command, tools)`               | Exit 4 listing every tool missing from PATH, with one `brew install …, or apt install …` hint                                                        |
-| `runCapture(cmd, { separate: true })`        | `{ code, stdout, stderr }`: nothing printed, the two outputs kept apart. Without `separate`: `{ code, stdout }`, stderr shown                        |
-| `runOrThrow(cmd, { separate: true })`        | `{ stdout, stderr }`, or a `ProcError` whose message is the command line, the exit code and what the child wrote to stderr                           |
-| `kitArgv(...argv)`                           | The command line that runs this same kit again with `argv`                                                                                           |
-| `confirmTyped({ target, word, … })`          | Shows `target`, then has the person type `word` before a write                                                                                       |
-| `checkWorkerSecrets(ctx, targets?, { env })` | What `kit env check --workers` finds, per target: `{ status, missing, optionalMissing, error? }`, from `wrangler secret list` on the deployed Worker |
-| `run`, `runQuiet`, `runLines`, `runSteps`…   | Children with inherited, merged or line-by-line output; step trees                                                                                   |
+| Export                                         | Does                                                                                                                                                 |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireProject(ctx)`                          | `{ root, config }`, both defined, or exit 3 when kit runs outside a repo                                                                             |
+| `requireTools(command, tools)`                 | Exit 4 listing every tool missing from PATH, with one `brew install …, or apt install …` hint                                                        |
+| `runCapture(cmd, { separate: true })`          | `{ code, stdout, stderr }`: nothing printed, the two outputs kept apart. Without `separate`: `{ code, stdout }`, stderr shown                        |
+| `runOrThrow(cmd, { separate: true })`          | `{ stdout, stderr }`, or a `ProcError` whose message is the command line, the exit code and what the child wrote to stderr                           |
+| `kitArgv(...argv)`                             | The command line that runs this same kit again with `argv`                                                                                           |
+| `confirmTyped({ target, word, … })`            | Shows `target`, then has the person type `word` before a write                                                                                       |
+| `checkWorkerSecrets(ctx, targets?, { env })`   | What `kit env check --workers` finds, per target: `{ status, missing, optionalMissing, error? }`, from `wrangler secret list` on the deployed Worker |
+| `readWranglerConfig(dir)`                      | `{ file, data }` for the `wrangler.jsonc`, `.json` or `.toml` in `dir`, parsed; undefined when there is none or it does not parse                    |
+| `pinCloudflareAccount(ctx)`                    | Pins `cloudflare.accountId` for every child kit starts afterwards and returns the id (undefined when none)                                           |
+| `childEnv(env?)`                               | The environment a child gets: `process.env`, the pinned account, `kit` on `PATH`, then `env`. Pass it to a raw `Bun.spawn`                           |
+| `d1Query(ctx, sql, { db, remote, statement })` | The rows of one statement on a `cloudflare.d1` database; see [D1 and KV](#d1-and-kv)                                                                 |
+| `kvGet`, `kvPut`                               | Read or write one key of a worker target's KV binding; see [D1 and KV](#d1-and-kv)                                                                   |
+| `run`, `runQuiet`, `runLines`, `runSteps`…     | Children with inherited, merged or line-by-line output; step trees                                                                                   |
 
 ```ts
 import { confirmTyped, defineCommand, kitArgv, requireProject, requireTools, runOrThrow } from '@jordond/kit'
@@ -125,7 +133,8 @@ their defaults, and its exit code is the built-in's.
 await runOrThrow(kitArgv('shots', 'pages', page, '--out', tmp, '--quiet'), { cwd: root, separate: true })
 ```
 
-Run it from the repo root. The child loads `.env` and the config itself.
+Run it from the repo root. The child loads `.env` and the config itself. With `--json`, stdout is exactly
+one document, so `JSON.parse(stdout)` the whole of it.
 
 ### Confirming a production write
 
@@ -163,11 +172,67 @@ export default defineCommand({
 })
 ```
 
-With `cloudflare.accountId: 'from-env'` kit checks `CLOUDFLARE_ACCOUNT_ID` before `run`: the command
-exits 3 when no id is set or the shell and `.env` disagree, and otherwise every child it starts gets
-the id. `--help` never refuses, and a built-in reached through `ctx.builtin` is checked as its own
-command. With any other `accountId`, `remote` changes nothing. See
+With any `cloudflare.accountId`, a command whose `remote` holds gets that account pinned as
+`CLOUDFLARE_ACCOUNT_ID` for every child it starts, so a stale id exported in the shell cannot retarget
+it. `'from-wrangler'` exits 3 when the worker's wrangler config has no `account_id`. With
+`'from-env'` kit checks `CLOUDFLARE_ACCOUNT_ID` before `run` instead: the command exits 3 when no id is
+set or the shell and `.env` disagree. `--help` never refuses, and a built-in reached through
+`ctx.builtin` is checked as its own command. Without an `accountId`, `remote` changes nothing. See
 [CONFIG.md](CONFIG.md#accountid-from-env).
+
+kit's own helpers (`kitArgv`, `run`, `runCapture`…) carry the pin. A raw `Bun.spawn` does not: it
+starts from the environment kit was launched with. Pass `env: childEnv()`, which adds the pinned
+account (and `kit` on `PATH`). A command that is not `remote` can call `pinCloudflareAccount(ctx)`
+first. A CI step that runs a `remote` kit command no longer needs its own hardcoded
+`CLOUDFLARE_ACCOUNT_ID`.
+
+## D1 and KV
+
+`d1Query`, `kvGet` and `kvPut` run wrangler from the owning worker target's directory with the account
+pinned (`kit` installs a missing wrangler first). They never prompt and ignore `--dry-run`: a command
+that writes to a deployed store confirms first (`confirmTyped`). Pass `remote: true` for the deployed
+store; the default is the local one. A failed wrangler throws a `KitError` (exit 1) carrying the last
+lines of its output, redacted.
+
+```ts
+import { confirmTyped, d1Query, defineCommand, kvGet, kvPut } from '@jordond/kit'
+
+export default defineCommand({
+  description: 'Publish the config row to KV',
+  args: { remote: { type: 'boolean', description: 'The deployed store' } },
+  remote: (ctx) => !!ctx.args.remote,
+  async run(ctx) {
+    const [row] = await d1Query<{ data: string }>(
+      ctx,
+      'SELECT data FROM config ORDER BY version DESC LIMIT 1',
+      {
+        db: 'config', // a `cloudflare.d1` key or name; omit for the only or default one
+        remote: !!ctx.args.remote,
+      },
+    )
+    const kv = { target: 'api', binding: 'CONFIG', remote: !!ctx.args.remote }
+    if (ctx.args.remote)
+      await confirmTyped({
+        target: ['Remote CONFIG KV gets "latest"'],
+        word: 'CONFIG',
+        interactive: ctx.flags.interactive,
+      })
+    const before = await kvGet(ctx, 'latest', kv) // undefined when the key is not there
+    if (before?.value !== row?.data) await kvPut(ctx, 'latest', row!.data, { ...kv, metadata: { by: 'kit' } })
+  },
+})
+```
+
+| Helper                                         | Returns                                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `d1Query(ctx, sql, { db, remote, statement })` | The rows of statement `statement` (default the first). Several statements in `sql` give several results |
+| `kvGet(ctx, key, { target, binding, remote })` | `{ value, metadata? }`, or undefined when the key is absent. `value` is exactly what wrangler prints    |
+| `kvPut(ctx, key, value, { …, metadata })`      | Nothing. `metadata` is JSON-encoded                                                                     |
+
+A value travels as one argv element, so keep it small; for a large one run `wrangler kv key put --path`
+yourself. Local reads of a missing key print `Value not found` and exit 0, which is why `kvGet` lists
+the key first. `readWranglerConfig(dir)` reads a worker's bindings (`kv_namespaces`, `d1_databases`)
+when a command needs to find a binding name.
 
 ## Checking the commands
 

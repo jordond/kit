@@ -128,6 +128,16 @@ describe.skipIf(!enabled)('packed tarball', () => {
     expect(r.stdout.trim()).toBe('true 120 true')
   })
 
+  test('the tarball exports the helpers repo commands call', async () => {
+    const names = ['readWranglerConfig', 'childEnv', 'pinCloudflareAccount', 'd1Query', 'kvGet', 'kvPut']
+    const script = [
+      "const kit = await import('@jordond/kit')",
+      `console.log(${JSON.stringify(names)}.map((n) => typeof kit[n]).join(' '))`,
+    ].join('\n')
+    const r = await ok(['bun', '-e', script], app)
+    expect(r.stdout.trim()).toBe(names.map(() => 'function').join(' '))
+  })
+
   test('a one-line .kit/tsconfig.json extends the shipped base and checks the repo commands', async () => {
     mkdirSync(join(app, '.kit/commands'), { recursive: true })
     writeFileSync(join(app, '.kit/tsconfig.json'), '{ "extends": "@jordond/kit/tsconfig.json" }\n')

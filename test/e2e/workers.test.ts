@@ -74,6 +74,10 @@ fi
 case "$*" in
   "deployments list"*) cat "${fx.dir}/.deployments.json" 2>/dev/null || echo '[]'; exit 0 ;;
   "versions list"*) cat "${fx.dir}/.versions.json" 2>/dev/null || echo '[]'; exit 0 ;;
+  *"SELECT 1 AS n"*) echo ' wrangler banner'; echo '[{"results":[{"n":1}],"success":true},{"results":[{"n":2}],"success":true}]'; exit 0 ;;
+  "kv key list --binding KV --prefix a --local") echo '[{"name":"a","metadata":{"v":1}},{"name":"ab"}]'; exit 0 ;;
+  "kv key list"*) echo '[{"name":"zzz"}]'; exit 0 ;;
+  "kv key get a --binding KV --local") printf 'value-a'; exit 0 ;;
   *sqlite_master*) cat "${fx.dir}/.tables.json" 2>/dev/null || echo '[{"results":[],"success":true}]'; exit 0 ;;
   "d1 migrations apply infra-db --local"*|"d1 execute infra-db --local --file"*)
     if [ ! -f "${fx.dir}/.no-d1-file" ]; then mkdir -p "${dirname(sqlite)}"; : > "${sqlite}"; fi ;;
@@ -927,5 +931,55 @@ describe('db backup / restore / seed / reset', () => {
       expect(r.code).toBe(3)
       expect(r.stderr).toContain('No d1_databases entry for infra-analytics in apps/analytics/wrangler.toml')
     })
+  })
+})
+
+describe('d1Query, kvGet and kvPut from a repo command', () => {
+  const KV = "{ target: 'edge', binding: 'KV' }"
+  beforeEach(() => {
+    mkdirSync(join(fx.dir, '.kit/commands'), { recursive: true })
+    writeFileSync(
+      join(fx.dir, '.kit/commands/data.ts'),
+      `import { d1Query, defineCommand, kvGet, kvPut } from '@jordond/kit'
+export default defineCommand({
+  description: 'Read and write the stores',
+  async run(ctx) {
+    const rows = await d1Query<{ n: number }>(ctx, 'SELECT 1 AS n; SELECT 2 AS n', { db: 'db', statement: 1 })
+    const hit = await kvGet(ctx, 'a', ${KV})
+    const miss = await kvGet(ctx, 'nope', { ...${KV}, remote: true })
+    await kvPut(ctx, 'a', 'v 1', { ...${KV}, remote: true, metadata: { x: 1 } })
+    console.log(JSON.stringify({ rows, hit, miss: miss ?? null }))
+  },
+})
+`,
+    )
+  })
+
+  test('runs wrangler from the target with the account pinned; a missing key is undefined', async () => {
+    const r = await fx.kit(['data'], { env: { CLOUDFLARE_ACCOUNT_ID: 'deadbeefdeadbeefdeadbeefdeadbeef' } })
+    expect(r.stderr).toBe('')
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({
+      rows: [{ n: 2 }],
+      hit: { value: 'value-a', metadata: { v: 1 } },
+      miss: null,
+    })
+    expect(summary()).toEqual([
+      './apps/edge wrangler d1 execute infra-db --local --command SELECT 1 AS n; SELECT 2 AS n --json',
+      './apps/edge wrangler kv key list --binding KV --prefix a --local',
+      './apps/edge wrangler kv key get a --binding KV --local',
+      './apps/edge wrangler kv key list --binding KV --prefix nope --remote',
+      './apps/edge wrangler kv key put a v 1 --binding KV --metadata {"x":1} --remote',
+    ])
+    expect(accounts()).toEqual(Array(5).fill(EDGE_ID))
+  })
+
+  test('a failing wrangler throws a KitError with the redacted tail, exit 1', async () => {
+    fx.fail('wrangler', 1, 'line1\nline2\nline3\nline4')
+    const r = await fx.kit(['data'])
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('wrangler d1 execute on infra-db failed (exit 1)')
+    expect(r.stderr).toContain('line4')
+    expect(r.stderr).not.toContain('line1')
   })
 })
