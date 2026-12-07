@@ -336,6 +336,13 @@ codegen: {
   command into `codegen.run`, list the generated files in `outputs`, and drop the workflow's
   `git diff --exit-code` step. Keep the file only with `override: true` when it does more than run the
   generator (it can call `ctx.builtin('codegen')`).
+- `codegen.run` must use the same argv as the repo's types script: the `wrangler types` header embeds
+  its arguments, so a different command writes a different header.
+- `wrangler types` output differs between machines when wrangler reads `.dev.vars` (else `.env*`)
+  beside the wrangler config for the secret names in `Env`. It does not when the wrangler config
+  declares `secrets` (`secrets.required`) or the command passes `--env-file <committed file>`.
+  When a drifted file has a wrangler header and neither is set, `kit codegen --check` says so.
+  The `(hash: …)` in the header is a hash of the generated types, so there is nothing to ignore.
 
 ## `affected`
 
