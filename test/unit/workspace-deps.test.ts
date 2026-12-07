@@ -38,8 +38,11 @@ describe('workspaceDependencyDirs', () => {
     expect(workspaceDependencyDirs(tmp, 'apps/api')).toEqual(['packages/core', 'packages/ui'])
     expect(workspaceDependencyDirs(tmp, 'apps/peer')).toEqual(['packages/core', 'packages/ui'])
   })
-  test('a registry version is not a workspace dependency', () => {
-    expect(workspaceDependencyDirs(tmp, 'apps/loose')).toEqual([])
+  test('a plain version spec on a workspace package name is a workspace dependency', () => {
+    expect(workspaceDependencyDirs(tmp, 'apps/loose')).toEqual(['packages/ui', 'packages/core'])
+  })
+  test('a name that is no workspace package is not', () => {
+    expect(workspaceDependencyDirs(tmp, 'apps/web')).not.toContain('react')
   })
   test('link: specs count', () => {
     expect(workspaceDependencyDirs(tmp, 'apps/linked')).toEqual(['libs/shared'])
@@ -57,8 +60,22 @@ describe('workspaceDependencyDirs', () => {
       rmSync(bare, { recursive: true, force: true })
     }
   })
-  test('workspaces as { packages }', () => {
-    write('package.json', { name: 'root', workspaces: { packages: ['apps/*', 'packages/*'] } })
-    expect(workspaceDependencyDirs(tmp, 'apps/web')).toEqual(['packages/ui', 'packages/core'])
+  test('workspaces as { packages }, and ** never scans node_modules', () => {
+    const other = mkdtempSync(join(tmpdir(), 'kit-wsdeps-obj-'))
+    try {
+      const put = (rel: string, data: object) => {
+        mkdirSync(join(other, rel), { recursive: true })
+        writeFileSync(join(other, rel, 'package.json'), JSON.stringify(data))
+      }
+      put('.', { name: 'root', workspaces: { packages: ['libs/**'] } })
+      writeFileSync(join(other, 'bun.lock'), '')
+      put('libs/app', { name: 'app', dependencies: { lib: '*', ghost: '*' } })
+      put('libs/lib', { name: 'lib' })
+      // A package.json in node_modules is not a workspace package, even when a ** pattern reaches it.
+      put('libs/lib/node_modules/ghost', { name: 'ghost' })
+      expect(workspaceDependencyDirs(other, 'libs/app')).toEqual(['libs/lib'])
+    } finally {
+      rmSync(other, { recursive: true, force: true })
+    }
   })
 })

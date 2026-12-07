@@ -20,7 +20,7 @@ import { kitArgv, shell } from './proc'
 import { gradleCommand, gradleScopedTasks, HOST_TEST_TASK } from './gradle-plan'
 import { releaseAndroidModule, resolveModule } from './module'
 import { KIT_PACKAGE } from './kitref'
-import { workspaceDependencyDirs } from './workspace-deps'
+import { targetPaths, workspaceCovers as covers, workspaceFilesOf } from './workspace-deps'
 
 /**
  * Targets and kinds (PLAN §6.4). A kind maps verbs to default commands; any verb on any target can
@@ -295,19 +295,7 @@ function bin(c: Ctx, dir: string, pm: PackageManager, ...args: string[]): Planne
 const SCRIPT_VERBS: readonly Verb[] = ['lint', 'format', 'typecheck', 'test']
 
 /** `workspace.<verb>` is set: the repo-wide command runs the verb for every target. */
-function workspaceCovers(c: Ctx, verb: Verb): boolean {
-  const value = c.config.workspace?.[verb]
-  if (value === undefined || value === false) return false
-  // `{ run, files }` is a tool for some files, not for every target.
-  return !workspaceFilesOf(value)
-}
-
-type WorkspaceValue = NonNullable<NonNullable<KitConfig['workspace']>[Verb]>
-
-/** `files` of a `{ run, files }` workspace value. */
-function workspaceFilesOf(value: WorkspaceValue): string[] | undefined {
-  return typeof value === 'object' && !Array.isArray(value) ? value.files : undefined
-}
+const workspaceCovers = (c: Ctx, verb: Verb): boolean => covers(c.config, verb)
 
 /** Default commands of a kind for a verb. `undefined` when the kind has none. */
 function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): PlannedCommand[] | undefined {
@@ -562,30 +550,6 @@ export function matchesPaths(root: string, paths: string[], file: string): boole
   return included(root, paths, file) && !excluded.some((p) => matchesPath(root, p, file))
 }
 
-const derivedDirs = new WeakMap<TargetConfig, { root: string; dirs: string[] }>()
-
-/**
- * The target's `paths` plus the workspace packages it depends on (`affected.dependencies`, on by
- * default): derived dirs act as hand-written entries. Nothing is derived for the built-in `kit`
- * target or a target at the repo root, whose selection `paths` alone decides.
- */
-function ownedPaths(
-  root: string,
-  config: KitConfig | undefined,
-  t: Pick<TargetConfig, 'dir' | 'paths'>,
-): string[] {
-  const own = t.paths ?? []
-  const key = t as TargetConfig
-  if (!config || config.affected?.dependencies === false || isKitTarget(key)) return own
-  if (relative(root, resolve(root, t.dir)) === '') return own
-  let cached = derivedDirs.get(key)
-  if (cached?.root !== root) {
-    cached = { root, dirs: workspaceDependencyDirs(root, t.dir) }
-    derivedDirs.set(key, cached)
-  }
-  return cached.dirs.length ? [...own, ...cached.dirs] : own
-}
-
 /**
  * Whether the target claims `file`: under its `dir` or matched by a positive `paths` entry. A file
  * it claims and then excludes with a `!entry` does not affect it, but is not unowned either.
@@ -596,7 +560,8 @@ function claims(root: string, config: KitConfig, t: TargetConfig, file: string):
   if (isKitTarget(t)) return kitTargetOwns(file)
   if (pathsOnly(root, t)) return included(root, t.paths ?? [], file)
   return (
-    under(relative(root, resolve(root, t.dir)), file) || included(root, ownedPaths(root, config, t), file)
+    under(relative(root, resolve(root, t.dir)), file) ||
+    included(root, targetPaths(root, config, t, false).claim, file)
   )
 }
 
@@ -614,11 +579,11 @@ export function touches(
   root: string,
   t: Pick<TargetConfig, 'dir' | 'paths'>,
   files: string[],
-  config?: KitConfig,
+  config: KitConfig,
 ): boolean {
   const dir = relative(root, resolve(root, t.dir))
   const own = !pathsOnly(root, t)
-  const paths = ownedPaths(root, config, t)
+  const paths = targetPaths(root, config, t, isKitTarget(t as TargetConfig)).select
   return files.some((f) => !f.startsWith('../') && ((own && under(dir, f)) || matchesPaths(root, paths, f)))
 }
 
@@ -639,7 +604,9 @@ export function affectedTargets(root: string, config: KitConfig, files: string[]
   // A root target without `paths` takes every change, the ones outside the kit root included.
   const hit = (t: TargetConfig) =>
     (orphan && t.affected?.unclaimed !== false) || touches(root, t, files, config)
-  return all.filter(([, t]) => hit(t) || rootTarget(t)).map(([n]) => n)
+  // The kit pin entry is no change of its own: it alone selects no root target.
+  const real = files.some((f) => f !== KIT_PACKAGE)
+  return all.filter(([, t]) => (rootTarget(t) ? real : hit(t))).map(([n]) => n)
 }
 
 /**
@@ -658,7 +625,11 @@ export function planVerbs(
   const groups: PlannedGroup[] = []
   const affected = opts.affected && new Set(affectedTargets(root, config, opts.affected))
   // The workspace runs whenever anything changed (or was staged).
-  if (sel.workspace && !(opts.staged && !opts.staged.length) && !(opts.affected && !opts.affected.length)) {
+  if (
+    sel.workspace &&
+    !(opts.staged && !opts.staged.length) &&
+    !(opts.affected && !opts.affected.some((f) => f !== KIT_PACKAGE))
+  ) {
     const commands: PlannedCommand[] = []
     if (verbs.some((v) => PREPARES.includes(v))) commands.push(...workspaceCommands(c, 'prepare'))
     // prepare runs even with no workspace verb command: target steps need the codegen too.

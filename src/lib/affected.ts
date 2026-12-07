@@ -90,6 +90,10 @@ const PIN_FILES = [
 ]
 const PIN_PATHS = [...PIN_FILES, ...PIN_FILES.map((f) => `.kit/${f}`)]
 
+/** Some target lists the `@jordond/kit` entry: only then does a pin change add it to the changed files. */
+const listsKitEntry = (config: KitConfig): boolean =>
+  Object.values(config.targets).some((t) => (t.paths ?? []).includes(KIT_PACKAGE))
+
 /** A changed line (`+`/`-`, diff headers excluded) names the kit package. */
 const namesKit = (lines: string[]): boolean => lines.some((l) => l.includes(KIT_PACKAGE))
 
@@ -181,7 +185,9 @@ export async function resolveChanges(
       }
     }
     const files = [...dropIgnored(root, config, changed.files)]
-    if (await gitPinChanged(root, changed.fork, changed.files)) files.push(KIT_PACKAGE)
+    if (listsKitEntry(config) && (await gitPinChanged(root, changed.fork, changed.files))) {
+      files.push(KIT_PACKAGE)
+    }
     return { base: changed.base, baseSha, source: 'git', files }
   }
 
@@ -216,7 +222,7 @@ export async function resolveChanges(
           PIN_PATHS.includes(rel(name)) &&
           (patch === undefined || namesKit(patch.split('\n').filter((l) => /^[+-]/.test(l)))),
       )
-      if (pin) files.push(KIT_PACKAGE)
+      if (pin && listsKitEntry(config)) files.push(KIT_PACKAGE)
       return { base: apiBase, baseSha, source: 'github-api', files }
     }
     return {

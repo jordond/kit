@@ -372,22 +372,32 @@ affected: {
 },
 ```
 
-| Field          | Type     | Meaning                                                                                                                            |
-| -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ignore`       | string[] | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed                        |
-| `dependencies` | boolean  | Default `true`: the workspace packages a target depends on count as its `paths`. `false` selects by `dir` and written `paths` only |
+| Field          | Type                 | Meaning                                                                                                                                                         |
+| -------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ignore`       | string[]             | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed                                                     |
+| `dependencies` | `boolean \| 'claim'` | Default `true`: a change in a workspace package a target depends on also selects it, never fewer targets. `'claim'`: only dependents are selected. `false`: off |
 
 - Without `ignore`, a changed file no target claims (workflow, lockfile, `kit.config.ts`) affects every
   target. List what should not: docs, agent files, workflows that build nothing.
 - `--staged` ignores the list: pre-commit lint and format still see every staged file.
 
-Workspace dependencies: for a target below the repo root, kit reads the `workspaces` of its install root
-and follows `workspace:` specs (`dependencies`, `devDependencies`, `optionalDependencies`,
-`peerDependencies`) and `link:`, `file:` and relative specs, transitively. Each package dir found acts as a
-`paths` entry of that target, `--staged` included, and a `!` entry in `paths` still excludes from it. A
-change in a workspace package dir no target claimed used to select every target; it now selects the
-packages' dependents. Set `affected: { dependencies: false }` to go back. Nothing is derived for a target
-at the repo root or for the built-in `kit` target. `pnpm-workspace.yaml` is not read.
+**Workspace dependencies.** For a target below the repo root, kit reads the `workspaces` of its install
+root and finds the workspace packages it depends on: a dependency counts when its name is a workspace
+package, whatever the version spec (`workspace:*`, `*`, a range), and `link:`, `file:` and relative specs
+count too, transitively. `affected.dependencies` says what to do with them:
+
+- `true` (default): a change in a dependency dir also selects the target (`--staged` included, and targets
+  with `affected: { unclaimed: false }`). It is additive: the dir stays unclaimed, so a change there still
+  selects every target as before. No config selects fewer targets than without the feature.
+- `'claim'`: the dirs also count as claimed (like hand-written `paths`), so a change in a package selects
+  only its dependents instead of every target. A package that the install root's own package.json depends
+  on stays unclaimed (every target may reach it through the root), and so does one no target depends on.
+  Blind spots: relative imports into a package, tsconfig `extends`, bundler aliases and `pnpm-workspace.yaml`
+  are not seen; list those packages in `paths`. A target left out here is not tested in CI.
+- `false`: off; selection uses `dir` and written `paths` only.
+
+A `!` entry in `paths` still excludes from derived dirs. Nothing is derived for a target at the repo root
+or for the built-in `kit` target.
 
 A target at the repo root (`dir: '.'`) with at least one positive `paths` entry claims and is affected by
 those paths only, plus any file no target claims, as for every target. Without `paths` it stays affected by
@@ -405,7 +415,7 @@ When a change to the kit pin itself must run such a target, list the entry `@jor
 kit adds that entry to the changed files when a line naming `@jordond/kit` changed in the root or
 `.kit/` `package.json` or lockfile (bun.lock, bun.lockb, pnpm-lock.yaml, yarn.lock, package-lock.json);
 a changed `bun.lockb`, or a file the GitHub compare API gives no patch for, counts as changed. Only targets
-listing the entry are selected by it, and it never counts as an unclaimed file. `--staged` never has it.
+listing the entry are selected by it, and it never counts as an unclaimed file. A config where no target lists it is unaffected: the entry is added only when one does. It alone never runs the workspace commands or selects a root target. `--staged` never has it.
 
 ```ts
 targets: {

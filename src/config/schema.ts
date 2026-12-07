@@ -361,10 +361,12 @@ export const configSchema = z
         /** Dirs or globs as in `targets.<name>.paths`, with `!` exclusions. */
         ignore: z.array(z.string().min(1)).default([]),
         /**
-         * Workspace packages a target depends on (`workspace:`, `link:`) count as its `paths`. `false`
-         * selects a target by its `dir` and written `paths` only.
+         * Workspace packages a target depends on (by name, whatever the version spec, or `link:`, `file:`,
+         * relative). `true` (default): a change there also selects the dependents; nothing is selected
+         * less than without it. `'claim'`: the packages also count as claimed, so only dependents are
+         * selected, not every target. `false`: off.
          */
-        dependencies: z.boolean().default(true),
+        dependencies: z.union([z.boolean(), z.literal('claim')]).default(true),
       })
       .strict()
       .optional(),

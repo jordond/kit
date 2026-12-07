@@ -26,10 +26,12 @@ A glob that matches a directory (`packages/*`) claims everything under it, and a
 `paths: ['packages/shared', '!**/*.md']`. Exclusions apply after the other entries and never to `dir`;
 a file a target claims and then excludes is ignored (it does not count as unclaimed).
 
-The workspace packages a target depends on (`workspace:` and `link:` specs, transitively) count as its
-`paths` automatically, so a change under `packages/shared` selects the targets that use it, not every
-target. Set `affected: { dependencies: false }` in `kit.config.ts` to select by `dir` and `paths` only; see
-[CONFIG](CONFIG.md#affected).
+The workspace packages a target depends on (by package name, whatever the version spec, or `link:` and
+relative specs; transitively) also select it: a change under `packages/shared` selects its dependents, for
+`--staged` too and for targets with `unclaimed: false`. This default never narrows: the dir stays
+unclaimed, so such a change still selects every target as before. `affected: { dependencies: 'claim' }`
+narrows it to the dependents (relative imports and tsconfig `extends` into a package are not seen: list
+those in `paths`), and `false` turns it off; see [CONFIG](CONFIG.md#affected).
 
 When HEAD is the default base itself with a clean tree (a push build of `main`), there is nothing to
 compare: every target runs, with a warning, and `--json` adds `reason: "head-is-base"`. Pass

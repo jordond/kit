@@ -154,7 +154,7 @@ describe('affected', () => {
     expect(names(['docs/README.md'], c)).toEqual(['api', 'web', 'ui'])
     expect(planVerbs(root, c, ['lint'], { affected: ['packages/shared/README.md'] })).toEqual([])
     // A target with only exclusions does not claim the rest of the repo.
-    expect(touches(root, c.targets.web!, ['bun.lock', 'apps/api/a.ts'])).toBe(false)
+    expect(touches(root, c.targets.web!, ['bun.lock', 'apps/api/a.ts'], c)).toBe(false)
     // Exclusions never apply to the target's own dir.
     expect(names(['apps/api/README.md'], c)).toEqual(['api'])
   })
@@ -165,7 +165,7 @@ describe('affected', () => {
       name: 'x',
       targets: { root: { kind: 'custom', dir: '.' }, any: { kind: 'vite', dir: 'a', paths: ['**'] } },
     })
-    expect(touches(root, c.targets.any!, ['../x.ts'])).toBe(false)
+    expect(touches(root, c.targets.any!, ['../x.ts'], c)).toBe(false)
     expect(names(['../x.ts'], c)).toEqual(['root', 'any'])
   })
   test('a file no target owns (lockfile, CI, root config) affects every target', () => {
@@ -186,10 +186,10 @@ describe('affected', () => {
   })
   test('touches: dir or paths; no files touch nothing', () => {
     const t = shared.targets.api!
-    expect(touches(root, t, ['apps/api/a.ts'])).toBe(true)
-    expect(touches(root, t, ['packages/shared/x.ts'])).toBe(true)
-    expect(touches(root, t, ['packages/other/x.ts'])).toBe(false)
-    expect(touches(root, t, [])).toBe(false)
+    expect(touches(root, t, ['apps/api/a.ts'], shared)).toBe(true)
+    expect(touches(root, t, ['packages/shared/x.ts'], shared)).toBe(true)
+    expect(touches(root, t, ['packages/other/x.ts'], shared)).toBe(false)
+    expect(touches(root, t, [], shared)).toBe(false)
   })
   test('staged: paths select the target too; the file list the tools get is unchanged', () => {
     const c = configSchema.parse({
@@ -412,52 +412,84 @@ describe('affected: workspace dependencies', () => {
     mkdirSync(join(tmp, rel), { recursive: true })
     writeFileSync(join(tmp, rel, 'package.json'), JSON.stringify(data))
   }
-  put('.', { name: 'root', workspaces: ['apps/*', 'packages/*', '!packages/hidden'] })
+  put('.', {
+    name: 'root',
+    workspaces: ['apps/*', 'packages/*', '!packages/hidden'],
+    dependencies: { '@x/rootdep': '*' },
+  })
   writeFileSync(join(tmp, 'bun.lock'), '')
-  put('apps/web', { name: 'web', dependencies: { '@x/ui': 'workspace:*' } })
-  put('apps/api', { name: 'api', devDependencies: { '@x/db': 'workspace:*' } })
+  put('apps/web', { name: 'web', dependencies: { '@x/ui': 'workspace:*', '@x/rootdep': '*' } })
+  put('apps/api', { name: 'api', devDependencies: { '@x/db': '*' } })
   put('packages/ui', { name: '@x/ui', dependencies: { '@x/core': 'workspace:*' } })
   put('packages/core', { name: '@x/core', dependencies: { '@x/ui': 'workspace:*' } })
   put('packages/db', { name: '@x/db' })
+  put('packages/rootdep', { name: '@x/rootdep' })
   put('packages/hidden', { name: '@x/hidden' })
-  const make = (extra: object = {}, web: object = {}) =>
+  const make = (affected: unknown, extra: object = {}, web: object = {}) =>
     configSchema.parse({
       name: 'x',
-      ...extra,
+      ...(affected === undefined ? {} : { affected: { dependencies: affected } }),
       targets: {
-        web: { kind: 'astro', dir: 'apps/web', ...web },
-        api: { kind: 'worker', dir: 'apps/api' },
+        web: { kind: 'astro', dir: 'apps/web', ...web, ...extra },
+        api: { kind: 'worker', dir: 'apps/api', ...extra },
       },
     })
-  const names = (files: string[], c = make()) => affectedTargets(tmp, c, files)
+  const names = (files: string[], c = make(undefined)) => affectedTargets(tmp, c, files)
+  const strict = { affected: { unclaimed: false } }
 
-  test('a dependency dir selects its dependents only, transitively, through a cycle', () => {
-    expect(names(['packages/ui/a.ts'])).toEqual(['web'])
-    expect(names(['packages/core/a.ts'])).toEqual(['web'])
-    expect(names(['packages/db/a.ts'])).toEqual(['api'])
+  test('default: selects exactly what it selected without the feature when no target opts out', () => {
+    for (const f of [
+      'packages/ui/a.ts',
+      'packages/db/a.ts',
+      'packages/rootdep/a.ts',
+      'packages/hidden/a.ts',
+    ]) {
+      expect(names([f])).toEqual(names([f], make(false)))
+      expect(names([f])).toEqual(['web', 'api'])
+    }
   })
-  test('a package nothing depends on still selects every target', () => {
-    expect(names(['packages/hidden/a.ts'])).toEqual(['web', 'api'])
+  test('default: a dependency selects its dependents for unclaimed: false targets, whatever the spec', () => {
+    const c = make(undefined, strict)
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
+    expect(names(['packages/core/a.ts'], c)).toEqual(['web'])
+    // `"@x/db": "*"` is a workspace link too.
+    expect(names(['packages/db/a.ts'], c)).toEqual(['api'])
+    expect(names(['packages/hidden/a.ts'], c)).toEqual([])
+    expect(names(['packages/ui/a.ts'], make(false, strict))).toEqual([])
   })
-  test('affected.dependencies: false restores selection by dir and paths', () => {
-    const c = make({ affected: { dependencies: false } })
-    expect(names(['packages/ui/a.ts'], c)).toEqual(['web', 'api'])
+  test("'claim': only dependents are selected, through a cycle and a plain version spec", () => {
+    const c = make('claim')
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
+    expect(names(['packages/core/a.ts'], c)).toEqual(['web'])
+    expect(names(['packages/db/a.ts'], c)).toEqual(['api'])
   })
-  test('a ! entry in paths still excludes a derived dir', () => {
-    const c = make({}, { paths: ['!packages/core'] })
+  test("'claim': a package nothing depends on, or the root manifest depends on, selects every target", () => {
+    const c = make('claim')
+    expect(names(['packages/hidden/a.ts'], c)).toEqual(['web', 'api'])
+    expect(names(['packages/rootdep/a.ts'], c)).toEqual(['web', 'api'])
+  })
+  test("'claim': a ! entry in paths still excludes a derived dir", () => {
+    const c = make('claim', {}, { paths: ['!packages/core'] })
     expect(names(['packages/core/a.ts'], c)).toEqual([])
     expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
   })
-  test('--staged selects by derived dirs too', () => {
-    const c = make()
-    const web = c.targets.web!
-    expect(touches(tmp, web, ['packages/ui/a.ts'], c)).toBe(true)
-    expect(touches(tmp, web, ['packages/db/a.ts'], c)).toBe(false)
-    expect(touches(tmp, web, ['packages/ui/a.ts'])).toBe(false)
+  test('false is off', () => {
+    expect(names(['packages/ui/a.ts'], make(false))).toEqual(['web', 'api'])
+    expect(names(['packages/ui/a.ts'], make(false, strict))).toEqual([])
+  })
+  test('--staged selects by derived dirs in every mode but false', () => {
+    for (const mode of [undefined, 'claim'] as const) {
+      const c = make(mode)
+      expect(touches(tmp, c.targets.web!, ['packages/ui/a.ts'], c)).toBe(true)
+      expect(touches(tmp, c.targets.web!, ['packages/db/a.ts'], c)).toBe(false)
+    }
+    const off = make(false)
+    expect(touches(tmp, off.targets.web!, ['packages/ui/a.ts'], off)).toBe(false)
   })
   test('a target at the repo root derives nothing', () => {
     const c = configSchema.parse({
       name: 'x',
+      affected: { dependencies: 'claim' },
       targets: { all: { kind: 'custom', dir: '.' }, web: { kind: 'astro', dir: 'apps/web' } },
     })
     expect(names(['packages/ui/a.ts'], c)).toEqual(['all', 'web'])

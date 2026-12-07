@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configSchema } from '../../src/config/schema'
 import { COMPARE_FILE_LIMIT, dropIgnored, eventBase, resolveChanges } from '../../src/lib/affected'
-import { affectedTargets, touches } from '../../src/lib/targets'
+import { affectedTargets, planVerbs, touches } from '../../src/lib/targets'
 
 const dirs: string[] = []
 const scratch = () => {
@@ -44,7 +44,7 @@ describe('affected.ignore', () => {
     expect(dropIgnored('/r', parse({}), ['a.md'])).toEqual(['a.md'])
   })
   test('--staged is not filtered: touches takes the raw files', () => {
-    expect(touches('/r', config.targets.client!, ['apps/client/README.md'])).toBe(true)
+    expect(touches('/r', config.targets.client!, ['apps/client/README.md'], config)).toBe(true)
   })
 })
 
@@ -99,10 +99,11 @@ describe('root target with paths', () => {
     expect(bad(['mobile']).success).toBe(true)
   })
   test('touches (--staged) uses the same rule', () => {
-    const t = two(['mobile/**']).targets.app!
-    expect(touches('/r', t, ['mobile/a.kt'])).toBe(true)
-    expect(touches('/r', t, ['admin/a.ts'])).toBe(false)
-    expect(touches('/r', two().targets.app!, ['admin/a.ts'])).toBe(true)
+    const c = two(['mobile/**'])
+    const t = c.targets.app!
+    expect(touches('/r', t, ['mobile/a.kt'], c)).toBe(true)
+    expect(touches('/r', t, ['admin/a.ts'], c)).toBe(false)
+    expect(touches('/r', two().targets.app!, ['admin/a.ts'], two())).toBe(true)
   })
 })
 
@@ -331,6 +332,35 @@ describe('the kit pin as a changed entry', () => {
     writeFileSync(join(e, 'sub/package.json'), pinned('^9.0.0'))
     expect((await run(e)).files).toEqual(['sub/package.json'])
   })
+  test('without the entry in any paths a pin change adds nothing, ignored or not', async () => {
+    for (const ignore of [[], ['package.json']]) {
+      const plain = parse({
+        affected: { ignore },
+        targets: { app: { kind: 'vite', dir: 'app' } },
+      })
+      const d = repo()
+      writeFileSync(join(d, 'package.json'), pinned('^0.2.0'))
+      const r = await resolveChanges(d, plain, 'HEAD', { env: {} })
+      expect(r.files).toEqual(ignore.length ? [] : ['package.json'])
+    }
+  })
+  test('the entry alone selects its target, not the workspace or a root target', async () => {
+    const c = parse({
+      affected: { ignore: ['package.json'] },
+      targets: {
+        app: { kind: 'vite', dir: 'app', paths: ['@jordond/kit'] },
+        all: { kind: 'custom', dir: '.' },
+        site: { kind: 'vite', dir: 'site' },
+      },
+    })
+    const d = repo()
+    writeFileSync(join(d, 'package.json'), pinned('^0.2.0'))
+    const r = await resolveChanges(d, c, 'HEAD', { env: {} })
+    expect(r.files).toEqual(['@jordond/kit'])
+    expect(affectedTargets(d, c, r.files!)).toEqual(['app'])
+    const groups = planVerbs(d, c, ['lint'], { affected: r.files })
+    expect(groups.map((g) => g.title)).not.toContain('workspace')
+  })
   test('the entry selects only targets listing it and is never unclaimed', () => {
     const c = parse({
       targets: {
@@ -342,7 +372,7 @@ describe('the kit pin as a changed entry', () => {
     expect(affectedTargets('/r', c, ['package.json', '@jordond/kit'])).toEqual(['app', 'site'])
     expect(affectedTargets('/r', c, ['site/a.ts', '@jordond/kit'])).toEqual(['app', 'site'])
     expect(affectedTargets('/r', c, ['site/a.ts'])).toEqual(['site'])
-    expect(touches('/r', c.targets.site!, ['@jordond/kit'])).toBe(false)
+    expect(touches('/r', c.targets.site!, ['@jordond/kit'], c)).toBe(false)
   })
 
   describe('compare API', () => {
