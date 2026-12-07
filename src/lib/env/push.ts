@@ -40,6 +40,8 @@ export interface Destination {
   name: string
   /** GitHub environment the keys belong to; unset for a worker and the repo level. */
   environment?: string
+  /** Wrangler environment (`wrangler --env`) a worker's keys belong to; unset is the default one. */
+  workerEnv?: string
   keys: string[]
   /** Keys in `keys` that may have no value: skipped with a note, not as an empty one. */
   optional?: string[]
@@ -75,6 +77,8 @@ export interface PushOutcome {
   destination: string
   /** GitHub environment, when the secret is an environment's. */
   environment?: string
+  /** Wrangler environment, when the secret was pushed to a named one. */
+  workerEnv?: string
   key: string
   status: PushStatus
   /** Redacted child output on failure. */
@@ -131,7 +135,12 @@ export async function executePush(
   for (const plan of plans) {
     const destination = plan.destination.name
     const environment = plan.destination.environment
-    const base = { destination, ...(environment ? { environment } : {}) }
+    const workerEnv = plan.destination.workerEnv
+    const base = {
+      destination,
+      ...(environment ? { environment } : {}),
+      ...(workerEnv ? { workerEnv } : {}),
+    }
     for (const { key, status } of plan.items) {
       if (!pushable(status)) {
         out.push({ ...base, key, status: status as 'skipped-empty' | 'skipped-optional' | 'list-failed' })
@@ -164,7 +173,13 @@ async function capture(
 }
 
 /** A worker target's secrets via wrangler, run from the target's dir. */
-export function workerDestination(root: string, config: KitConfig, target: string): Destination {
+export function workerDestination(
+  root: string,
+  config: KitConfig,
+  target: string,
+  workerEnv?: string,
+): Destination {
+  const envArgs = workerEnv ? ['--env', workerEnv] : []
   if (!config.env?.workerSecrets?.[target]) {
     const known = Object.keys(config.env?.workerSecrets ?? {})
     throw new KitError(
@@ -176,16 +191,17 @@ export function workerDestination(root: string, config: KitConfig, target: strin
   const secrets = workerSecrets(config, target)
   return {
     name: target,
+    ...(workerEnv ? { workerEnv } : {}),
     keys: secrets.map((s) => s.name),
     optional: secrets.filter((s) => s.optional).map((s) => s.name),
     async list() {
-      const w = wrangler(root, config, target, 'secret', 'list', '--format', 'json')
+      const w = wrangler(root, config, target, 'secret', 'list', '--format', 'json', ...envArgs)
       const r = await capture(w.cmd, w.cwd)
       if (r.code !== 0) return { ok: false, names: [], error: firstLine(r.stderr || r.stdout) }
       return { ok: true, names: parseSecretNames(r.stdout) }
     },
     put(key, value) {
-      return wranglerSecretPut(wrangler(root, config, target, 'secret', 'put', key), value)
+      return wranglerSecretPut(wrangler(root, config, target, 'secret', 'put', key, ...envArgs), value)
     },
   }
 }

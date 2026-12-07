@@ -106,6 +106,20 @@ The app's own build values (an api address, a crash-report DSN, store keys) are 
 `mobile-distribute.yml` the `APP_DOTENV` secret: the same lines, written to `.env` before kit runs. A
 `release.preflight` module can stop a release when one is missing.
 
+A build that reads files rendered from `.env` (an `app-env.properties`, a `google-services.json`) lists
+the `kit env sync` that makes them in `release.before`: those kit commands run first among the
+preflight steps (after the tree, branch, version and tool checks), once per `kit release mobile`:
+
+```ts
+release: {
+  before: ['env sync app-env.properties apps/android/google-services.json']
+}
+```
+
+Each entry is a kit command without the `kit` prefix, split on spaces: no quotes (config rejects them). Name the paths: a bare `env sync` validates every schema key, which a CI `.env` made of `APP_DOTENV`
+alone does not hold. The files must be gitignored: a `before` step that leaves uncommitted files stops the
+release (exit 4). `release promote`, `rollout` and `release.services` do not run it.
+
 Build `APP_DOTENV` from `.env` with a bundle, and put it in the environments the release jobs run in;
 `kit env push --github` then sets it with the release secrets (`'@release'` stands for them):
 

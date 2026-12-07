@@ -126,6 +126,7 @@ export default defineCommand({
       if (props) {
         ctx.log.success(`wrote ${props.rel}${props.gitignored ? ' and added it to .gitignore' : ''}`)
       }
+      if (github) for (const l of setup.skippedLines(config, names)) ctx.log.warn(l)
       if (push.pushed.length) ctx.log.success(`set GitHub Actions secrets: ${push.pushed.join(', ')}`)
       if (password) {
         // The one time the password is printed. Written raw: nothing here redacts it.
@@ -150,7 +151,7 @@ export default defineCommand({
       if (playMissing) {
         ctx.log.dim('PLAY_SERVICE_ACCOUNT_BASE64 not set; add it with --play-json <service-account.json>')
       }
-      if (!github) ctx.log.dim(setup.githubSkipped(decision))
+      if (!github) ctx.log.dim(setup.githubSkippedLine(decision))
     }
     setup.assertPushed(push)
   },

@@ -206,7 +206,11 @@ export function implicitSchema(config: KitConfig): EnvSchema {
 export function referencedKeys(config: KitConfig): string[] {
   const env = config.env ?? {}
   return [
-    ...Object.values(env.outputs ?? {}).flatMap((o) => [...(o.pick ?? []), ...Object.values(o.rename ?? {})]),
+    ...Object.values(env.outputs ?? {}).flatMap((o) => [
+      ...(o.base64 ? [o.base64] : []),
+      ...(o.pick ?? []),
+      ...Object.values(o.rename ?? {}),
+    ]),
     ...allWorkerSecrets(config).map((s) => s.name),
     ...githubSourceKeys(config),
   ]
