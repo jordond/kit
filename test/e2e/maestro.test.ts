@@ -80,6 +80,58 @@ describe('kit qa', () => {
     expect(png('maestro/output/android-qa')).toHaveLength(2)
   })
 
+  describe('--record', () => {
+    const recordingAdb = `echo "adb $*" >> "$KIT_TEST_LOG"
+if [ "$1" = devices ]; then printf 'List of devices attached\\n${PIXEL}\\n'; fi
+case "$*" in
+  *"emu screenrecord start"*) for a; do last=$a; done; echo video > "$last"; echo OK ;;
+esac
+exit 0`
+
+    test('android: start, then each stage, then stop; the stage reports its file', async () => {
+      setup()
+      f.script('adb', recordingAdb)
+      const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec', '--json'], { env: env() })
+      expect(r.code).toBe(0)
+      const order = acts()
+        .filter((l) => l.includes('screenrecord') || l.startsWith('maestro '))
+        .map((l) => (l.startsWith('maestro ') ? 'maestro' : l.includes('start') ? 'start' : 'stop'))
+      expect(order).toEqual(['start', 'maestro', 'stop', 'start', 'maestro', 'stop'])
+      const doc = JSON.parse(r.stdout)
+      expect(doc.stages.map((s: { recording: string }) => s.recording)).toEqual([
+        'rec/qa.webm',
+        'rec/qa-2.webm',
+      ])
+      expect(existsSync(join(f.dir, 'rec/qa.webm'))).toBe(true)
+      expect(r.stderr).toContain('rec/qa.webm')
+    })
+
+    test('a failing stage still stops its recording', async () => {
+      setup()
+      f.script('adb', recordingAdb)
+      const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec'], {
+        env: { ...env(), KIT_FAIL_TAGS: 'smoke' },
+      })
+      expect(r.code).toBe(1)
+      expect(log().filter((l) => l.includes('screenrecord start'))).toHaveLength(1)
+      expect(log().filter((l) => l.includes('screenrecord stop'))).toHaveLength(1)
+    })
+
+    test('--dry-run plans the record command and starts nothing', async () => {
+      setup()
+      f.script('adb', recordingAdb)
+      const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec', '--dry-run', '--json'], {
+        env: env(),
+      })
+      expect(r.code).toBe(0)
+      const plan = JSON.parse(r.stdout).plan as string[][]
+      expect(plan.some((c) => c.join(' ').includes('emu screenrecord start --fps 60 --bit-rate 25M'))).toBe(
+        true,
+      )
+      expect(log().some((l) => l.includes('screenrecord'))).toBe(false)
+    })
+  })
+
   test('--no-build with no build to install is a precondition failure and builds nothing', async () => {
     setup()
     const r = await f.kit(['qa', 'android', '--no-build', '--no-fixture'], { env: env() })

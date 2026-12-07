@@ -66,16 +66,17 @@ export default defineCommand({
 
 `@jordond/kit` exports what repo commands otherwise copy into a `_lib` folder:
 
-| Export                                       | Does                                                                                                                                                 |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireProject(ctx)`                        | `{ root, config }`, both defined, or exit 3 when kit runs outside a repo                                                                             |
-| `requireTools(command, tools)`               | Exit 4 listing every tool missing from PATH, with one `brew install …, or apt install …` hint                                                        |
-| `runCapture(cmd, { separate: true })`        | `{ code, stdout, stderr }`: nothing printed, the two outputs kept apart. Without `separate`: `{ code, stdout }`, stderr shown                        |
-| `runOrThrow(cmd, { separate: true })`        | `{ stdout, stderr }`, or a `ProcError` whose message is the command line, the exit code and what the child wrote to stderr                           |
-| `kitArgv(...argv)`                           | The command line that runs this same kit again with `argv`                                                                                           |
-| `confirmTyped({ target, word, … })`          | Shows `target`, then has the person type `word` before a write                                                                                       |
-| `checkWorkerSecrets(ctx, targets?, { env })` | What `kit env check --workers` finds, per target: `{ status, missing, optionalMissing, error? }`, from `wrangler secret list` on the deployed Worker |
-| `run`, `runQuiet`, `runLines`, `runSteps`…   | Children with inherited, merged or line-by-line output; step trees                                                                                   |
+| Export                                            | Does                                                                                                                                                 |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireProject(ctx)`                             | `{ root, config }`, both defined, or exit 3 when kit runs outside a repo                                                                             |
+| `requireTools(command, tools)`                    | Exit 4 listing every tool missing from PATH, with one `brew install …, or apt install …` hint                                                        |
+| `runCapture(cmd, { separate: true })`             | `{ code, stdout, stderr }`: nothing printed, the two outputs kept apart. Without `separate`: `{ code, stdout }`, stderr shown                        |
+| `runOrThrow(cmd, { separate: true })`             | `{ stdout, stderr }`, or a `ProcError` whose message is the command line, the exit code and what the child wrote to stderr                           |
+| `kitArgv(...argv)`                                | The command line that runs this same kit again with `argv`                                                                                           |
+| `confirmTyped({ target, word, … })`               | Shows `target`, then has the person type `word` before a write                                                                                       |
+| `checkWorkerSecrets(ctx, targets?, { env })`      | What `kit env check --workers` finds, per target: `{ status, missing, optionalMissing, error? }`, from `wrangler secret list` on the deployed Worker |
+| `startScreenRecording(ctx, target, device, file)` | Records an emulator or simulator at native size into `file`; `{ file, stop(), cancel() }`. `recordingExt(target)` is `webm` or `mov`                 |
+| `run`, `runQuiet`, `runLines`, `runSteps`…        | Children with inherited, merged or line-by-line output; step trees                                                                                   |
 
 ```ts
 import { confirmTyped, defineCommand, kitArgv, requireProject, requireTools, runOrThrow } from '@jordond/kit'
