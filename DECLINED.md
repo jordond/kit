@@ -36,3 +36,7 @@ the repo has evidence the reason no longer holds.
 - **Custom pull request comments for previews** (screenshots, tables). `kit deploy --preview
   --comment` posts the URL and version; a richer comment, and one for a failed run, belongs to the
   workflow (a sticky-comment action, or `gh pr comment`), with the URL from `--json`.
+- **Build options for a kind's default command** (`--outdir` on a Worker's `wrangler deploy --dry-run`,
+  a narrower Gradle task). A target's `build` value is that option: set it to the command you want
+  (`build: 'bunx wrangler deploy --dry-run --outdir=dist'`). An override that differs from the default
+  on purpose is the setting working, not a gap.
