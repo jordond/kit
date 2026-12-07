@@ -85,12 +85,14 @@ describe('kit qa', () => {
 if [ "$1" = devices ]; then printf 'List of devices attached\\n${PIXEL}\\n'; fi
 case "$*" in
   *"emu screenrecord start"*) for a; do last=$a; done; echo video > "$last"; echo OK ;;
+  *"emu screenrecord stop"*) echo OK ;;
 esac
 exit 0`
 
     test('android: start, then each stage, then stop; the stage reports its file', async () => {
       setup()
       f.script('adb', recordingAdb)
+      f.script('ffprobe', 'exit 0')
       const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec', '--json'], { env: env() })
       expect(r.code).toBe(0)
       const order = acts()
@@ -103,23 +105,40 @@ exit 0`
         'rec/qa-2.webm',
       ])
       expect(existsSync(join(f.dir, 'rec/qa.webm'))).toBe(true)
-      expect(r.stderr).toContain('rec/qa.webm')
+      expect(r.stderr).toContain('recording rec/qa.webm')
+      expect(r.stderr).toContain('recording rec/qa-2.webm')
+      expect(acts().find((l) => l.includes('screenrecord start'))).toContain('--time-limit 180')
     })
 
     test('a failing stage still stops its recording', async () => {
       setup()
       f.script('adb', recordingAdb)
+      f.script('ffprobe', 'exit 0')
       const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec'], {
         env: { ...env(), KIT_FAIL_TAGS: 'smoke' },
       })
       expect(r.code).toBe(1)
+      expect(r.stderr).toContain('recording rec/qa.webm')
       expect(log().filter((l) => l.includes('screenrecord start'))).toHaveLength(1)
       expect(log().filter((l) => l.includes('screenrecord stop'))).toHaveLength(1)
+    })
+
+    test('a physical device is refused before the build', async () => {
+      setup()
+      f.script('adb', recordingAdb)
+      f.script('ffprobe', 'exit 0')
+      const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec', '--device', 'R5CT1234'], {
+        env: env(),
+      })
+      expect(r.code).toBe(4)
+      expect(r.stderr).toContain('physical device')
+      expect(log().some((l) => l.startsWith('gradlew'))).toBe(false)
     })
 
     test('--dry-run plans the record command and starts nothing', async () => {
       setup()
       f.script('adb', recordingAdb)
+      f.script('ffprobe', 'exit 0')
       const r = await f.kit(['qa', 'android', '--no-fixture', '--record', 'rec', '--dry-run', '--json'], {
         env: env(),
       })

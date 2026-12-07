@@ -103,13 +103,14 @@ export async function runSuiteCommand(ctx: KitContext, c: SuiteCommand): Promise
   const results = runs.map((r) => r.result)
   const failed = results.find((r) => !r.ok)
   if (ctx.flags.json) emitJson(many ? { target, ok: !failed, suites: results } : results[0])
+  // Failed stages keep their video too.
+  for (const file of results.flatMap((r) => r.stages.flatMap((s) => (s.recording ? [s.recording] : [])))) {
+    ctx.log.step(`recording ${file}`)
+  }
   if (failed) {
     ctx.log.error(failureSummary(failed), `Maestro output: ${failed.stages.at(-1)?.outputDir}`)
     process.exitCode = ExitCode.failed
     return
-  }
-  for (const file of results.flatMap((r) => r.stages.flatMap((s) => (s.recording ? [s.recording] : [])))) {
-    ctx.log.step(`recording${file}`)
   }
   ctx.log.success(successLine(c.command, results))
 }

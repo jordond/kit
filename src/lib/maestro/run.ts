@@ -11,7 +11,13 @@ import {
   quietCapture,
   resolveDevice,
 } from '../devices'
-import { recordCommand, recordingExt, startScreenRecording } from '../devices/record'
+import {
+  ANDROID_LIMIT_S,
+  recordCommand,
+  recordingExt,
+  requireRecordable,
+  startScreenRecording,
+} from '../devices/record'
 import { androidStatusBarCommands, iosStatusBarCommands, runStatusBarCommands } from '../devices/statusbar'
 import { loadFixture as defaultLoadFixture, type FixtureResult } from '../fixtures'
 import { ExitCode, KitError } from '../errors'
@@ -122,6 +128,8 @@ export interface StageResult {
   screenshots: string[]
   /** Repo-relative path of this stage's screen recording. */
   recording?: string
+  /** The emulator caps a recording at 180 s: this stage ran longer, so its video is cut short. */
+  recordingTruncated?: true
   /** Why a stage whose flows passed still failed. */
   error?: string
 }
@@ -203,6 +211,8 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
     requireFixtureDir(fixtureConfig(env.root, env.config), fixture)
   }
   let device = await suiteDevice(env, target, o.device, suite)
+  // Before the build, install and fixture: a physical device cannot record.
+  if (o.record && !dry) requireRecordable(target, device)
   if ((suite.posture || suite.orientation) && target !== 'android') {
     throw new KitError(
       `maestro suite "${suite.name}" sets a ${suite.posture ? 'posture' : 'orientation'}, which only an Android emulator takes`,
@@ -298,6 +308,14 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
       outputDir: out,
       screenshots: [],
       ...(recording ? { recording } : {}),
+      ...(recording && target === 'android' && performance.now() - started > ANDROID_LIMIT_S * 1000
+        ? { recordingTruncated: true as const }
+        : {}),
+    }
+    if (stage.recordingTruncated) {
+      env.log.warn(
+        `${tags.join(',')}: ran longer than the emulator's ${ANDROID_LIMIT_S}s recording limit, so ${recording} is cut short; split the suite`,
+      )
     }
     result.stages.push(stage)
     if (code !== 0) break

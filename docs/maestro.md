@@ -95,7 +95,7 @@ against `maestro.version` and that Java 17+ is there. `kit add maestro` writes a
 
 `kit qa <platform> --record <dir>` records the screen at native size while each stage runs, one file per
 stage: `<dir>/<suite>.<ext>`, then `<suite>-2.<ext>`, … (the same numbering as `--junit`). The Android
-emulator writes VP9 `.webm` (60 fps, 25 Mbit/s); an iOS or iPad simulator writes H.264 `.mov`. The recording
+emulator writes VP9 `.webm` (60 fps, 25 Mbit/s, at most 180 s per recording); an iOS or iPad simulator writes H.264 `.mov`. The recording
 is stopped whether the flows pass or fail, so a failed run keeps its video; `--json` lists each file as the
 stage's `recording`. A repo that wants one video per flow defines one suite per flow and runs them with
 `--suite a,b`, which shares one build. `kit shots` has no `--record`.
@@ -103,7 +103,10 @@ stage's `recording`. A repo that wants one video per flow defines one suite per 
 Maestro's own recording is 100 kbit/s, and `adb shell screenrecord` falls back to 720x1280 on many devices,
 so kit uses the emulator console (`adb emu screenrecord`) and `xcrun simctl io recordVideo`. That limits it
 to an emulator or simulator: a physical Android device is refused. The Android emulator records the display
-upright, so an app rotated by `orientation` is sideways in the file.
+upright, so an app rotated by `orientation` is sideways in the file. The emulator caps one recording at
+180 s (`--time-limit` defaults to and maxes at 180): a longer stage is cut short, kit warns naming the stage,
+and its `--json` stage has `recordingTruncated: true`. Split a long suite into shorter ones. The file for a
+stage is deleted before an Android recording starts, and a failed run keeps its video.
 
 App Store previews need fixed sizes and Google Play takes a YouTube link, so converting (for example with
 ffmpeg) is the repo's step. Also the repo's: start and stop marks inside a flow, tap injection, device
@@ -125,7 +128,9 @@ await rec.stop() // `rec.cancel()` on the way out of a failure
 ```
 
 `stop()` waits until the file is above 0 bytes and the same size on two polls 500 ms apart (30 s limit).
-That is a size-stable wait, not a check that the video decodes: verify a recording before publishing it.
+When `ffprobe` is on PATH it must also read the file, which is a stronger check; without it the wait is
+only size-stable and does not show the video decodes, so verify a recording before publishing it.
+`--verbose` says which check was used. `startScreenRecording` creates the file's parent dir.
 kit also ends a recording left running if it is interrupted.
 
 ## Maestro in CI

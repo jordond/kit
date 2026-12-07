@@ -1,7 +1,6 @@
 import { resolve } from 'node:path'
 import type { KitContext } from './cli/command'
 import type { KitConfigInput } from './config/schema'
-import type { DeviceTarget } from './lib/devices'
 import type { ScreenRecording } from './lib/devices/record'
 import type { WorkerCheck } from './lib/env/workers-check'
 
@@ -57,7 +56,7 @@ export async function checkWorkerSecrets(
  */
 export async function startScreenRecording(
   ctx: KitContext,
-  target: DeviceTarget,
+  target: 'ios' | 'ipad' | 'android',
   device: string,
   file: string,
 ): Promise<ScreenRecording> {
@@ -66,7 +65,8 @@ export async function startScreenRecording(
   const { root, config } = requireProject(ctx)
   return start({ root, config, flags: ctx.flags, log: ctx.log }, target, device, resolve(root, file))
 }
-export { recordingExt } from './lib/devices/record'
+export { recordingExt } from './lib/devices/recording-ext'
+export type { ScreenRecording } from './lib/devices/record'
 
 /** Typed identity helper for `kit.config.ts`. Validation happens when kit loads the file. */
 export function defineConfig(config: KitConfigInput): KitConfigInput {

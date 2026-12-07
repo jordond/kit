@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configSchema } from '../../src/config/schema'
 import type { DeviceEnv } from '../../src/lib/devices'
+import { mkdirSync } from 'node:fs'
 import { recordCommand, recordingExt, startScreenRecording } from '../../src/lib/devices/record'
 import { ExitCode, KitError } from '../../src/lib/errors'
 import { recordingPath } from '../../src/lib/maestro/run'
@@ -15,7 +16,18 @@ afterEach(() => {
 })
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
 
-const env = { root: dir, config: configSchema.parse({ name: 'X' }) } as unknown as DeviceEnv
+/** A stand-in `ffprobe` that reads any file: the fake recordings are not videos. */
+const probe = (bin: string): void => {
+  writeFileSync(join(bin, 'ffprobe'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(bin, 'ffprobe'), 0o755)
+}
+
+const env = {
+  root: dir,
+  config: configSchema.parse({ name: 'X' }),
+  flags: { verbose: false },
+  log: { step() {} },
+} as unknown as DeviceEnv
 
 describe('screen recording', () => {
   test('the container follows the platform', () => {
@@ -36,6 +48,8 @@ describe('screen recording', () => {
       '60',
       '--bit-rate',
       '25M',
+      '--time-limit',
+      '180',
       '/r/a.webm',
     ])
     expect(recordCommand(env, 'ipad', 'UDID', '/r/a.mov')).toEqual([
@@ -62,6 +76,54 @@ describe('screen recording', () => {
     expect((e as KitError).message).toContain('720x1280')
   })
 
+  test('android: removes a stale file, creates the dir, and a stop that is not OK fails and cancels', async () => {
+    const bin = mkdtempSync(join(dir, 'bin-'))
+    const calls = join(dir, 'adb.log')
+    writeFileSync(
+      join(bin, 'adb'),
+      `#!/bin/sh
+echo "$*" >> "${calls}"
+case "$*" in
+  *"screenrecord start"*) for a; do f=$a; done; [ -s "$f" ] && echo STALE >> "${calls}"; echo new > "$f"; echo OK ;;
+  *"screenrecord stop"*) echo "KO: not recording" ;;
+esac
+`,
+    )
+    chmodSync(join(bin, 'adb'), 0o755)
+    probe(bin)
+    process.env.PATH = `${bin}:${original}`
+    const file = join(dir, 'fresh', 'sub', 'a.webm')
+    mkdirSync(join(dir, 'fresh', 'sub'), { recursive: true })
+    writeFileSync(file, 'old video')
+    const rec = await startScreenRecording(env, 'android', 'emulator-5554', file)
+    await expect(rec.stop()).rejects.toThrow('KO: not recording')
+    const log = readFileSync(calls, 'utf8')
+    expect(log).not.toContain('STALE')
+    // stop failed once in end(), and the catch cancelled: two stop calls.
+    expect(log.match(/screenrecord stop/g)).toHaveLength(2)
+  })
+
+  test('helper creates a missing parent dir', async () => {
+    const bin = mkdtempSync(join(dir, 'bin-'))
+    writeFileSync(
+      join(bin, 'xcrun'),
+      `#!/bin/sh
+for a; do f=$a; done
+echo v > "$f"
+echo "Recording started" >&2
+trap 'exit 0' INT
+while true; do sleep 0.1; done
+`,
+    )
+    chmodSync(join(bin, 'xcrun'), 0o755)
+    probe(bin)
+    process.env.PATH = `${bin}:${original}`
+    const file = join(dir, 'newdir', 'x.mov')
+    const rec = await startScreenRecording(env, 'ios', 'UDID', file)
+    await rec.stop()
+    expect(existsSync(file)).toBe(true)
+  })
+
   test('stage files: <suite>.<ext>, then <suite>-2.<ext>', () => {
     expect(recordingPath('rec', 'qa', 'webm', 0)).toBe('rec/qa.webm')
     expect(recordingPath('rec', 'qa', 'webm', 1)).toBe('rec/qa-2.webm')
@@ -83,6 +145,7 @@ while true; do sleep 0.1; done
 `,
     )
     chmodSync(join(bin, 'xcrun'), 0o755)
+    probe(bin)
     process.env.PATH = `${bin}:${original}`
     const rec = await startScreenRecording(env, 'ios', 'UDID', file)
     expect(readFileSync(join(dir, 'xcrun.log'), 'utf8')).toContain(
@@ -96,6 +159,7 @@ while true; do sleep 0.1; done
     const bin = mkdtempSync(join(dir, 'bin-'))
     writeFileSync(join(bin, 'xcrun'), '#!/bin/sh\necho "no such device" >&2\nexit 1\n')
     chmodSync(join(bin, 'xcrun'), 0o755)
+    probe(bin)
     process.env.PATH = `${bin}:${original}`
     await expect(startScreenRecording(env, 'ios', 'UDID', join(dir, 'n.mov'))).rejects.toThrow(
       'no such device',
