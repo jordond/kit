@@ -332,14 +332,31 @@ describe('kotlin kind', () => {
       'shared',
     ])
   })
-  test('--release packages the android module; --apk is refused', () => {
+  test('--release packages the android module; --apk builds the release APK', () => {
     expect(targetCommands('/r', config, 'app', 'build', { release: 'aab' })![0]!.cmd).toEqual([
       './kotlin',
       'package',
       '-m',
       'androidApp',
     ])
-    expect(() => targetCommands('/r', config, 'app', 'build', { release: 'apk' })).toThrow('AAB only')
+    expect(targetCommands('/r', config, 'app', 'build', { release: 'apk' })![0]!.cmd).toEqual([
+      './kotlin',
+      'build',
+      '-m',
+      'androidApp',
+      '-p',
+      'android',
+      '-v',
+      'release',
+    ])
+    const bare = configSchema.parse({
+      name: 'X',
+      toolchain: { root: '.' },
+      targets: { app: { kind: 'kotlin', dir: '.' } },
+    })
+    expect(() => targetCommands('/r', bare, 'app', 'build', { release: 'apk' })).toThrow(
+      'release.android.module',
+    )
   })
   test('configured strings run through the shell', () => {
     const c = configSchema.parse({

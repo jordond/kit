@@ -36,6 +36,7 @@ import {
 import { appleCreds, keystoreCreds, onGitHubActions, playCreds, sentryCreds } from './creds'
 import { clampNotes, mobileTag, PLAY_NOTES_MAX, releaseNotes } from './notes'
 import { builtinPreflights } from './builtin-preflights'
+import { refuseLeftoverSigning } from './local-apk'
 import { loadPreflights } from './preflight'
 import { androidVersionDrift, iosVersionDrift, readVersion } from './version'
 
@@ -822,6 +823,7 @@ export function toolchainBuildStep(
       const rel = moduleYaml(requireModule(root, config, module))
       const path = join(root, rel)
       const before = readFileSync(path, 'utf8')
+      refuseLeftoverSigning(before, rel)
       const props = secretFile(
         'keystore.properties',
         keystoreProperties(

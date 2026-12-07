@@ -330,19 +330,15 @@ function kindDefault(c: Ctx, name: string, t: TargetConfig, verb: Verb): Planned
     case 'kotlin': {
       if (verb === 'build' && c.opts.release) {
         const module = releaseAndroidModule(c.root, c.config, 'toolchain')
-        if (c.opts.release === 'apk') {
-          throw new KitError(
-            'The Kotlin toolchain packages Android releases as an AAB only',
-            `Use \`kit build ${name} --release\``,
-            ExitCode.usage,
-          )
-        }
         if (!module) {
           throw new KitError(
             'A release build needs release.android.module in kit.config.ts',
             "e.g. release: { android: { module: 'mobile/android', packageName: '…' } }",
             ExitCode.config,
           )
+        }
+        if (c.opts.release === 'apk') {
+          return [kotlinCommand(c, t, ['build', '-m', module.name, '-p', 'android', '-v', 'release'])]
         }
         return [kotlinCommand(c, t, ['package', '-m', module.name])]
       }

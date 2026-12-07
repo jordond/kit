@@ -31,6 +31,8 @@ export interface VerbRun {
   kotlinEnv?: () => Record<string, string> | undefined
   /** Shown under a failure. */
   hint?: string
+  /** Extra fields of the final `--json` document; called after a run that succeeded, never for a dry run. */
+  json?: () => Record<string, unknown>
 }
 
 /** What `--affected` resolved to. */
@@ -185,6 +187,7 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
       ms: Math.round(performance.now() - started),
       ...selection,
       ...(skipped.length ? { skipped } : {}),
+      ...(code === 0 ? v.json?.() : {}),
       steps: results.map((r) => ({
         target: r.group,
         title: r.title,

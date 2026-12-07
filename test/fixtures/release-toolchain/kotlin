@@ -12,6 +12,26 @@ const metaPath = "androidApp/assets/sentry-debug-meta.properties"
 const meta = fs.existsSync(metaPath) ? fs.readFileSync(metaPath, "utf8") : null
 console.log(JSON.stringify({ argv: process.argv.slice(1), yaml, props, meta }))' -- "$@" >> "${KIT_TEST_LOG:-/dev/null}"
 if [ -f .kotlin-fail ]; then echo "e: compilation failed"; exit 1; fi
+if [ "$1" = build ]; then
+  case "$*" in
+    *release*)
+      # KIT_TEST_APK: v1 (default, META-INF cert), v2 (signing block only), unsigned (by content),
+      # unsigned-name (app-release-unsigned.apk), none (writes nothing).
+      bun -e 'const fs = require("fs")
+const mode = process.env.KIT_TEST_APK || "v1"
+if (mode === "none") process.exit(0)
+const dir = "build/tasks/_androidApp_buildAndroidRelease"
+fs.mkdirSync(dir, { recursive: true })
+const cd = (n) => { const b = Buffer.alloc(46 + n.length); b.writeUInt32LE(0x02014b50, 0); b.writeUInt16LE(n.length, 28); Buffer.from(n).copy(b, 46); return b }
+const end = (off, size) => { const b = Buffer.alloc(22); b.writeUInt32LE(0x06054b50, 0); b.writeUInt16LE(1, 10); b.writeUInt32LE(size, 12); b.writeUInt32LE(off, 16); return b }
+let out
+if (mode === "v2") { const magic = Buffer.from("APK Sig Block 42"); const c = cd("classes.dex"); out = Buffer.concat([magic, c, end(16, c.length)]) }
+else { const c = cd(mode === "v1" ? "META-INF/CERT.RSA" : "classes.dex"); out = Buffer.concat([c, end(0, c.length)]) }
+fs.writeFileSync(dir + "/" + (mode === "unsigned-name" ? "app-release-unsigned.apk" : "app-release.apk"), out)'
+      echo "Build successful"
+      ;;
+  esac
+fi
 if [ "$1" = package ]; then
   mkdir -p build/tasks/_androidApp_bundleAndroid
   echo aab > build/tasks/_androidApp_bundleAndroid/gradle-project-release.aab

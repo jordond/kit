@@ -21,6 +21,7 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
 | `kit release rollback <service> [--to <version-id>]`                                 | Worker services only: `wrangler rollback`; tags stay put (see [Cloudflare workers](cloudflare.md))                                                                                                                          |
 | `kit release certs [--add]`                                                          | match `appstore`, readonly; `--add` creates only what this app is missing (never nuke)                                                                                                                                      |
 | `kit release setup android\|ios`                                                     | Create and store the release secrets in `.env` and GitHub Actions (see [Release secrets setup](#release-secrets-setup))                                                                                                     |
+| `kit build <target> --apk`                                                           | A signed release APK, built locally: no store call, tag or bump (see [A local release APK](#a-local-release-apk))                                                                                                           |
 | `kit fastlane …`                                                                     | fastlane with kit's env and the ASC/Play key files                                                                                                                                                                          |
 | `kit release status [ios\|android]`                                                  | The TOML version and the latest build per store track (`--json`)                                                                                                                                                            |
 | `kit release promote <ios\|android> --from alpha\|beta --to beta\|prod`              | Move a build the store already has to a later track: no rebuild, no upload                                                                                                                                                  |
@@ -137,6 +138,34 @@ env: {
 
 When a workflow passes `APP_DOTENV` to `mobile-distribute.yml`, `kit env check` and `kit doctor` expect
 it in those environments.
+
+## A local release APK
+
+`kit build <target> --apk` builds a release APK on this machine and uploads nothing. It runs
+`<module>:assembleRelease` on a `gradle` target and `./kotlin build -m <module> -p android -v release` on a
+`kotlin` target. `kit gradle <module>:assembleRelease` is the same Gradle task; `kit build <target> --apk` is
+the command to use. It prints `release artifact: <path>`; `--json` adds `artifact`.
+
+- Signing. On `kotlin`, kit signs with the upload key from `ANDROID_KEYSTORE_BASE64`, `_ALIAS` and `_PASSWORD`
+  in `.env` (the key a release uses): it sets `signing` in `module.yaml` for the build and restores the file,
+  also on failure or Ctrl-C. With none of the three set and signing enabled in `module.yaml`, the module signs
+  with its own key; the output and `--json` (`signing: secrets|module`) say which. A `module.yaml` an earlier run left
+  patched is refused: `git checkout -- <path>`. On `gradle`, kit checks nothing: the `dev.jordond.kit.release`
+  plugin signs from `ANDROID_KEYSTORE_*` or `-Pkit.keystoreFile`, an app with its own or injected signing
+  signs with that key, and with none the plugin fails after compile (`kit.release: no signing config…`, exit 1).
+- No store call, tag, version bump, clean-tree or branch check; `release.preflight` and the other release
+  checks do not run.
+- Errors. Missing secrets (`Missing release secrets: …`, exit 3, nothing built) is `kotlin` only, when the
+  module has no signing of its own. An APK that is `*-unsigned.apk` or has no signature in its content (the v2/v3
+  signing block or a `META-INF` certificate) fails with exit 4. On `kotlin` an APK older than the run is not
+  taken: the build must have written one.
+- The version code is the build's own, never the store's: 1 with kit's Gradle plugin (pass
+  `-- -Pkit.versionCode=<n>` to change it); on the toolchain its default applies unless `module.yaml` sets one.
+- Gradle output under a flavour (`apk/<flavor>/release`) is not scanned. With split ABIs the newest APK is reported.
+- An APK signed with the upload key cannot update a build installed from Play (Play re-signs with the app
+  signing key): uninstall that first.
+- With `allowDebugFallback` the plugin signs with the debug key when no keystore is given.
+- Install it with `kit app install android --file <path>`, adding `--device <serial>` for a phone.
 
 ## Release secrets setup
 

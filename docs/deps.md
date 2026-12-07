@@ -170,7 +170,7 @@ before you go on.
 `github>jordond/kit//renovate/kotlin-toolchain` is a preset for a Kotlin toolchain app. It reads the
 wrapper's `kotlin_cli_version` (in `kotlin` and `kotlin.bat`) and the Maven coordinates written inline in
 a `module.yaml` (`- group:artifact:1.0`, `dependency: group:artifact:1.0`), and groups the toolchain
-into one PR (`kotlin toolchain`). `kit new` and the toolchain template extend it:
+into one PR (`kotlin toolchain`). the toolchain template extends it:
 
 ```json
 {

@@ -32,6 +32,7 @@ export default defineConfig({
 | `kit lint` / `kit format` | `spotlessCheck` / `spotlessApply` | `ktlint` / `ktlint -F` over `**/*.kt` and `**/*.kts`, skipping `build/` and git-ignored paths                                                                                                                  |
 | `kit test -m core -p jvm` | `:core:jvmTest`                   | `./kotlin test -m core -p jvm`                                                                                                                                                                                 |
 | `kit build <t> --release` | `<project path>:bundleRelease`    | `./kotlin package -m <module name>` (AAB only)                                                                                                                                                                 |
+| `kit build <t> --apk`     | `<project path>:assembleRelease`  | `./kotlin build -m <module name> -p android -v release` (signed, local)                                                                                                                                        |
 | passthrough               | `kit gradle …`                    | `kit kotlin …`                                                                                                                                                                                                 |
 | `kit init`                | `gradle.init` tasks               | `toolchain.init` (default `./kotlin --version`, which downloads the toolchain)                                                                                                                                 |
 | `kit doctor`              | java, Android SDK, catalog keys   | the wrapper and its pinned `kotlin_cli_version`, and ktlint; no java or SDK needed                                                                                                                             |
@@ -70,7 +71,7 @@ directory holding the Xcode project. See [Modules](CONFIG.md#modules) for statin
 `kit release android` runs `./kotlin package -m <module name>`. The toolchain takes no build
 properties, so kit writes `versionName`, `versionCode` and `signing` (a `keystore.properties` in kit's
 0600 temp dir, built from the `ANDROID_KEYSTORE_*` secrets) into the module's `module.yaml` for the build and
-restores the file afterwards, also on failure or Ctrl-C. `kit release setup android` commits
+restores the file afterwards, also on failure or Ctrl-C. `kit build <target> --apk` makes the same temporary `signing` edit (and no other) for a local signed APK. `kit release setup android` commits
 `signing` with `propertiesFile: ./keystore.properties` and writes that file for the local keystore. `release.android.gates` tasks are `./kotlin`
 arguments (`test -m shared`). `kit version bump` also rewrites `settings.android.versionName` in the app's
 `module.yaml`, and releases and `kit doctor` fail if it differs from the TOML. There is no `BuildConstants.IS_INTERNAL`:
