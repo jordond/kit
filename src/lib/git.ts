@@ -148,6 +148,8 @@ export interface Changed {
    * starts with `../`.
    */
   files: string[]
+  /** The commit HEAD forked from `base`: what the changed files are measured against. */
+  fork: string
   /** HEAD is the fork point itself: nothing was committed since the base (the default branch, a new branch). */
   headIsBase: boolean
 }
@@ -177,7 +179,17 @@ export async function changedFiles(cwd = '.', base?: string): Promise<Changed | 
   const files = new Set(
     lists.flatMap((out) => out.split('\0').filter(Boolean)).map((f) => posix.relative(prefix, f)),
   )
-  return { base: ref, files: [...files].sort(), headIsBase: head === fork }
+  return { base: ref, fork, files: [...files].sort(), headIsBase: head === fork }
+}
+
+/**
+ * The changed lines of `paths` (relative to `cwd`) between `rev` and the working tree: the `+` and
+ * `-` lines of a zero-context diff, without the `+++` and `---` file headers.
+ */
+export async function changedLines(cwd: string, rev: string, paths: string[]): Promise<string[]> {
+  if (!paths.length) return []
+  const out = await read(['diff', '-U0', '--no-color', rev, '--', ...paths], cwd)
+  return out.split('\n').filter((l) => /^[+-]/.test(l) && !l.startsWith('+++') && !l.startsWith('---'))
 }
 
 // changelog

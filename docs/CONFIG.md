@@ -383,12 +383,18 @@ positive `paths` entry, so `unclaimed: false` there is a config error. kit's own
 too: `kit.config.ts`, the kit pin (`package.json`, or `.kit/package.json`) and its lockfile no longer
 select such a target, so list them in its `paths` when a change to them must run it.
 
+When a change to the kit pin itself must run such a target, list the entry `@jordond/kit` in its `paths`.
+kit adds that entry to the changed files when a line naming `@jordond/kit` changed in the root or
+`.kit/` `package.json` or lockfile (bun.lock, bun.lockb, pnpm-lock.yaml, yarn.lock, package-lock.json);
+a changed `bun.lockb`, or a file the GitHub compare API gives no patch for, counts as changed. Only targets
+listing the entry are selected by it, and it never counts as an unclaimed file. `--staged` never has it.
+
 ```ts
 targets: {
   app: {
     kind: 'kotlin',
     dir: '.',
-    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml', '.kit/kit.config.ts'],
+    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml', '.kit/kit.config.ts', '@jordond/kit'],
     affected: { unclaimed: false }, // a README or docs change never selects the app
   },
   admin: { kind: 'vite', dir: 'admin' },

@@ -153,7 +153,7 @@ group('changedFiles (--affected)', () => {
   })
 
   test('nothing changed on the base itself', async () => {
-    expect(await changedFiles(dir)).toEqual({ base: 'main', files: [], headIsBase: true })
+    expect(await changedFiles(dir)).toMatchObject({ base: 'main', files: [], headIsBase: true })
   })
 
   test('commits on the branch plus staged, unstaged, untracked and deleted files', async () => {
@@ -171,7 +171,7 @@ group('changedFiles (--affected)', () => {
     writeFileSync(join(dir, 'a.txt'), 'unstaged edit')
     writeFileSync(join(dir, 'untracked é.txt'), 'new')
     rmSync(join(dir, 'gone.txt'))
-    expect(await changedFiles(dir)).toEqual({
+    expect(await changedFiles(dir)).toMatchObject({
       base: 'main',
       files: ['a.txt', 'gone.txt', 'staged.txt', 'sub/committed.txt', 'untracked é.txt'],
       headIsBase: false,
@@ -183,7 +183,11 @@ group('changedFiles (--affected)', () => {
     commit('b.txt', 'feat: second')
     mkdirSync(join(dir, 'build'))
     writeFileSync(join(dir, 'build/out.txt'), 'x')
-    expect(await changedFiles(dir, 'HEAD~1')).toEqual({ base: 'HEAD~1', files: ['b.txt'], headIsBase: false })
+    expect(await changedFiles(dir, 'HEAD~1')).toMatchObject({
+      base: 'HEAD~1',
+      files: ['b.txt'],
+      headIsBase: false,
+    })
   })
 
   test('a moved file lists its old and its new path, committed or only staged', async () => {
@@ -212,7 +216,7 @@ group('changedFiles (--affected)', () => {
     mkdirSync(join(dir, '.github'))
     writeFileSync(join(dir, '.github/ci.yml'), 'untracked')
     writeFileSync(join(dir, 'tools/other.txt'), 'untracked sibling')
-    expect(await changedFiles(join(dir, 'tools/kit'))).toEqual({
+    expect(await changedFiles(join(dir, 'tools/kit'))).toMatchObject({
       base: 'main',
       files: ['../../.github/ci.yml', '../../bun.lock', '../other.txt', 'apps/a.ts'],
       headIsBase: false,

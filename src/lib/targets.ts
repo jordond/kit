@@ -19,6 +19,7 @@ import { currentHost, type Host, type Skipped, dropUnrunnable } from './gradle-t
 import { kitArgv, shell } from './proc'
 import { gradleCommand, gradleScopedTasks, HOST_TEST_TASK } from './gradle-plan'
 import { releaseAndroidModule, resolveModule } from './module'
+import { KIT_PACKAGE } from './kitref'
 import { workspaceDependencyDirs } from './workspace-deps'
 
 /**
@@ -613,7 +614,7 @@ export function affectedTargets(root: string, config: KitConfig, files: string[]
   if (!files.length) return []
   const rootTarget = (t: TargetConfig) => relative(root, resolve(root, t.dir)) === '' && !pathsOnly(root, t)
   const owned = all.filter(([, t]) => !rootTarget(t))
-  const orphan = files.some((f) => !owned.some(([, t]) => claims(root, config, t, f)))
+  const orphan = files.some((f) => f !== KIT_PACKAGE && !owned.some(([, t]) => claims(root, config, t, f)))
   // A root target without `paths` takes every change, the ones outside the kit root included.
   const hit = (t: TargetConfig) =>
     (orphan && t.affected?.unclaimed !== false) || touches(root, t, files, config)

@@ -50,6 +50,10 @@ app: { kind: 'kotlin', dir: '.', paths: ['mobile/**', 'libs.versions.toml'], aff
 site: { kind: 'vite', dir: 'site' },
 ```
 
+A target with `unclaimed: false` can still follow the kit pin: list `@jordond/kit` in its `paths`, and a
+change to the pin lines in `package.json` or a lockfile (root or `.kit/`) selects it; see
+[CONFIG](CONFIG.md#affected).
+
 A changed file that no target claims (the root lockfile, `kit.config.ts`, `.kit/package.json`, CI
 workflows) affects every target, and the workspace commands run whenever anything changed. Nothing changed exits 0. Unlike
 `--staged`, tools get no file list: `--affected` only picks targets, and the two can't be combined.
