@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fakeApk } from '../helpers/apk'
 import { type Fixture, fixture } from '../helpers/fixture'
 
 const BINS = ['prep', 'biome', 'tsc', 'fake-gradlew', 'vitest', 'vite', 'astro', 'wrangler']
@@ -88,7 +89,7 @@ describe('verbs', () => {
     const rel = 'apps/client/android/build/outputs/apk/release'
     const put = (name: string) => {
       mkdirSync(join(fx.dir, rel), { recursive: true })
-      writeFileSync(join(fx.dir, rel, name), 'apk')
+      writeFileSync(join(fx.dir, rel, name), fakeApk(name.includes('unsigned') ? 'unsigned' : 'v2'))
     }
 
     test('--json carries the artifact path', async () => {
@@ -96,6 +97,14 @@ describe('verbs', () => {
       const r = await fx.kit(['build', 'client', '--apk', '--json'])
       expect(r.code).toBe(0)
       expect(JSON.parse(r.stdout).artifact).toBe(`${rel}/app-release.apk`)
+    })
+
+    test('an APK with no signature in its content fails whatever its name', async () => {
+      put('app-release.apk')
+      writeFileSync(join(fx.dir, rel, 'app-release.apk'), fakeApk('unsigned'))
+      const r = await fx.kit(['build', 'client', '--apk'])
+      expect(r.code).not.toBe(0)
+      expect(r.stderr).toContain('The release APK is unsigned')
     })
 
     test('an unsigned APK fails', async () => {

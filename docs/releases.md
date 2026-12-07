@@ -124,18 +124,27 @@ it in those environments.
 
 ## A local release APK
 
-`kit build <target> --apk` builds a signed release APK on this machine and uploads nothing. It signs
-with the upload key from `ANDROID_KEYSTORE_BASE64`, `_ALIAS` and `_PASSWORD` in `.env`: the key a release
-uses. It runs `<module>:assembleRelease` on a `gradle` target and `./kotlin build -m <module> -p android -v release`
-on a `kotlin` target (kit sets `signing` in `module.yaml` for the build and restores it, also on failure or
-Ctrl-C). `kit gradle <module>:assembleRelease` is the same Gradle task; `kit build <target> --apk` is the
-command to use. It prints `release artifact: <path>`; `--json` adds `artifact`.
+`kit build <target> --apk` builds a release APK on this machine and uploads nothing. It runs
+`<module>:assembleRelease` on a `gradle` target and `./kotlin build -m <module> -p android -v release` on a
+`kotlin` target. `kit gradle <module>:assembleRelease` is the same Gradle task; `kit build <target> --apk` is
+the command to use. It prints `release artifact: <path>`; `--json` adds `artifact`.
 
-- No store call, tag, version bump, clean-tree or branch check.
-- Two errors: missing secrets (`Missing release secrets: …`, exit 3, nothing built), and an unsigned APK
-  (`The release APK is unsigned`: the app module lacks `dev.jordond.kit.release`; `kit release setup android` adds it).
+- Signing. On `kotlin`, kit signs with the upload key from `ANDROID_KEYSTORE_BASE64`, `_ALIAS` and `_PASSWORD`
+  in `.env` (the key a release uses): it sets `signing` in `module.yaml` for the build and restores the file,
+  also on failure or Ctrl-C. With none of the three set and signing enabled in `module.yaml`, the module signs
+  with its own key; the output and `--json` (`signing: secrets|module`) say which. A `module.yaml` an earlier run left
+  patched is refused: `git checkout -- <path>`. On `gradle`, kit checks nothing: the `dev.jordond.kit.release`
+  plugin signs from `ANDROID_KEYSTORE_*` or `-Pkit.keystoreFile`, an app with its own or injected signing
+  signs with that key, and with none the plugin fails after compile (`kit.release: no signing config…`, exit 1).
+- No store call, tag, version bump, clean-tree or branch check; `release.preflight` and the other release
+  checks do not run.
+- Errors. Missing secrets (`Missing release secrets: …`, exit 3, nothing built) is `kotlin` only, when the
+  module has no signing of its own. An APK that is `*-unsigned.apk` or has no signature in its content (the v2/v3
+  signing block or a `META-INF` certificate) fails with exit 4. On `kotlin` an APK older than the run is not
+  taken: the build must have written one.
 - The version code is the build's own, never the store's: 1 with kit's Gradle plugin (pass
-  `-- -Pkit.versionCode=<n>` to change it), the committed `module.yaml` value on the toolchain.
+  `-- -Pkit.versionCode=<n>` to change it); on the toolchain its default applies unless `module.yaml` sets one.
+- Gradle output under a flavour (`apk/<flavor>/release`) is not scanned. With split ABIs the newest APK is reported.
 - An APK signed with the upload key cannot update a build installed from Play (Play re-signs with the app
   signing key): uninstall that first.
 - With `allowDebugFallback` the plugin signs with the debug key when no keystore is given.

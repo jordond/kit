@@ -74,26 +74,38 @@ export default defineCommand({
     const { requireProject } = await import('../cli/command')
     const { root, config } = requireProject(ctx)
     const { copyReleaseArtifact, gradleReleaseArtifact } = await import('../lib/release-artifact')
-    const { signToolchainApk, toolchainApk } = await import('../lib/release/local-apk')
+    const local = await import('../lib/release/local-apk')
     const { toolchainRoot } = await import('../lib/toolchain')
-    const kind = releaseTarget ? config.targets[releaseTarget]?.kind : undefined
-    const signs = release === 'apk' && kind === 'kotlin'
+    const { verbSpec } = await import('../lib/targets')
+    const target = releaseTarget ? config.targets[releaseTarget] : undefined
+    const kind = target?.kind
+    // A `build: false` or `build.release` override is not the kind's release build: run it as before.
+    const spec = target ? verbSpec(target, 'build') : undefined
+    const custom = kind === 'kotlin' && (spec?.run === false || spec?.release !== undefined)
+    const signs = release === 'apk' && kind === 'kotlin' && !custom
+    const source = signs ? local.signingSource(root, config) : undefined
     if (signs && ctx.flags.dryRun && !ctx.flags.json) {
       ctx.log.dim(
-        'signs with ANDROID_KEYSTORE_*: module.yaml signing is set for the build and restored after',
+        source === 'module'
+          ? "signs with the module's own signing (settings.android.signing); module.yaml is not changed"
+          : 'signs with ANDROID_KEYSTORE_*: module.yaml signing is set for the build and restored after',
       )
     }
+    const started = Date.now()
+    type Found = { artifact?: string; artifactCopy?: string }
     /** Where the release artifact is, repo-relative; runs once per invocation (the Gradle copy is made here). */
-    let found: { artifact?: string; artifactCopy?: string } | undefined
-    const artifacts = (): { artifact?: string; artifactCopy?: string } => {
+    let found: Found | undefined
+    const artifacts = (): Found => {
       if (found) return found
-      let out: { artifact?: string; artifactCopy?: string } = {}
+      let out: Found = {}
+      if (custom) return (found = out)
       if (kind === 'kotlin') {
         if (release === 'apk') {
-          const artifact = toolchainApk(root, config)
+          const artifact = local.toolchainApk(root, config, started)
           if (!artifact) {
             throw new KitError(
-              `The build succeeded but left no .apk in ${join(toolchainRoot(root, config), 'build', 'tasks')}`,
+              `The build succeeded but no APK was written by it under ${join(toolchainRoot(root, config), 'build', 'tasks')}`,
+              'The toolchain may have found the build up to date; delete the task directory to force it',
             )
           }
           out = { artifact }
@@ -103,25 +115,36 @@ export default defineCommand({
         const artifactCopy = artifact ? copyReleaseArtifact(root, config, artifact, release) : undefined
         out = { ...(artifact ? { artifact } : {}), ...(artifactCopy ? { artifactCopy } : {}) }
       }
-      if (release === 'apk' && out.artifact?.endsWith('-unsigned.apk')) {
-        throw new KitError(
-          `The release APK is unsigned: ${out.artifact}`,
-          'Apply dev.jordond.kit.release to the app module (kit release setup android adds it) so the build signs from ANDROID_KEYSTORE_*',
-          ExitCode.precondition,
-        )
+      if (release === 'apk' && out.artifact) {
+        if (out.artifact.endsWith('-unsigned.apk') || !local.isSignedApk(join(root, out.artifact))) {
+          throw new KitError(
+            `The release APK is unsigned: ${out.artifact}`,
+            kind === 'kotlin'
+              ? 'The module signs only with settings.android.signing; set it, or set ANDROID_KEYSTORE_*'
+              : 'Apply dev.jordond.kit.release to the app module (kit release setup android adds it) so the build signs from ANDROID_KEYSTORE_*',
+            ExitCode.precondition,
+          )
+        }
       }
       return (found = out)
     }
     // Secrets are checked before module.yaml is touched; the restore runs on every exit path.
-    const restore = signs && !ctx.flags.dryRun ? signToolchainApk(root, config) : undefined
+    const signed = signs && !ctx.flags.dryRun ? local.signToolchainApk(root, config) : undefined
     try {
+      if (signed && !ctx.flags.json) {
+        ctx.log.dim(
+          signed.signing === 'module'
+            ? "signing: the module's own settings.android.signing (no ANDROID_KEYSTORE_*)"
+            : 'signing: the upload key from ANDROID_KEYSTORE_*',
+        )
+      }
       await runVerb(ctx, {
         name: 'build',
         verbs: ['build'],
         targets: scope.targets,
         plan: { release, ...scope.plan },
         kotlinEnv: wantsUnsignedSimulator(scope.plan?.platforms) ? () => unsignedSimulatorEnv() : undefined,
-        json: artifacts,
+        json: custom ? undefined : () => ({ ...artifacts(), ...(signed ? { signing: signed.signing } : {}) }),
       })
       if (!ctx.flags.dryRun && !ctx.flags.json && !process.exitCode) {
         const { artifact, artifactCopy } = artifacts()
@@ -129,7 +152,7 @@ export default defineCommand({
         if (artifactCopy) ctx.log.info(`release artifact copy: ${artifactCopy}`)
       }
     } finally {
-      restore?.()
+      signed?.restore()
     }
   },
 })
