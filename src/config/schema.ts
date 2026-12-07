@@ -172,9 +172,26 @@ const target = z
   .strict()
 export type TargetConfig = z.output<typeof target>
 
+/**
+ * `workspace.lint` and `workspace.format`: a command, or `{ run, files }`. With `files` (dirs or
+ * globs as in `targets.<name>.paths`) the command is a tool for those files only: under `--staged` it
+ * gets the matching staged files (none = skipped), and targets' own package scripts still run.
+ */
+const workspaceFiles = z.union([
+  command,
+  z
+    .object({
+      run: z.union([z.string(), z.array(z.string())]),
+      files: z.array(z.string().min(1)).min(1).optional(),
+    })
+    .strict(),
+])
+
 const workspace = z
   .object({
     ...verbOverrides,
+    lint: workspaceFiles.optional(),
+    format: workspaceFiles.optional(),
     /** Commands run before lint, typecheck, test and build when the workspace runs (codegen). */
     prepare: command.optional(),
   })

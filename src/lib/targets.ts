@@ -297,7 +297,16 @@ const SCRIPT_VERBS: readonly Verb[] = ['lint', 'format', 'typecheck', 'test']
 /** `workspace.<verb>` is set: the repo-wide command runs the verb for every target. */
 function workspaceCovers(c: Ctx, verb: Verb): boolean {
   const value = c.config.workspace?.[verb]
-  return value !== undefined && value !== false
+  if (value === undefined || value === false) return false
+  // `{ run, files }` is a tool for some files, not for every target.
+  return !workspaceFilesOf(value)
+}
+
+type WorkspaceValue = NonNullable<NonNullable<KitConfig['workspace']>[Verb]>
+
+/** `files` of a `{ run, files }` workspace value. */
+function workspaceFilesOf(value: WorkspaceValue): string[] | undefined {
+  return typeof value === 'object' && !Array.isArray(value) ? value.files : undefined
 }
 
 /** Default commands of a kind for a verb. `undefined` when the kind has none. */
@@ -511,10 +520,16 @@ export function targetCommands(
 function workspaceCommands(c: Ctx, verb: Verb | 'prepare'): PlannedCommand[] {
   const value = c.config.workspace?.[verb]
   if (value === undefined || value === false) return []
-  if (verb === 'prepare') return list(value).map((s) => ({ title: s, cmd: shell(s), cwd: c.root }))
-  const staged = (verb === 'lint' || verb === 'format') && c.opts.staged ? c.opts.staged : []
+  const run = typeof value === 'object' && !Array.isArray(value) ? value.run : value
+  if (verb === 'prepare') return list(run).map((s) => ({ title: s, cmd: shell(s), cwd: c.root }))
+  const files = workspaceFilesOf(value)
+  let staged = (verb === 'lint' || verb === 'format') && c.opts.staged ? c.opts.staged : []
+  if (files && (verb === 'lint' || verb === 'format') && c.opts.staged) {
+    staged = staged.filter((f) => matchesPaths(c.root, files, f))
+    if (!staged.length) return []
+  }
   const withStaged: Ctx = { ...c, opts: { ...c.opts, extra: [...staged, ...(c.opts.extra ?? [])] } }
-  return fromValue(withStaged, value, c.root)
+  return fromValue(withStaged, run, c.root)
 }
 
 /** `file` (repo-relative) is `dir` or under it. An empty `dir` is the repo root: every file. */

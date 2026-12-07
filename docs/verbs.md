@@ -149,6 +149,11 @@ package script by default. When `workspace.<verb>` is set (and not `false`) that
 verb: the workspace command covers every target, so it does not run twice. A target's own value still
 runs. `gradle` and `kotlin` targets are unaffected.
 
+A workspace `lint` or `format` written `{ run, files }` ([CONFIG](CONFIG.md#workspace)) is a tool for some
+files, so it does not turn the scripts off: the targets' own scripts run as well, and a target the tool
+already covers needs `lint: false`. Under `--staged` it gets the staged files matching `files`, and is
+skipped when none match.
+
 ## Preview
 
 `kit preview <target>` serves one target's production build locally. It runs the target's `preview`

@@ -300,10 +300,10 @@ workspace: {
 },
 ```
 
-| Field                                                           | Type    | Meaning                                                                                  |
-| --------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command | Run for that verb, as a group named `workspace`                                          |
-| `prepare`                                                       | command | Run before `lint`, `typecheck`, `test` and `build` whenever the workspace runs (codegen) |
+| Field                                                           | Type    | Meaning                                                                                         |
+| --------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command | Run for that verb, as a group named `workspace`. `lint` and `format` also take `{ run, files }` |
+| `prepare`                                                       | command | Run before `lint`, `typecheck`, `test` and `build` whenever the workspace runs (codegen)        |
 
 The workspace runs when no target is named, when `workspace` is named (`kit lint workspace`), or when a
 named target is of kind `worker`, `vite`, `astro` or `custom`. With `--staged`, `lint` and `format` get
@@ -312,6 +312,18 @@ the staged files appended. With `--affected`, it runs whenever anything changed.
 A `workspace` verb command also replaces the package-script default of `worker`, `vite`, `astro` and
 `package` targets for that verb (see [Targets](#targets)): no `lint: false` per target is needed. Targets
 that set the verb themselves still run it.
+
+**`{ run, files }`.** `workspace.lint` and `workspace.format` also take `{ run, files }`, for a tool that
+covers some files (ktlint over Kotlin) rather than every target:
+`lint: { run: 'ktlint', files: ['**/*.kt', '!**/build/**'] }`. `run` is a string or list as above; `files`
+are dirs or globs as in a target's `paths`, `!` exclusions included.
+
+- With `--staged`, the command gets only the staged files that match `files` and is skipped when none do.
+  Without `--staged` it runs as written.
+- With `files` set, the command does not replace the package-script default: the targets' own `lint` or
+  `format` scripts run too. A whole-tree workspace tool plus per-target `lint` scripts therefore both run,
+  so set `lint: false` on a target the workspace tool already covers. A string value, or `{ run }` with no
+  `files`, keeps the rule above.
 
 ## `codegen`
 

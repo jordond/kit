@@ -499,3 +499,56 @@ describe('dev: watch and ready in the schema', () => {
     expect(r.success).toBe(false)
   })
 })
+
+describe('workspace lint and format with files', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'kit-wsfiles-'))
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+  mkdirSync(join(tmp, 'w'), { recursive: true })
+  writeFileSync(
+    join(tmp, 'w/package.json'),
+    JSON.stringify({ scripts: { lint: 'x', format: 'x', typecheck: 'x' } }),
+  )
+  const make = (workspace: object) =>
+    configSchema.parse({ name: 'x', workspace, targets: { w: { kind: 'vite', dir: 'w' } } })
+  const kt = { run: 'ktlint', files: ['**/*.kt'] }
+  const wsCmds = (c: ReturnType<typeof make>, verb: 'lint' | 'format', staged?: string[]) =>
+    planVerbs(tmp, c, [verb], { staged }).find((g) => g.title === 'workspace')?.commands ?? []
+
+  test('--staged passes only the matching files', () => {
+    const [cmd] = wsCmds(make({ lint: kt }), 'lint', ['a/X.kt', 'w/a.ts', 'b/Y.kt'])
+    expect(cmd!.cmd).toEqual(['sh', '-c', 'ktlint "$@"', 'sh', 'a/X.kt', 'b/Y.kt'])
+  })
+  test('--staged with no matching file skips the command', () => {
+    expect(wsCmds(make({ format: kt }), 'format', ['w/a.ts'])).toEqual([])
+  })
+  test('a root-level Foo.kt matches **/*.kt', () => {
+    const [cmd] = wsCmds(make({ lint: kt }), 'lint', ['Foo.kt'])
+    expect(cmd!.cmd.slice(-1)).toEqual(['Foo.kt'])
+  })
+  test('dirs and ! exclusions work in files', () => {
+    const c = make({ lint: { run: 'tool', files: ['src', '!src/gen'] } })
+    const [cmd] = wsCmds(c, 'lint', ['src/a.ts', 'src/gen/b.ts', 'other/c.ts'])
+    expect(cmd!.cmd.slice(-1)).toEqual(['src/a.ts'])
+  })
+  test('without --staged the command runs as written', () => {
+    const [cmd] = wsCmds(make({ lint: kt }), 'lint')
+    expect(cmd!.cmd).toEqual(['sh', '-c', 'ktlint'])
+  })
+  test('with files the targets keep their own scripts; the string form still silences them', () => {
+    expect(targetCommands(tmp, make({ format: kt }), 'w', 'format')![0]!.cmd).toEqual([
+      'bun',
+      'run',
+      'format',
+    ])
+    expect(targetCommands(tmp, make({ format: 'ktlint -F' }), 'w', 'format')).toBeUndefined()
+    // `{ run }` without `files` is the string form.
+    expect(targetCommands(tmp, make({ format: { run: 'ktlint -F' } }), 'w', 'format')).toBeUndefined()
+  })
+  test('the schema rejects an empty files list and unknown keys', () => {
+    const bad = (lint: unknown) => configSchema.safeParse({ name: 'x', workspace: { lint } }).success
+    expect(bad({ run: 'x', files: [] })).toBe(false)
+    expect(bad({ run: 'x', glob: ['a'] })).toBe(false)
+    expect(bad({ files: ['a'] })).toBe(false)
+    expect(bad({ run: ['a', 'b'], files: ['a'] })).toBe(true)
+  })
+})
