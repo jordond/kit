@@ -264,7 +264,7 @@ export function buildConfigPlan(
     .find((f) => existsSync(f))
   if (!settings || !readFileSync(settings, 'utf8').includes('dev.jordond.kit')) {
     notes.push(
-      `${settings ? relative(root, settings) : 'settings.gradle(.kts)'} does not resolve dev.jordond.kit plugins; add kit's pluginManagement block (see gradle/README.md in kit) or the build cannot find ${RELEASE_PLUGIN_ID}`,
+      `${settings ? relative(root, settings) : 'settings.gradle(.kts)'} does not resolve dev.jordond.kit plugins; add kit's pluginManagement block (see docs/gradle.md in kit) or the build cannot find ${RELEASE_PLUGIN_ID}`,
     )
   }
   return { notes, apply: { file, rel, content, what: 'apply the kit release plugin' } }

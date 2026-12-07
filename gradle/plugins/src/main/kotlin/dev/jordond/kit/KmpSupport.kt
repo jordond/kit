@@ -24,8 +24,13 @@ class KitTargets internal constructor(
 
     fun jvm() = KmpSupport.jvm(project)
 
-    /** JS for the browser. */
-    fun js() = KmpSupport.js(project)
+    /**
+     * JS: browser by default; `js(nodejs = true)` adds Node.js; `js(browser = false, nodejs = true)` is Node only.
+     */
+    fun js(
+        browser: Boolean = true,
+        nodejs: Boolean = false,
+    ) = KmpSupport.js(project, browser, nodejs)
 }
 
 /** `kit { ios { frameworkName = "Shared"; isStatic = true } }`. */
@@ -74,7 +79,7 @@ internal object KmpSupport {
             KitNamespaces.claim(project, namespace, PLUGIN)
             target.namespace = namespace
         }
-        target.compileSdk = catalog.requireInt(KitCatalog.SDK_COMPILE, "Android compileSdk")
+        kitCompileSdk(catalog, { target.compileSdk = it }, { target.compileSdk(it) })
         target.minSdk = catalog.requireInt(KitCatalog.SDK_MIN, "Android minSdk")
         target.compilerOptions.jvmTarget.set(jvmTarget(catalog))
     }
@@ -86,8 +91,16 @@ internal object KmpSupport {
         }
     }
 
-    fun js(project: Project) {
-        project.kotlinMultiplatform().js { browser() }
+    fun js(
+        project: Project,
+        browser: Boolean,
+        nodejs: Boolean,
+    ) {
+        if (!browser && !nodejs) throw GradleException("kit.$PLUGIN: js() needs browser or nodejs")
+        project.kotlinMultiplatform().js {
+            if (browser) browser()
+            if (nodejs) nodejs()
+        }
     }
 
     fun ios(

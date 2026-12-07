@@ -111,6 +111,7 @@ A repo adds its own commands, or wraps a built-in, with a file in `.kit/commands
 | [Maestro](docs/maestro.md)                           | `kit qa`, `kit shots`, suites, fixtures, the reusable QA workflow                                                               |
 | [In-app products](docs/iap.md)                       | `kit iap`: one product file synced to App Store Connect, Google Play and RevenueCat                                             |
 | [Store screenshots](docs/shots.md)                   | `kit shots export`, `pages`, `studio` and `migrate`                                                                             |
+| [Gradle plugins](docs/gradle.md)                     | The `dev.jordond.kit.*` plugins: settings snippet, catalog keys, `kit { }` options, adopting them                               |
 | [Releases](docs/releases.md)                         | Versions, `kit release`, promote, rollout, preflight checks, the store listing, the distribute workflow                         |
 | [Env](docs/env.md)                                   | The `.env` schema, `kit env`, `push` and `rotate`                                                                               |
 | [Cloudflare Workers](docs/cloudflare.md)             | Preview deploys, rollback, logs, D1                                                                                             |

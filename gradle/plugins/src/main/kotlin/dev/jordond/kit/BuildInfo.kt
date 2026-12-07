@@ -13,16 +13,17 @@ import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
-import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.inject.Inject
 
 /**
- * BuildInfo for a KMP module: `kitGenerateBuildInfo` writes `<package>.BuildConstants` into commonMain
- * (ported from brewd's GenerateBuildInfoTask; package and name configurable in `kit { buildInfo { } }`).
+ * BuildInfo for a KMP or Kotlin/JVM module: `kitGenerateBuildInfo` writes `<package>.BuildConstants` into
+ * commonMain (KMP) or main (JVM) (ported from brewd's GenerateBuildInfoTask; package and name configurable in `kit { buildInfo { } }`).
  *
- * - VERSION_NAME: Xcode's MARKETING_VERSION ?: -Pkit.versionName ?: catalog `app-android-version`
+ * - VERSION_NAME: Xcode's MARKETING_VERSION ?: -Pkit.versionName ?: catalog `app-android-version`;
+ *   with `kit { buildInfo { versionKey } }` only that catalog version
  * - VERSION_CODE: Xcode's CURRENT_PROJECT_VERSION ?: -Pkit.versionCode ?: 1
  * - IS_INTERNAL:  -Pkit.internal ?: env KIT_INTERNAL ("true"/"1") ?: false
  * - GIT_SHA:      `git rev-parse --short HEAD` ?: "unknown"
@@ -32,9 +33,12 @@ import javax.inject.Inject
  * All of these are execution-time inputs, never configuration inputs.
  */
 internal object BuildInfo {
+    private const val VERSION_KEY_WHY = "BuildInfo VERSION_NAME (kit { buildInfo { versionKey } })"
+
     fun register(
         project: Project,
         kit: KitExtension,
+        sourceSet: String,
     ) {
         val providers = project.providers
         val catalog = KitCatalog(project, KitReleasePlugin.PLUGIN)
@@ -59,21 +63,30 @@ internal object BuildInfo {
         val task =
             project.tasks.register("kitGenerateBuildInfo", KitGenerateBuildInfoTask::class.java) {
                 group = "kit"
-                description = "Generates BuildConstants (version, build number, internal flag, git SHA) into commonMain."
+                description = "Generates BuildConstants (version, build number, internal flag, git SHA)."
                 packageName.set(kit.buildInfo.packageName.orElse(providers.provider { appName?.let { "$it.core.platform" } }))
                 className.set(kit.buildInfo.className)
                 publicApi.set(kit.buildInfo.publicApi)
-                versionName.set(xcodeVersionName.orElse(KitVersions.versionName(project)))
+                versionName.set(
+                    kit.buildInfo.versionKey
+                        .map { catalog.require(it, VERSION_KEY_WHY) }
+                        .orElse(xcodeVersionName.orElse(providers.provider { KitVersions.versionName(project).get() })),
+                )
                 versionCode.set(xcodeVersionCode.orElse(KitVersions.versionCode(project)))
                 internalBuild.set(internalFlag)
                 gitSha.set(gitShaSource)
-                outputDir.set(project.layout.buildDirectory.dir("generated/kit/buildinfo/commonMain/kotlin"))
+                outputDir.set(project.layout.buildDirectory.dir("generated/kit/buildinfo/$sourceSet/kotlin"))
             }
 
-        project.extensions
-            .getByType(KotlinMultiplatformExtension::class.java)
+        // Validate only: a missing versionKey fails at configuration time. The value itself is wired lazily
+        // in the register action, so a module's own `versionName.set(...)` on the task still wins.
+        project.afterEvaluate {
+            kit.buildInfo.versionKey.orNull?.let { catalog.require(it, VERSION_KEY_WHY) }
+        }
+
+        (project.extensions.getByName("kotlin") as KotlinProjectExtension)
             .sourceSets
-            .named("commonMain")
+            .named(sourceSet)
             .configure { kotlin.srcDir(task.flatMap(KitGenerateBuildInfoTask::outputDir)) }
     }
 }

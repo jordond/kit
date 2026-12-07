@@ -45,8 +45,16 @@ internal class KitCatalog(
             ?: throw GradleException("kit.$plugin: catalog version '$key' must be an integer, got '$raw'")
     }
 
+    /** Like [requireInt], but null when the key is absent. */
+    fun optionalInt(key: String): Int? {
+        val raw = version(key) ?: return null
+        return raw.toIntOrNull()
+            ?: throw GradleException("kit.$plugin: catalog version '$key' must be an integer, got '$raw'")
+    }
+
     companion object Keys {
         const val SDK_COMPILE = "app-android-sdk-compile"
+        const val SDK_COMPILE_MINOR = "app-android-sdk-compileMinor"
         const val SDK_TARGET = "app-android-sdk-target"
         const val SDK_MIN = "app-android-sdk-min"
         const val JVM_TARGET = "app-jvm-target"

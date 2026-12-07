@@ -114,6 +114,8 @@ class Fixture(
             app-android-version = "1.2.3"
             app-ios-version = "1.2.3"
             ktlint = "1.8.0"
+            ${if (withB3) "app-android-sdk-compileMinor = \"1\"" else ""}
+            ${if (withB3) "api-server-version = \"7.8.9\"" else ""}
             """,
         )
         write(
@@ -138,7 +140,7 @@ class Fixture(
             }
             rootProject.name = "fixture"
             include(":shared", ":android")
-            ${if (withB3) "include(\":android:baseline\", \":server\")" else ""}
+            ${if (withB3) "include(\":android:baseline\", \":server\", \":jslib\")" else ""}
             """,
         )
         write(
@@ -174,6 +176,7 @@ class Fixture(
                 }
                 ios { frameworkName = "Shared" }
             }
+            $KMP_PROBE
             """,
         )
         write(
@@ -217,6 +220,7 @@ class Fixture(
             dependencies {
                 implementation(projects.shared) // typesafe accessors come from kit.settings
             }
+            $COMPILE_SDK_PROBE
             """,
         )
         write(
@@ -228,7 +232,10 @@ class Fixture(
             </manifest>
             """,
         )
-        if (withB3) writeB3()
+        if (withB3) {
+            writeB3()
+            writeJsLib()
+        }
     }
 
     private fun writeB3() {
@@ -239,6 +246,7 @@ class Fixture(
                 id("com.android.test")
                 id("dev.jordond.kit.android.baseline")
             }
+            $COMPILE_SDK_PROBE
             """,
         )
         write(
@@ -253,9 +261,15 @@ class Fixture(
             """
             plugins {
                 id("dev.jordond.kit.jvm.app")
+                id("dev.jordond.kit.release")
             }
             kit {
                 application("dev.kit.fixture.server.MainKt")
+                buildInfo {
+                    versionKey = "api-server-version"
+                    className = "Version"
+                    packageName = "dev.kit.fixture.server"
+                }
             }
             """,
         )
@@ -265,13 +279,35 @@ class Fixture(
             package dev.kit.fixture.server
 
             fun main() {
-                println("kit-server " + Runtime.version().feature())
+                println("kit-server " + Runtime.version().feature() + " " + Version.VERSION_NAME)
+            }
+            """,
+        )
+    }
+
+    private fun writeJsLib() {
+        write(
+            "jslib/build.gradle.kts",
+            """
+            plugins {
+                id("dev.jordond.kit.kmp.library")
+            }
+            kit {
+                targets {
+                    js(nodejs = true)
+                }
             }
             """,
         )
     }
 
     companion object {
+        const val COMPILE_SDK_PROBE =
+            """run { val sdk = android.compileSdk; val minor = android.compileSdkMinor; tasks.register("printCompileSdk") { doLast { println("kit-compileSdk=" + sdk + " minor=" + minor) } } }"""
+
+        /** The KMP android target has no public minor getter: read it from AGP's CompileSdkDelegate (test only). */
+        const val KMP_PROBE =
+            """run { val t = (kotlin as org.gradle.api.plugins.ExtensionAware).extensions.getByName("android"); val f0 = generateSequence<Class<*>>(t.javaClass) { it.superclass }.flatMap { c -> c.declaredFields.toList() }.first { it.name == "compileSdkDelegate" }; f0.isAccessible = true; val d = f0.get(t); val lines = listOf("kit-kmp compileSdk=" + d.javaClass.getMethod("getCompileSdk").invoke(d) + " minor=" + d.javaClass.getMethod("getCompileSdkMinor").invoke(d)); tasks.register("printCompileSdk") { doLast { lines.forEach { println(it) } } } }"""
         const val SPOTLESS = "8.10.4"
         const val BASELINE_PROFILE = "1.5.0"
     }

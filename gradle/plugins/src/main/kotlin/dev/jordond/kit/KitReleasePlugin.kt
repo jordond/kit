@@ -16,7 +16,8 @@ import org.gradle.api.provider.Provider
  *   _PASSWORD, resolved lazily (see ReleaseSigning.kt). Without one the release build fails, unless
  *   `kit { allowDebugFallback = true }`.
  *
- * On `org.jetbrains.kotlin.multiplatform`: generates `BuildConstants` into commonMain (BuildInfo.kt).
+ * On `org.jetbrains.kotlin.multiplatform` or `org.jetbrains.kotlin.jvm`: generates `BuildConstants` into
+ * commonMain or main (BuildInfo.kt).
  *
  * Gradle properties are wired as Providers, never read at configuration time, so changing them
  * re-evaluates on a configuration-cache hit instead of reconfiguring.
@@ -24,12 +25,15 @@ import org.gradle.api.provider.Provider
 class KitReleasePlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val kit = project.kitExtension()
-        project.requireOneOf(PLUGIN, PluginIds.ANDROID_APPLICATION, PluginIds.KOTLIN_MULTIPLATFORM)
+        project.requireOneOf(PLUGIN, PluginIds.ANDROID_APPLICATION, PluginIds.KOTLIN_MULTIPLATFORM, PluginIds.KOTLIN_JVM)
         project.pluginManager.withPlugin(PluginIds.ANDROID_APPLICATION) {
             configureAndroid(project, kit)
         }
         project.pluginManager.withPlugin(PluginIds.KOTLIN_MULTIPLATFORM) {
-            BuildInfo.register(project, kit)
+            BuildInfo.register(project, kit, "commonMain")
+        }
+        project.pluginManager.withPlugin(PluginIds.KOTLIN_JVM) {
+            BuildInfo.register(project, kit, "main")
         }
     }
 

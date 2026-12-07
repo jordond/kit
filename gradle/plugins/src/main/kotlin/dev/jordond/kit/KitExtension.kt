@@ -10,7 +10,7 @@ import javax.inject.Inject
 
 /**
  * The per-module `kit { }` block, shared by every kit project plugin. Each plugin reads only its own
- * options (see gradle/README.md). Signatures here never mention AGP, KGP or Compose types: those live
+ * options (see docs/gradle.md). Signatures here never mention AGP, KGP or Compose types: those live
  * in the method bodies of the helpers they call, so a project without one of them still loads this class.
  */
 abstract class KitExtension
@@ -23,14 +23,14 @@ abstract class KitExtension
         /** Sign release builds with the debug key when no keystore is configured, instead of failing. */
         abstract val allowDebugFallback: Property<Boolean>
 
-        /** Where and how `BuildConstants` is generated into commonMain. */
+        /** Where and how `BuildConstants` is generated (commonMain of a KMP module, main of a Kotlin/JVM module). */
         val buildInfo: KitBuildInfoSpec = project.objects.newInstance(KitBuildInfoSpec::class.java)
 
         fun buildInfo(action: Action<KitBuildInfoSpec>) = action.execute(buildInfo)
 
         // --- kmp.library ---------------------------------------------------------------------------
 
-        /** Declares the KMP targets: `targets { android(); ios(); jvm(); js() }`. */
+        /** Declares the KMP targets: `targets { android(); ios(); jvm(); js(browser, nodejs) }`. */
         fun targets(action: Action<KitTargets>) = action.execute(KitTargets(project, ios))
 
         /** Extra opt-ins on top of kit's shared set, for every source set. */
@@ -132,6 +132,12 @@ abstract class KitBuildInfoSpec {
 
     /** Generate it `public` instead of `internal` (default false). */
     abstract val publicApi: Property<Boolean>
+
+    /**
+     * Catalog version key for VERSION_NAME instead of the app version (`app-android-version`, Xcode,
+     * `-Pkit.versionName`), for a module versioned on its own (a server, a worker).
+     */
+    abstract val versionKey: Property<String>
 
     init {
         className.convention("BuildConstants")
