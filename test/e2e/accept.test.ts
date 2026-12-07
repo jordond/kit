@@ -355,6 +355,13 @@ describe('kit accept comment', () => {
     expect(patches()).toBe('')
   })
 
+  test('an artifact of another name counts as none', async () => {
+    setState('artifacts.json', { artifacts: [{ id: ART_ID, name: 'other', expired: false }] })
+    setState('run.json', runJson({ conclusion: 'failure' }))
+    expect(JSON.parse((await comment('--json')).stdout).action).toBe('none')
+    expect(existsSync(join(state, 'posted.txt'))).toBe(false)
+  })
+
   test('an expired artifact counts as none', async () => {
     setState('artifacts.json', { artifacts: [{ id: ART_ID, name: 'codegen', expired: true }] })
     setState(
@@ -379,7 +386,7 @@ describe('kit accept comment', () => {
           number: 5,
           state: 'open',
           head_sha: sha,
-          head_ref: 'f',
+          head_ref: 'feature',
           head_repo: REPO,
           base_repo: REPO,
           ...over,
@@ -703,6 +710,27 @@ describe('kit accept apply', () => {
     refused(r, 4, 'changed while it was being checked')
     expect(patches()).toBe('')
     expect(remoteHead()).toBe(sha)
+  })
+
+  test('a comment unticked by someone between the reads is not applied', async () => {
+    setState('swap.json', {
+      body: tickedBody().replace(boxLine(TITLE, true), boxLine(TITLE)),
+      user: { login: 'github-actions[bot]' },
+      issue_url: `https://api.github.com/repos/${REPO}/issues/5`,
+    })
+    setState('swap.after', '1')
+    refused(await apply(), 4, 'changed while it was being checked')
+    expect(remoteHead()).toBe(sha)
+  })
+
+  test('an unexpected (non-kit) error gives the box back with a generic reason, not its text', async () => {
+    setState('artifacts.json', 'not json <b>')
+    const r = await apply()
+    expect(r.code).not.toBe(0)
+    expect(lastPatch()).toContain('Last accept failed')
+    expect(lastPatch()).toContain('unexpected error')
+    expect(lastPatch()).not.toContain('<b>')
+    expect(lastPatch()).not.toContain('not json')
   })
 
   test('a failure restores the box only when the comment still carries the marker being applied', async () => {

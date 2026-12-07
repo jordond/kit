@@ -159,6 +159,14 @@ describe('box transitions', () => {
     expect(sanitizeReason('a<b>`c`\nsecond')).toBe('a?b??c?')
   })
 
+  test('each transition drops an earlier failure line on its own', () => {
+    const failed = restoreBox(ticked, 'Generated code', 'https://x/runs/1')
+    expect(markInProgress(failed, 'Generated code', 'u')).not.toContain('Last accept failed')
+    expect(
+      restoreBox(failed, 'Generated code', 'https://x/runs/2').match(/Last accept failed/g),
+    ).toHaveLength(1)
+  })
+
   test('a body without the box is returned unchanged', () => {
     expect(markInProgress('nothing', 't', 'u')).toBe('nothing')
     expect(restoreBox('nothing', 't', 'u')).toBe('nothing')
