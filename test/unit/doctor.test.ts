@@ -28,6 +28,7 @@ import {
   versionMatches,
 } from '../../src/commands/doctor'
 import type { KitConfig } from '../../src/config/schema'
+import { checkLeftovers, emptyGemfile, redundantInstalls, stubPackage } from '../../src/lib/doctor/checks'
 import { CHROME_HINT, CHROME_MIN_MAJOR } from '../../src/lib/chrome'
 
 const out = (output: string, code = 0) => ({ code, output })
@@ -185,6 +186,89 @@ describe('CI pin', () => {
       detail: 'android.yml v1.1.0 ≠ package.json 1.2.0',
     })
     expect(checkCiPin([wf('1.1.0')], '1.2.0', true).status).toBe('fail')
+  })
+})
+
+describe('leftovers', () => {
+  const brewd = '# source "https://rubygems.org"\n\nsource "https://rubygems.org"\n\n# gem "rails"\n'
+  test('emptyGemfile', () => {
+    expect(emptyGemfile(brewd)).toBe(true)
+    expect(emptyGemfile('')).toBe(true)
+    for (const line of ['gem "fastlane"', 'gemspec', 'eval_gemfile "x"', 'ruby "3.4"']) {
+      expect(emptyGemfile(`source "https://rubygems.org"\n${line}\n`)).toBe(false)
+    }
+  })
+
+  test('stubPackage', () => {
+    const stub = (scripts: Record<string, string>, extra = {}) => ({ name: 'client', scripts, ...extra })
+    expect(
+      stubPackage(stub({ build: "echo 'built by gradle' && exit 0", test: 'echo "none" && exit 0' })),
+    ).toBe(true)
+    expect(stubPackage(stub({ lint: 'true' }))).toBe(true)
+    expect(stubPackage(stub({ test: 'echo hi && bun test' }))).toBe(false)
+    expect(stubPackage(stub({ x: 'echo $(rm -rf .)' }))).toBe(false)
+    expect(stubPackage(stub({ x: 'echo `id`' }))).toBe(false)
+    expect(stubPackage(stub({ x: 'echo "$HOME"' }))).toBe(false)
+    expect(stubPackage(stub({ x: 'echo a; rm -rf .' }))).toBe(false)
+    expect(stubPackage(stub({ x: 'echo hi' }, { devDependencies: { a: '1' } }))).toBe(false)
+    expect(stubPackage(stub({}))).toBe(false)
+    expect(stubPackage({ name: 'x' })).toBe(false)
+    expect(stubPackage(null)).toBe(false)
+  })
+
+  const SETUP = 'jordond/kit/.github/actions/setup@0123abc'
+  const wf = (steps: unknown[], job: object = {}, top: object = {}) => ({
+    ...top,
+    jobs: { ci: { ...job, steps } },
+  })
+  const has = { root: true, kit: true }
+  test('redundantInstalls', () => {
+    const doc = Bun.YAML.parse(
+      `jobs:\n  ci:\n    steps:\n      - uses: ${SETUP} # v1\n      - name: Install kit\n        run: bun install --cwd .kit --frozen-lockfile\n`,
+    )
+    expect(redundantInstalls(doc, has)).toEqual(['Install kit'])
+    expect(redundantInstalls(wf([{ uses: SETUP }, { run: 'bun install' }]), has)).toEqual(['bun install'])
+    expect(
+      redundantInstalls(
+        wf([{ uses: SETUP, with: { install: 'true' } }, { run: 'bun install --frozen-lockfile' }]),
+        has,
+      ),
+    ).toEqual(['bun install --frozen-lockfile'])
+    expect(
+      redundantInstalls(wf([{ uses: SETUP }, { run: 'bun install', 'working-directory': '.kit' }]), has),
+    ).toEqual(['bun install'])
+    const no = (d: unknown, h = has) => expect(redundantInstalls(d, h)).toEqual([])
+    no(wf([{ uses: SETUP, with: { install: 'false' } }, { run: 'bun install' }]))
+    no(wf([{ uses: SETUP }, { run: 'echo hi' }, { run: 'bun install' }]))
+    no(wf([{ uses: SETUP }, { run: 'bun install --cwd packages/shared' }]))
+    no(wf([{ uses: SETUP, with: { install: '$inputs.x' } }, { run: 'bun install' }]))
+    no(wf([{ uses: SETUP }, { run: 'bun install --cwd .kit' }]), { root: true, kit: false })
+    no(wf([{ uses: SETUP }, { run: 'bun install' }], { defaults: { run: { 'working-directory': 'app' } } }))
+    no(
+      wf(
+        [{ uses: SETUP }, { run: 'bun install' }],
+        {},
+        { defaults: { run: { 'working-directory': 'app' } } },
+      ),
+    )
+    no(null)
+    no({ jobs: { ci: { steps: 'x' } } })
+  })
+
+  test('checkLeftovers', () => {
+    expect(checkLeftovers([])).toBeUndefined()
+    const c = checkLeftovers([
+      { detail: 'a', hint: 'Delete a' },
+      { detail: 'b', hint: 'Delete b' },
+    ])
+    expect(c).toEqual({
+      id: 'leftovers',
+      label: 'leftovers',
+      status: 'warn',
+      detail: 'a; b',
+      hint: 'Delete a. Delete b',
+    })
+    expect(c?.fix).toBeUndefined()
   })
 })
 

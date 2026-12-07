@@ -228,6 +228,21 @@ describe('upgradePrompt', () => {
     expect(prompt).not.toContain('## Requests kit has declined')
   })
 
+  test('the leftovers checklist sits between the declined list and the steps', () => {
+    const withList = upgradePrompt(
+      facts,
+      entries,
+      '# Declined requests\n\nIntro.\n\n- **A thing.** Why not.\n',
+    )
+    const at = withList.indexOf('## Leftovers to check')
+    expect(at).toBeGreaterThan(withList.indexOf('## Requests kit has declined'))
+    expect(at).toBeLessThan(withList.indexOf('## Steps'))
+    expect(prompt).toContain('## Leftovers to check')
+    expect(prompt).toContain('github>jordond/kit//renovate/default')
+    expect(prompt).toContain('dev.jordond.kit.lint')
+    expect(prompt).toContain('2. Work through "Leftovers to check", then look for workarounds')
+  })
+
   test('the shipped DECLINED.md is a list the prompt can use', async () => {
     const { readKitDeclined } = await import('../../src/lib/changelog-entries')
     expect(upgradePrompt(facts, entries, readKitDeclined())).toContain(

@@ -39,7 +39,7 @@ import { runQuiet } from '../proc'
 import { verbSpec } from '../targets'
 import { isWorker } from '../worker'
 import { globalInstaller, newerThan, readUpdateState, updateCheckOff } from '../self-update'
-import { checkGithubSecrets } from '../env/github'
+import { checkGithubSecrets, plainExpressions } from '../env/github'
 import { fillEnv } from '../env/init'
 import { iapSecretNames } from '../iap/creds'
 import { storeTargets } from '../iap/model'
@@ -70,6 +70,10 @@ import {
   checkKtlint,
   checkAgentGuide,
   checkLefthook,
+  checkLeftovers,
+  emptyGemfile,
+  redundantInstalls,
+  stubPackage,
   checkMaestro,
   checkMaestroJava,
   checkMise,
@@ -246,18 +250,84 @@ export function doctorEntries(
       return { unreadable: checkUnreadable('package-json', 'package.json', pkgFile, e) }
     }
   }
-  const ciPin = (): Check => {
+  const workflows = (): { file: string; text: string }[] => {
     const wfDir = join(root, '.github/workflows')
-    const workflows = existsSync(wfDir)
+    return existsSync(wfDir)
       ? readdirSync(wfDir)
           .filter((f) => /\.ya?ml$/.test(f))
           .map((f) => ({ file: f, text: readFileSync(join(wfDir, f), 'utf8') }))
       : []
+  }
+  const ciPin = (): Check => {
+    const wf = workflows()
     const { pin } = kitPin()
     const version = pinVersion(pin)
-    return checkCiPin(workflows, pin, opts.strictCi === true, () =>
-      version ? ciPinFix(root, version) : undefined,
-    )
+    return checkCiPin(wf, pin, opts.strictCi === true, () => (version ? ciPinFix(root, version) : undefined))
+  }
+  const leftovers = (): Check | undefined => {
+    const findings: { detail: string; hint: string }[] = []
+    const rel = (d: string) => (d === '.' || d === '' ? '' : `${d.replace(/\/+$/, '')}/`)
+    try {
+      if (fastlane) {
+        const dirs = [
+          ...new Set(
+            ['.', config?.release?.fastlaneDir, config?.gradle?.root, config?.toolchain?.root].filter(
+              (d): d is string => d !== undefined,
+            ),
+          ),
+        ]
+        for (const d of dirs) {
+          const gemfile = `${rel(d)}Gemfile`
+          const text = read(gemfile)
+          if (text === undefined || !emptyGemfile(text)) continue
+          const lock = existsSync(join(root, `${gemfile}.lock`)) ? ' and Gemfile.lock' : ''
+          findings.push({
+            detail: `${gemfile} declares no gems`,
+            hint: `Delete ${gemfile}${lock}: kit runs fastlane from its own bundle`,
+          })
+        }
+      }
+      const installed = installDir(root)
+      for (const t of targets) {
+        if ((t.kind !== 'gradle' && t.kind !== 'kotlin') || t.dir === '.' || t.dir === installed) continue
+        const file = `${rel(t.dir)}package.json`
+        let pkg: unknown
+        try {
+          const text = read(file)
+          if (text === undefined) continue
+          pkg = JSON.parse(text)
+        } catch {
+          continue
+        }
+        if (!stubPackage(pkg)) continue
+        const name = (pkg as { name?: unknown }).name
+        findings.push({
+          detail: `${file} is a stub (its scripts only echo)`,
+          hint: `kit runs a ${t.kind} target without package scripts. Delete it if no workspace depends on \`${typeof name === 'string' ? name : t.dir}\`, then run the install to update the lockfile`,
+        })
+      }
+      const has = {
+        root: existsSync(join(root, 'package.json')),
+        kit: existsSync(join(root, KIT_DIR, 'package.json')),
+      }
+      for (const { file, text } of workflows()) {
+        let doc: unknown
+        try {
+          doc = Bun.YAML.parse(plainExpressions(text))
+        } catch {
+          continue
+        }
+        for (const step of redundantInstalls(doc, has)) {
+          findings.push({
+            detail: `.github/workflows/${file}: "${step}" repeats the setup action's install`,
+            hint: "Delete the step: jordond/kit/.github/actions/setup has already installed there (install defaults to 'true')",
+          })
+        }
+      }
+    } catch {
+      // A file that cannot be read or parsed is no finding.
+    }
+    return checkLeftovers(findings)
   }
   const catalog = (): Check => {
     try {
@@ -500,6 +570,7 @@ export function doctorEntries(
         ),
     },
     { id: 'ci-pin', run: ciPin },
+    { id: 'leftovers', run: leftovers },
     { id: 'catalog', run: catalog },
     { id: 'package-json', run: () => kitPin().unreadable },
   ]

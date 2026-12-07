@@ -25,6 +25,14 @@ missing from the install dir, which makes `kit check` skip that code (`vite-plus
 `workspace.lint` is unset). See
 [Checking the commands](commands.md#checking-the-commands).
 
+A `leftovers` check warns about tooling a repo wrote before kit covered it, and says nothing when it
+finds none. Three rules, each a statement of fact about a file: a `Gemfile` that declares no gems (only
+`source` lines and comments) in a repo that releases to iOS or Android, since kit runs fastlane from its
+own bundle; a `package.json` beside a `gradle` or `kotlin` target whose scripts only echo, which kit never
+reads for that kind; and a workflow step that runs `bun install` straight after the
+`jordond/kit/.github/actions/setup` step, which has installed already. It only warns: `--fix` never
+deletes them.
+
 When the config has an `iap` block, `kit doctor` warns for each configured store whose credentials are
 missing (`iap-credentials`): `kit iap sync` skips such a store. See [In-app products](iap.md#credentials).
 
@@ -57,7 +65,7 @@ reported as applied, with the next step.
 | Kotlin toolchain wrapper not executable   | `chmod +x`                                                                                                                    |
 | workflow pins behind the npm pin          | moves them to that release's tag commit, as `kit upgrade` does; skipped with a note when the tag cannot be resolved (offline) |
 
-Xcode, the JDK, the Android SDK, logins, `.env` values and secrets are never fixed: those checks keep
+Xcode, the JDK, the Android SDK, logins, `.env` values, secrets, and leftover files and workflow steps are never fixed: those checks keep
 their hint. Plain `kit doctor` ends with `N fixable with kit doctor --fix` when there is something to
 apply, and `--json` adds `fixes: [{ id, description, applied, ok, error?, hint? }]`, where `ok` is whether
 the check passes after the fix.

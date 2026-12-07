@@ -29,6 +29,7 @@ kit init --template toolchain --dry-run
 - A repo with a `mise.toml` gets `mise install` (before the package install), and one with a `lefthook.yml`
   gets `lefthook install` when it is a git repository. Without mise or lefthook on `PATH` the step is
   skipped and warned about; lefthook listed in `package.json` runs through the package manager instead.
+  The scaffolded `lefthook.yml` says how to install kit when a clone lacks it.
 - A target whose directory keeps its own packages (a lockfile or `package.json` below the repo root,
   as in a repo with no root `package.json`) gets its own install, with the package manager of its
   lockfile, before anything runs a binary from it. A directory another one takes as a `file:` or `link:`

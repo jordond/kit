@@ -84,6 +84,14 @@ only with `toolchain` in the config, the Gradle one only with `gradle`.
 The hook is opt-in because it edits a file Claude Code owns and it only works there; the guide is what
 other agents get.
 
+## Remote agent containers
+
+kit writes no SessionStart hook: the script runs before kit is installed, and most of it belongs to the
+container and the app. A repo's own script (`.claude/hooks/session-start.sh`) installs the bun the repo
+pins, runs the install, sets up the Android SDK when there is a `gradle` target (kit installs no JDK or
+Android SDK), and ends with `kit doctor` to list what is still missing. Gate it on `CLAUDE_CODE_REMOTE`
+so it does nothing on a laptop. See [DECLINED.md](../DECLINED.md).
+
 ## Migrating a repo
 
 `kit agents migrate` prints a prompt for a coding agent that moves an existing repo onto kit. It runs
@@ -151,6 +159,9 @@ whether each sets `override: true`, targets with `kind: 'custom'` or a verb over
 apply the entries that touch the repo (Breaking is mandatory), remove workarounds a release now covers,
 run `kit agents sync`, `kit doctor` and `kit check`, then report per entry and name each workaround that
 stays as a gap in kit, with `file:line` evidence. It stops for your approval before committing.
+The prompt also carries a checklist of leftovers: what `kit doctor` lists under `leftovers`, a Renovate
+rule the preset covers, Worker secrets that are optional, hand-rolled Gradle config, and comments or docs
+that name a script the repo no longer has.
 Every release's section is also the body of its GitHub Release.
 
 ### Against a local kit checkout
