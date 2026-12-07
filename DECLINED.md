@@ -30,3 +30,9 @@ the repo has evidence the reason no longer holds.
 - **A CI-only subset of a target's verbs.** Run the subset with the flags that exist
   (`kit test client -p android` runs `testAndroidHostTest` whatever `test` lists), or name the tasks
   with `kit gradle <tasks>`.
+- **R2 bucket lifecycle rules in config.** kit manages D1 because migrations and seeds run with
+  the app; bucket rules are set once and wrangler applies them from a file
+  (`wrangler r2 bucket lifecycle set <bucket> --file rules.json`). Keep that in a repo command.
+- **Custom pull request comments for previews** (screenshots, tables). `kit deploy --preview
+  --comment` posts the URL and version; a richer comment, and one for a failed run, belongs to the
+  workflow (a sticky-comment action, or `gh pr comment`), with the URL from `--json`.
