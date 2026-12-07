@@ -1318,18 +1318,22 @@ Usage
 Examples
   kit env check
   kit env check --schema-only
+  kit env check --workers
+  kit env check --workers edge --env production
   kit env check --json
 
 Options
-  -h, --help         Show help
-  -V, --version      Show kit version
-      --json         Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run      Plan and run read-only steps; skip mutations
-  -y, --yes          Accept confirmations (never skips prod)
-  -v, --verbose      Stream all child output
-  -q, --quiet        Errors and summary only
-      --bail         Stop at the first failure
-      --schema-only  Validate .env only; skip output drift and GitHub secrets (CI)
+  -h, --help          Show help
+  -V, --version       Show kit version
+      --json          Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run       Plan and run read-only steps; skip mutations
+  -y, --yes           Accept confirmations (never skips prod)
+  -v, --verbose       Stream all child output
+  -q, --quiet         Errors and summary only
+      --bail          Stop at the first failure
+      --schema-only   Validate .env only; skip output drift and GitHub secrets (CI)
+      --workers       Also check each deployed Worker has every env.workerSecrets name (wrangler secret list); name targets after it, else all
+      --env <string>  With --workers: the wrangler environment (--env)
 
 "
 `;
