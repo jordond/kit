@@ -21,6 +21,12 @@ describe('bumpSubject', () => {
     )
   })
 
+  test('every {changes} is filled', () => {
+    expect(bumpSubject(config('{changes} / {changes}'), changes)).toBe(
+      'ios 1.5.0, android 1.5.0 / ios 1.5.0, android 1.5.0',
+    )
+  })
+
   test('fills {changes} in versions.commitMessage', () => {
     expect(bumpSubject(config('{changes} [skip-ci]'), changes)).toBe('ios 1.5.0, android 1.5.0 [skip-ci]')
   })

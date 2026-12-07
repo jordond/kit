@@ -29,18 +29,25 @@ const DIST = new TextEncoder().encode('fixed dist bytes')
 const DIST_SHA = createHash('sha256').update(DIST).digest('hex')
 const DIST_PATH = 'cli/org/jetbrains/kotlin/kotlin-cli/0.14.1/kotlin-cli-0.14.1-dist.tgz'
 
+// What the server answers for `<dist>.sha256`: the real sha, another, a status, or a missing file.
+let sidecar: 'match' | 'mismatch' | 404 | 500 = 404
 let fx: Fixture
 let maven: ReturnType<typeof Bun.serve>
 let requests: string[]
 
 beforeEach(() => {
   requests = []
+  sidecar = 404
   maven = Bun.serve({
     port: 0,
     fetch(req) {
       const path = new URL(req.url).pathname.replace(/^\/|\/maven-metadata\.xml$/g, '')
       requests.push(path)
       if (path === DIST_PATH) return new Response(DIST)
+      if (path === `${DIST_PATH}.sha256`) {
+        if (sidecar === 404 || sidecar === 500) return new Response('x', { status: sidecar })
+        return new Response(`${sidecar === 'match' ? DIST_SHA : 'b'.repeat(64)}  kotlin-cli.tgz\n`)
+      }
       const versions = PUBLISHED[path]
       if (!versions) return new Response('not found', { status: 404 })
       const list = versions.map((v) => `<version>${v}</version>`).join('')
@@ -284,5 +291,62 @@ describe('kit deps wrapper', () => {
     } finally {
       gradle.cleanup()
     }
+  })
+
+  test('a matching sidecar verifies; an absent one is a note, not a failure', async () => {
+    sidecar = 'match'
+    const ok = JSON.parse((await wrapper()).stdout) as { verified: boolean }
+    expect(ok.verified).toBe(true)
+    sidecar = 404
+    const none = await wrapper()
+    expect(none.code).toBe(0)
+    expect(none.stderr).toContain('unverified')
+    expect(JSON.parse(none.stdout).verified).toBe(false)
+  })
+
+  test('a sidecar mismatch fails and writes nothing', async () => {
+    sidecar = 'mismatch'
+    const r = await wrapper()
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('Checksum mismatch')
+    expect(sha('kotlin')).toBe('0'.repeat(64))
+  })
+
+  test('any other sidecar failure fails', async () => {
+    sidecar = 500
+    const r = await wrapper()
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('HTTP 500')
+    expect(sha('kotlin')).toBe('0'.repeat(64))
+  })
+
+  test('an http root that is not local is refused before any request', async () => {
+    const file = join(fx.dir, 'kotlin')
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(`http://localhost:${maven.port}/cli`, 'http://example.com/m'),
+    )
+    const r = await wrapper()
+    expect(r.code).toBe(3)
+    expect(r.stderr).toContain('over http')
+    expect(requests).toEqual([])
+  })
+
+  test('a kotlin.bat without the sha line leaves kotlin untouched', async () => {
+    writeFileSync(join(fx.dir, 'kotlin.bat'), '@rem none\r\n')
+    const r = await wrapper()
+    expect(r.code).toBe(3)
+    expect(sha('kotlin')).toBe('0'.repeat(64))
+  })
+
+  test('a version outside the wrapper charset is refused', async () => {
+    const file = join(fx.dir, 'kotlin')
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace('kotlin_cli_version=0.14.1', 'kotlin_cli_version=1/../x'),
+    )
+    const r = await wrapper()
+    expect(r.code).toBe(3)
+    expect(r.stderr).toContain('is not a version')
   })
 })

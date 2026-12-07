@@ -268,7 +268,7 @@ export function setWrapperChecksum(text: string, sha: string, version: string, b
       ExitCode.config,
     )
   }
-  // `$` stops before `\n`, so the `\r` of a CRLF line is part of `.*`: capture it back.
+  // `[^\r\n]*` stops before the line's CR, so a CRLF line keeps its ending.
   let out = text.replace(
     bat ? /^set kotlin_cli_sha256=[^\r\n]*/m : /^kotlin_cli_sha256=[^\r\n]*/m,
     () => `${bat ? 'set ' : ''}kotlin_cli_sha256=${sha}`,

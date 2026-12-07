@@ -146,9 +146,24 @@ hashes it, and writes the SHA-256 into `kotlin` and, when it exists, `kotlin.bat
 changes, and the run exits 0 whether or not anything did.
 
 - Needs `toolchain` in the config; it works in a repo with no `package.json`. Takes no arguments.
-- `--dry-run` prints the URL and the files and downloads nothing.
-- `--json` prints `{ version, url, sha256, changed, dryRun }`.
-- A download that is not HTTP 200 exits 1 and names the URL.
+- `--dry-run` prints the URL and the files and downloads nothing; with `--json` that is
+  `{ version, url, changed: [], dryRun: true }` (no `sha256`).
+- `--json` otherwise prints `{ version, url, sha256, verified, changed, dryRun }`.
+- A download that is not HTTP 200 exits 1 and names the URL. The download root must be https
+  (`http` only for localhost), a redirect may not drop to `http`, and a `kotlin_cli_version` outside
+  `A-Za-z0-9._+-` (what the wrapper script itself parses) is refused with exit 3.
+- The download is hashed as it streams (it is hundreds of MB) with progress on stderr (quiet under
+  `--quiet`). It aborts after 60 seconds with no data, or 30 minutes in all.
+- Both wrapper files are checked before either is written: a `kotlin.bat` without its
+  `set kotlin_cli_sha256=` line fails with exit 3 and leaves `kotlin` as it was.
+
+**What the checksum means.** It pins what the registry served at that moment: trust on first use. kit
+checks it against the registry's `<dist>.sha256` file, and fails with nothing written when the two
+differ. When the registry has no such file (404) kit says so and goes on with an unverified checksum
+(`verified: false`); any other failure to read it is an error. On a mismatch, retry once; if it
+persists, do not pin the checksum: the download root is serving something other than the registry's
+release (check `KOTLIN_CLI_DOWNLOAD_ROOT` and the network path), so look at the Kotlin Toolchain release
+before you go on.
 
 ## Renovate
 
@@ -190,7 +205,7 @@ jobs:
     if: github.actor == 'renovate[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
       - uses: jordond/kit/.github/actions/setup@<sha> # vX.Y.Z
@@ -208,5 +223,5 @@ jobs:
           gh workflow run ci.yml --ref "$BRANCH"
 ```
 
-Pin the setup action the way the rest of your workflows do (`kit doctor --ci` checks it). The
+Both actions are pinned by commit SHA with a version comment, as `kit doctor --ci` expects of the setup action. Pin the setup action the way the rest of your workflows do (`kit doctor --ci` checks it). The
 workflow-dispatched run needs `workflow_dispatch` on the workflow it starts.

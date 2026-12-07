@@ -778,3 +778,40 @@ describe('kit release --since', () => {
     expect(doc.releases.map((x) => x.notes)).toEqual(['- fix: second', '- fix: second'])
   })
 })
+
+describe('kit release --since validation', () => {
+  test('an option-looking ref is refused and runs nothing', async () => {
+    const r = await run(['release', 'android', '--track', 'internal', '--since=--output=x'])
+    expect(r.code).toBe(2)
+    expect(existsSync(join(f.dir, 'x'))).toBe(false)
+    expect(lanes()).toEqual([])
+  })
+
+  test('a revision expression that names no commit is a usage error before any lane', async () => {
+    const r = await run(['release', 'android', '--track', 'internal', '--since', '^HEAD'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('is not a commit in this repo')
+    expect(lanes()).toEqual([])
+  })
+
+  test('a ref off this branch is not an ancestor of HEAD', async () => {
+    sh(['git', 'switch', '-q', '-c', 'side', 'HEAD~1'])
+    sh(['git', 'commit', '-qm', 'feat: side', '--allow-empty'])
+    const side = sh(['git', 'rev-parse', 'HEAD'])
+    sh(['git', 'switch', '-q', 'main'])
+    const r = await run(['release', 'android', '--track', 'internal', '--since', side])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('is not an ancestor of HEAD')
+    expect(lanes()).toEqual([])
+  })
+
+  test('in a shallow clone the hint asks for full history', async () => {
+    const first = sh(['git', 'rev-list', '--max-parents=0', 'HEAD'])
+    writeFileSync(join(f.dir, '.git/shallow'), `${sh(['git', 'rev-parse', 'HEAD'])}\n`)
+    const r = await run(['release', 'android', '--track', 'internal', '--since', first])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('shallow')
+    expect(r.stderr).toContain('git fetch --unshallow')
+    expect(lanes()).toEqual([])
+  })
+})

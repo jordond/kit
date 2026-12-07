@@ -16,7 +16,7 @@ import type { KitConfig, Track } from '../../config/schema'
 import { interrupted, onCleanup } from '../cleanup'
 import { ExitCode, KitError } from '../errors'
 import { appFastlaneDir, runLane } from '../fastlane'
-import { currentBranch, dirtyFiles, hasCommit, push, tag } from '../git'
+import { currentBranch, dirtyFiles, isAncestorOfHead, isShallow, push, resolveRefSha, tag } from '../git'
 import { emitJson, withStdoutOnStderr } from '../log'
 import { moduleKind, moduleYaml, releaseAndroidModule, requireModule } from '../module'
 import { ProcError, runLines } from '../proc'
@@ -336,6 +336,7 @@ async function prepareMobile(
 
   // ---- preconditions
   let notes = opts.notes?.trim()
+  let since: string | undefined
   if (opts.since) {
     if (notes) {
       throw new KitError(
@@ -344,10 +345,23 @@ async function prepareMobile(
         ExitCode.usage,
       )
     }
-    if (!(await hasCommit(opts.since, root))) {
+    since = await resolveRefSha(opts.since, root)
+    if (!since) {
       throw new KitError(
         `--since ${opts.since} is not a commit in this repo`,
-        'Fetch tags first: git fetch --tags',
+        'Check the spelling, or fetch it first (git fetch --tags, or the branch)',
+        ExitCode.usage,
+      )
+    }
+    if (!(await isAncestorOfHead(since, root))) {
+      const shallow = await isShallow(root)
+      throw new KitError(
+        shallow
+          ? `--since ${opts.since} is not reachable from HEAD in this shallow clone`
+          : `--since ${opts.since} is not an ancestor of HEAD`,
+        shallow
+          ? 'Fetch the full history: git fetch --unshallow (fetch-depth: 0 in CI)'
+          : 'The default notes list commits between the ref and HEAD: pick a ref on this branch',
         ExitCode.usage,
       )
     }
@@ -480,7 +494,7 @@ async function prepareMobile(
   const resolved: number = build
 
   if (!notes) {
-    const r = await releaseNotes(platform, root, opts.since)
+    const r = await releaseNotes(platform, root, since)
     notes = r.notes || `${platform} ${version} (${build})`
   }
   if (platform === 'android') notes = clampNotes(notes, config.release?.notes?.maxLength ?? PLAY_NOTES_MAX)

@@ -5,8 +5,13 @@
     {
       "description": "The Kotlin Toolchain the kotlin and kotlin.bat wrappers download. `kit deps wrapper` writes the new checksum.",
       "customType": "regex",
-      "managerFilePatterns": ["/(^|/)kotlin$/", "/(^|/)kotlin\\.bat$/"],
-      "matchStrings": ["kotlin_cli_version=(?<currentValue>[A-Za-z0-9._+-]+)"],
+      "managerFilePatterns": [
+        "/(^|/)kotlin$/",
+        "/(^|/)kotlin\\.bat$/"
+      ],
+      "matchStrings": [
+        "kotlin_cli_version=(?<currentValue>[A-Za-z0-9._+-]+)"
+      ],
       "depNameTemplate": "org.jetbrains.kotlin:kotlin-cli",
       "datasourceTemplate": "maven",
       "registryUrlTemplate": "https://packages.jetbrains.team/maven/p/amper/amper"
@@ -14,18 +19,36 @@
     {
       "description": "Maven coordinates written inline in a module.yaml (`- group:artifact:1.0`, `dependency: group:artifact:1.0`)",
       "customType": "regex",
-      "managerFilePatterns": ["/(^|/)module\\.yaml$/"],
+      "managerFilePatterns": [
+        "/(^|/)module\\.yaml$/"
+      ],
       "matchStrings": [
-        "(?:-\\s+|dependency:\\s*)(?<depName>[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+):(?<currentValue>[0-9][A-Za-z0-9._+-]*)[ \\t]*(?:\\r?\\n|$)"
+        "(?:^|\\n)[ \\t]*(?:-[ \\t]+(?:dependency:[ \\t]*)?|dependency:[ \\t]*)(?<depName>[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+):(?<currentValue>[0-9][A-Za-z0-9._+-]*)"
       ],
       "datasourceTemplate": "maven"
     }
   ],
   "packageRules": [
     {
-      "description": "The Kotlin Toolchain moves in one PR, with the wrapper's checksum.",
-      "matchPackageNames": ["org.jetbrains.kotlin:kotlin-cli"],
-      "groupName": "kotlin toolchain"
+      "description": "The Kotlin Toolchain moves in one PR, with the wrapper's checksum. Its registry's newest version is a nightly (`-dev-`), which is never an update.",
+      "matchPackageNames": [
+        "org.jetbrains.kotlin:kotlin-cli"
+      ],
+      "groupName": "kotlin toolchain",
+      "allowedVersions": "!/-dev-/"
+    },
+    {
+      "description": "Inline module.yaml coordinates are looked up on Maven Central and Google Maven (androidx.*, com.google.*).",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "**/module.yaml"
+      ],
+      "registryUrls": [
+        "https://repo.maven.apache.org/maven2",
+        "https://maven.google.com"
+      ]
     }
   ]
 }

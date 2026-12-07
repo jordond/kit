@@ -211,6 +211,22 @@ export async function hasCommit(ref: string, cwd = '.'): Promise<boolean> {
   return (await runPiped(cmd, { cwd })).code === 0
 }
 
+/**
+ * The full sha a user-typed ref names, or undefined when it is not a commit here. `--end-of-options`
+ * keeps a value like `--output=x` from ever being read as an option.
+ */
+export async function resolveRefSha(ref: string, cwd = '.'): Promise<string | undefined> {
+  const cmd = ['git', 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]
+  const { code, stdout } = await runPiped(cmd, { cwd })
+  const sha = stdout.trim()
+  return code === 0 && /^[0-9a-f]{40,64}$/.test(sha) ? sha : undefined
+}
+
+/** Whether `sha` is HEAD or one of its ancestors. */
+export async function isAncestorOfHead(sha: string, cwd = '.'): Promise<boolean> {
+  return (await runPiped(['git', 'merge-base', '--is-ancestor', sha, 'HEAD'], { cwd })).code === 0
+}
+
 /** A shallow clone (`fetch-depth: 1`): history, and usually the tags, are cut off. */
 export async function isShallow(cwd = '.'): Promise<boolean> {
   return (await read(['rev-parse', '--is-shallow-repository'], cwd)).trim() === 'true'
