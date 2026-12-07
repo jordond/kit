@@ -463,3 +463,39 @@ describe('affected: workspace dependencies', () => {
     expect(names(['packages/ui/a.ts'], c)).toEqual(['all', 'web'])
   })
 })
+
+describe('dev: watch and ready in the schema', () => {
+  const parse = (dev: unknown) =>
+    configSchema.safeParse({ name: 'x', targets: { api: { kind: 'worker', dir: 'api', dev } } })
+
+  test('accepts watch, with and without ready', () => {
+    expect(parse({ watch: 'tsc -w' }).success).toBe(true)
+    expect(parse({ watch: ['a', 'b'], ready: { file: 'dist/x', timeout: 30 } }).success).toBe(true)
+    expect(parse({ run: 'node dist', watch: 'tsc -w', ready: { line: 'done \\d+' } }).success).toBe(true)
+  })
+  test('rejects ready without watch', () => {
+    const r = parse({ ready: { file: 'x' } })
+    expect(r.success).toBe(false)
+    expect(JSON.stringify(r.error?.issues)).toContain('ready needs watch')
+  })
+  test('rejects ready with both or neither of file and line', () => {
+    expect(parse({ watch: 'w', ready: { file: 'x', line: 'y' } }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: {} }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: { timeout: 3 } }).success).toBe(false)
+  })
+  test('rejects a line that is not a regex, a bad timeout and unknown keys', () => {
+    expect(parse({ watch: 'w', ready: { line: '(' } }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: { file: 'x', timeout: 0 } }).success).toBe(false)
+    expect(parse({ watch: 'w', ready: { file: 'x', wait: 1 } }).success).toBe(false)
+  })
+  test('rejects watch with run: false', () => {
+    expect(parse({ run: false, watch: 'w' }).success).toBe(false)
+  })
+  test('other verbs do not take watch', () => {
+    const r = configSchema.safeParse({
+      name: 'x',
+      targets: { api: { kind: 'worker', dir: 'api', build: { watch: 'w' } } },
+    })
+    expect(r.success).toBe(false)
+  })
+})

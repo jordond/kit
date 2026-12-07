@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
 
@@ -102,5 +102,87 @@ describe('dev', () => {
     proc.kill('SIGINT')
     expect(await proc.exited).toBe(130)
     expect(Date.now() - started).toBeLessThan(5_000)
+  })
+})
+
+describe('dev: watch and ready', () => {
+  const order = () => join(fx.dir, 'order.txt')
+  const api = (dev: string) => editConfig("build: 'bun run build'", `dev: ${dev}`)
+  const lines = () => (existsSync(order()) ? readFileSync(order(), 'utf8').trim().split('\n') : [])
+
+  test('the watcher starts first and run waits for ready.file', async () => {
+    api("{ watch: 'serve --watch', ready: { file: 'dist/ready' } }")
+    fx.script(
+      'serve',
+      'echo watch >> ../../order.txt; sleep 1; mkdir -p dist; echo built >> ../../order.txt; touch dist/ready; exec sleep 20',
+    )
+    fx.script(
+      'wrangler',
+      'echo run >> ../../order.txt; [ -f dist/ready ] && echo run-saw-ready >> ../../order.txt',
+    )
+    const r = await fx.kit(['dev', 'api'])
+    expect(r.code).toBe(0)
+    expect(lines()).toEqual(['watch', 'built', 'run', 'run-saw-ready'])
+  })
+
+  test('ready.line starts run when a watcher prints a matching line', async () => {
+    api("{ watch: 'serve', ready: { line: 'compiled \\\\d+ files' } }")
+    fx.script('serve', 'sleep 1; printf "\\033[32mcompiled 12 files\\033[0m\\n"; exec sleep 20')
+    fx.script('wrangler', 'echo run >> ../../order.txt')
+    const r = await fx.kit(['dev', 'api'])
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('compiled 12 files')
+    expect(lines()).toEqual(['run'])
+  })
+
+  test('a timeout exits 1, never starts run and stops the other lanes', async () => {
+    api("{ watch: 'serve', ready: { file: 'dist/never', timeout: 1 } }")
+    fx.script('serve', 'exec sleep 20')
+    fx.script('astro', 'exec sleep 20')
+    const started = Date.now()
+    const r = await fx.kit(['dev'])
+    expect(r.code).toBe(1)
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(r.stdout).toContain('watch not ready after 1s (')
+    expect(fx.calls().some((c) => c.bin === 'wrangler')).toBe(false)
+  })
+
+  test('a watcher that fails stops the main command and fails the lane', async () => {
+    api("{ watch: 'serve' }")
+    fx.script('serve', 'sleep 1; echo boom; exit 3')
+    fx.script('wrangler', 'exec sleep 20')
+    const started = Date.now()
+    const r = await fx.kit(['dev', 'api'])
+    expect(r.code).toBe(1)
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(r.stdout).toContain('boom')
+    expect(r.stdout).toContain('watch exited with 3')
+  })
+
+  test('watchers are stopped when the main command ends', async () => {
+    api("{ watch: 'serve' }")
+    fx.script('serve', 'echo $$ > ../../watch.pid; exec sleep 30')
+    fx.script('wrangler', 'sleep 1')
+    const r = await fx.kit(['dev', 'api'])
+    expect(r.code).toBe(0)
+    const pid = Number(readFileSync(join(fx.dir, 'watch.pid'), 'utf8'))
+    expect(pid).toBeGreaterThan(0)
+    expect(() => process.kill(pid, 0)).toThrow()
+  })
+
+  test('--dry-run --json lists the watchers and ready', async () => {
+    api("{ watch: ['serve a', 'serve b'], ready: { file: 'dist/ready', timeout: 30 } }")
+    const r = await fx.kit(['dev', 'api', '--dry-run', '--json'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout).plan[0]).toEqual({
+      target: 'api',
+      commands: [{ cmd: ['bun', 'x', 'wrangler', 'dev'], cwd: 'apps/api' }],
+      watch: [
+        { cmd: ['sh', '-c', 'serve a'], cwd: 'apps/api' },
+        { cmd: ['sh', '-c', 'serve b'], cwd: 'apps/api' },
+      ],
+      ready: { file: 'apps/api/dist/ready', timeout: 30 },
+    })
+    expect(fx.calls()).toEqual([])
   })
 })

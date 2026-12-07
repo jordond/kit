@@ -400,6 +400,10 @@ export interface VerbSpec {
   mute?: RegExp
   /** `build` only: command of a `--release` / `--apk` build. */
   release?: string | string[]
+  /** `dev` only: shell commands started before `run`, in the target dir. */
+  watch?: string[]
+  /** `dev` only: what shows `watch` has produced what `run` needs; `timeout` in seconds. */
+  ready?: { file?: string; line?: string; timeout?: number }
 }
 
 /** One regex out of `mute` sources: a list matches any of them. */
@@ -418,7 +422,9 @@ export function verbSpec(t: TargetConfig, verb: Verb): VerbSpec {
     run: v.run,
     before: v.before ?? [],
     mute: v.mute === undefined ? undefined : muteRegExp(v.mute),
-    release: v.release,
+    release: 'release' in v ? v.release : undefined,
+    watch: 'watch' in v && v.watch !== undefined ? list(v.watch) : undefined,
+    ready: 'ready' in v ? v.ready : undefined,
   }
 }
 

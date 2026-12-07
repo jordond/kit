@@ -148,7 +148,7 @@ targets: {
 | `dir`                                                           | `string`                                                                                     | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                                                                                                   |
 | `envs`                                                          | `string[]`                                                                                   | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                                                                                                               |
 | `paths`                                                         | `string[]`                                                                                   | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`. Workspace packages the target depends on are added automatically (see [`affected`](#affected)) |
-| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }`                                                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                                                                                                           |
+| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }` (`dev` also `watch?`, `ready?`)                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                                                                                                           |
 | `afterDeps`                                                     | command                                                                                      | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change)                                                                                 |
 
 **The `kit` target.** A repo with code under `.kit/` (`commands/`, `preflights/` or `test/`) has a
@@ -180,6 +180,12 @@ it with the declared commands. See [Checking the commands](commands.md#checking-
   lines are filtered before they print; a muted `kit dev` of one target is prefixed like several. A muted `deploy` or `dev` runs without an
   attached terminal (stdin is not forwarded, stderr is folded into the filtered stream), so a command that
   prompts can't be answered: mute only commands that run unattended. Each entry must be non-empty.
+- `dev` also takes `watch` and `ready`, for a server that needs a compiler running beside it:
+  `dev: { watch: 'bun run build:watch', ready: { file: 'dist/index.js' } }`. `watch` is a shell command
+  or a list, started first in the target's `dir` (a Gradle task name is not resolved: write
+  `./gradlew …`). `run` stays the kind's default (`wrangler dev`) unless set. `ready` holds `run` back
+  until `file` (relative to `dir`) exists or a watcher prints a line matching `line` (a regex source);
+  `timeout` is in seconds, default 120. See [Dev: `watch` and `ready`](verbs.md#dev-watch-and-ready).
 
 **`build.release`.** `kit build <target> --release` (and `--apk`) on a `gradle` or `kotlin` target runs the
 kind's release build, whatever `build` says: a debug `build: ':android:assembleDebug'` stays the debug
@@ -1015,17 +1021,20 @@ The base currency is USD (territory USA, region US).
 
 Beyond types, loading fails (exit 3) when:
 
-| Rule                                                              | Reported at                     |
-| ----------------------------------------------------------------- | ------------------------------- |
-| Both `gradle` and `toolchain` are set                             | `toolchain`                     |
-| A D1 database names a target that does not exist                  | `cloudflare.d1.<key>.target`    |
-| More than one D1 database has `default: true`                     | `cloudflare.d1`                 |
-| A suite extends a suite that is neither configured nor built-in   | `maestro.suites.<name>.extends` |
-| `shots` has no `raw` and there is no `maestro` block              | `shots.raw`                     |
-| A target is named `workspace`                                     | `targets.workspace`             |
-| A service is named after a `kit release` command                  | `release.services.<name>`       |
-| `iap.apple` has no `bundleId` and there is no `release.ios`       | `iap.apple.bundleId`            |
-| `iap.play` has no `packageName` and there is no `release.android` | `iap.play.packageName`          |
+| Rule                                                                                   | Reported at                     |
+| -------------------------------------------------------------------------------------- | ------------------------------- |
+| Both `gradle` and `toolchain` are set                                                  | `toolchain`                     |
+| A D1 database names a target that does not exist                                       | `cloudflare.d1.<key>.target`    |
+| More than one D1 database has `default: true`                                          | `cloudflare.d1`                 |
+| A suite extends a suite that is neither configured nor built-in                        | `maestro.suites.<name>.extends` |
+| `shots` has no `raw` and there is no `maestro` block                                   | `shots.raw`                     |
+| A target is named `workspace`                                                          | `targets.workspace`             |
+| A service is named after a `kit release` command                                       | `release.services.<name>`       |
+| `targets.<name>.dev.ready` without `watch`                                             | `targets.<name>.dev.ready`      |
+| `targets.<name>.dev.watch` with `run: false`                                           | `targets.<name>.dev.watch`      |
+| `dev.ready` sets both or neither of `file` and `line`, or a `line` that is not a regex | `targets.<name>.dev.ready`      |
+| `iap.apple` has no `bundleId` and there is no `release.ios`                            | `iap.apple.bundleId`            |
+| `iap.play` has no `packageName` and there is no `release.android`                      | `iap.play.packageName`          |
 
 Other checks happen when a command needs the value: a missing `app` field with no `release` fallback,
 `--release` builds without `release.android.module`, `release.ios.xcconfig` without `versions.keys.ios`.

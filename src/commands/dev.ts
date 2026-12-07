@@ -14,9 +14,9 @@ export default defineCommand({
     'kit dev --dry-run --json',
   ].join('\n'),
   async run(ctx) {
-    const { relative } = await import('node:path')
+    const { relative, resolve } = await import('node:path')
     const { requireProject } = await import('../cli/command')
-    const { beforeSteps, installGroup, selectTargets, targetCommands, WORKSPACE } =
+    const { beforeSteps, installGroup, selectTargets, targetCommands, verbSpec, WORKSPACE } =
       await import('../lib/targets')
     const { envsFor } = await import('./deploy')
     const { devRegistryEnv } = await import('../lib/worker')
@@ -39,7 +39,7 @@ export default defineCommand({
     // Validates names (with a suggestion); `workspace` alone selects no target.
     const names = selectTargets(config, named).targets.map(([n]) => n)
     const envs = envsFor(config, names, ctx.args.env)
-    const lanes: { name: string; commands: import('../lib/targets').PlannedCommand[] }[] = []
+    const lanes: import('../lib/concurrent').Lane[] = []
     if (bare || named.includes(WORKSPACE)) {
       const ws = config.workspace?.dev
       if (ws) {
@@ -54,8 +54,27 @@ export default defineCommand({
       const cmds = targetCommands(root, config, name, 'dev', { env: envs.get(name), extra: ctx.rest })
       if (cmds) {
         // One dev registry for every Worker in the repo: see devRegistryEnv.
-        const registry = devRegistryEnv(root, config.targets[name]!)
-        lanes.push({ name, commands: cmds.map((c) => ({ ...c, env: { ...registry, ...c.env } })) })
+        const t = config.targets[name]!
+        const registry = devRegistryEnv(root, t)
+        const lane: import('../lib/concurrent').Lane = {
+          name,
+          commands: cmds.map((c) => ({ ...c, env: { ...registry, ...c.env } })),
+        }
+        // `watch` commands start first, in the target dir, with the same env as the server.
+        const { watch, ready } = verbSpec(t, 'dev')
+        if (watch?.length) {
+          const cwd = resolve(root, t.dir)
+          const env = { ...registry, ...(envs.get(name) ? { KIT_ENV: envs.get(name)! } : {}) }
+          lane.watch = watch.map((s) => ({ title: s, cmd: shell(s), cwd, env }))
+          if (ready) {
+            lane.ready = {
+              file: ready.file === undefined ? undefined : resolve(cwd, ready.file),
+              line: ready.line === undefined ? undefined : new RegExp(ready.line),
+              timeoutMs: (ready.timeout ?? 120) * 1000,
+            }
+          }
+        }
+        lanes.push(lane)
       } else if (!bare) {
         throw new KitError(
           `Target "${name}" has no dev command`,
@@ -87,7 +106,7 @@ export default defineCommand({
       !!ctx.flags.yes,
     ).map((b) => ({ ...b, cwd: root, env: { KIT_ROOT: root } }))
     const setup = [...(install?.commands ?? []), ...before]
-    const planned = [
+    const planned: import('../lib/concurrent').Lane[] = [
       ...(install ? [{ name: install.title, commands: install.commands }] : []),
       ...(before.length ? [{ name: 'before', commands: before }] : []),
       ...lanes,
@@ -101,11 +120,27 @@ export default defineCommand({
           plan: planned.map((l) => ({
             target: l.name,
             commands: l.commands.map((c) => ({ cmd: c.cmd, cwd: where(c.cwd) })),
+            ...(l.watch ? { watch: l.watch.map((c) => ({ cmd: c.cmd, cwd: where(c.cwd) })) } : {}),
+            ...(l.ready
+              ? {
+                  ready: {
+                    ...(l.ready.file ? { file: where(l.ready.file) } : {}),
+                    ...(l.ready.line ? { line: l.ready.line.source } : {}),
+                    timeout: l.ready.timeoutMs / 1000,
+                  },
+                }
+              : {}),
           })),
         })
       } else {
-        for (const l of planned)
+        for (const l of planned) {
+          for (const c of l.watch ?? []) ctx.log.step(`${l.name}  ${where(c.cwd)} watch $ ${c.cmd.join(' ')}`)
+          if (l.ready) {
+            const on = l.ready.file ? where(l.ready.file) : `/${l.ready.line?.source}/`
+            ctx.log.step(`${l.name}  waits for ${on} (${l.ready.timeoutMs / 1000}s)`)
+          }
           for (const c of l.commands) ctx.log.step(`${l.name}  ${where(c.cwd)} $ ${c.cmd.join(' ')}`)
+        }
       }
       return
     }
@@ -117,8 +152,9 @@ export default defineCommand({
     }
 
     let results: { name: string; code: number }[]
-    // A muted server can't be attached: its output goes through the lane filter.
-    const muted = lanes.some((l) => l.commands.some((c) => c.mute))
+    // A muted server can't be attached: its output goes through the lane filter. Nor can a lane
+    // with `watch`: its watchers share the terminal and the lane waits on their output.
+    const muted = lanes.some((l) => l.watch?.length || l.commands.some((c) => c.mute))
     if (lanes.length === 1 && !ctx.flags.json && !muted) {
       // One server: attach it to the terminal (stdin works, no prefixes).
       const lane = lanes[0]!
