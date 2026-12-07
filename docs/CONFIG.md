@@ -363,14 +363,16 @@ A target can opt out of unclaimed files with `affected: { unclaimed: false }` (d
 selected only by files it claims (under its `dir` or matching `paths`, by the rules above), never because a
 changed file belongs to no target (README, docs, `.github/**`). Unlike `affected.ignore`, which drops
 files for every target, this changes one target. A root target (`dir: '.'`) claims nothing without a
-positive `paths` entry, so `unclaimed: false` there is a config error.
+positive `paths` entry, so `unclaimed: false` there is a config error. kit's own files are unclaimed
+too: `kit.config.ts`, the kit pin (`package.json`, or `.kit/package.json`) and its lockfile no longer
+select such a target, so list them in its `paths` when a change to them must run it.
 
 ```ts
 targets: {
   app: {
     kind: 'kotlin',
     dir: '.',
-    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml'],
+    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml', '.kit/kit.config.ts'],
     affected: { unclaimed: false }, // a README or docs change never selects the app
   },
   admin: { kind: 'vite', dir: 'admin' },
