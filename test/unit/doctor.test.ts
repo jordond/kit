@@ -28,6 +28,7 @@ import {
   versionMatches,
 } from '../../src/commands/doctor'
 import type { KitConfig } from '../../src/config/schema'
+import { plainExpressions } from '../../src/lib/env/github'
 import { checkLeftovers, emptyGemfile, redundantInstalls, stubPackage } from '../../src/lib/doctor/checks'
 import { CHROME_HINT, CHROME_MIN_MAJOR } from '../../src/lib/chrome'
 
@@ -269,6 +270,52 @@ describe('leftovers', () => {
       hint: 'Delete a. Delete b',
     })
     expect(c?.fix).toBeUndefined()
+  })
+})
+
+describe('leftovers: what is not one', () => {
+  const SETUP = 'jordond/kit/.github/actions/setup@0123abc'
+  const has = { root: true, kit: true }
+  const wf = (steps: unknown[]) => ({ jobs: { ci: { steps } } })
+
+  test('a script with a second command on a new line is not a stub', () => {
+    expect(stubPackage({ scripts: { x: 'echo a\nrm -rf x' } })).toBe(false)
+    expect(stubPackage({ scripts: { x: 'echo a\r\nrm -rf x' } })).toBe(false)
+    expect(stubPackage({ scripts: { x: 'echo a\nb' } })).toBe(false)
+  })
+  test('a package.json with any key beyond the placeholder keys is not a stub', () => {
+    const scripts = { test: 'echo hi' }
+    expect(stubPackage({ name: 'a', version: '1.0.0', private: true, type: 'module', scripts })).toBe(true)
+    for (const key of [
+      'lint-staged',
+      'prettier',
+      'overrides',
+      'patchedDependencies',
+      'trustedDependencies',
+      'catalog',
+      'imports',
+    ]) {
+      expect(stubPackage({ name: 'a', scripts, [key]: {} })).toBe(false)
+    }
+  })
+  test('a guarded setup step or install step is not flagged', () => {
+    const install = { run: 'bun install' }
+    const push = "github.event_name == 'push'"
+    expect(redundantInstalls(wf([{ uses: SETUP, if: push }, install]), has)).toEqual([])
+    expect(redundantInstalls(wf([{ uses: SETUP, 'continue-on-error': true }, install]), has)).toEqual([])
+    expect(redundantInstalls(wf([{ uses: SETUP }, { ...install, if: push }]), has)).toEqual([])
+    expect(redundantInstalls(wf([{ uses: SETUP }, install]), has)).toEqual(['step 2: bun install'])
+  })
+  test('a Gemfile line that is more than a source is a gem', () => {
+    expect(emptyGemfile('source "x"; gem "fastlane"\n')).toBe(false)
+    expect(emptyGemfile('source "x" if cond\n')).toBe(false)
+    expect(emptyGemfile("source 'https://rubygems.org' # the default\n")).toBe(true)
+  })
+  test('a step name that held an expression is not shown mangled', () => {
+    const text = `jobs:\n  ci:\n    steps:\n      - uses: ${SETUP}\n      - name: \${{ matrix.x }} install\n        run: bun install\n`
+    const plain = Bun.YAML.parse(plainExpressions(text))
+    expect(redundantInstalls(plain, has)).toEqual(['step 2: bun install'])
+    expect(redundantInstalls(plain, has, Bun.YAML.parse(text))).toEqual(['${{ matrix.x }} install'])
   })
 })
 

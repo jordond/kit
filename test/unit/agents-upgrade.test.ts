@@ -240,6 +240,9 @@ describe('upgradePrompt', () => {
     expect(prompt).toContain('## Leftovers to check')
     expect(prompt).toContain('github>jordond/kit//renovate/default')
     expect(prompt).toContain('dev.jordond.kit.lint')
+    expect(prompt).toContain('/gradle.md')
+    expect(prompt).not.toContain('gradle/README.md')
+    expect(prompt).toContain('follow each hint, including its condition')
     expect(prompt).toContain('2. Work through "Leftovers to check", then look for workarounds')
   })
 
