@@ -13,6 +13,26 @@ negation. A boolean without a default takes `--no-<flag>` only when it sets `neg
 args: { build: { type: 'boolean', default: true, description: 'Build the app first' } },   // --no-build
 ```
 
+### Reserved flags
+
+kit parses these for every command, so a repo command cannot declare them as `args` (by name or by `short`).
+The command fails to load, exit 2, naming the file. A `passthrough` command declares no flags and is not checked.
+
+| Flag        | Short |
+| ----------- | ----- |
+| `--help`    | `-h`  |
+| `--version` | `-V`  |
+| `--json`    |       |
+| `--dry-run` | `-n`  |
+| `--yes`     | `-y`  |
+| `--verbose` | `-v`  |
+| `--quiet`   | `-q`  |
+| `--bail`    |       |
+
+```
+.kit/commands/seed.ts declares --version, a flag kit reserves
+```
+
 ## Working directory
 
 A repo command runs in the directory the user ran kit from. Set `cwd: 'root'` to start it (and a

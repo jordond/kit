@@ -73,3 +73,28 @@ describe('cwd', () => {
     expect(real(out.caller)).toBe(real(out.cwd))
   })
 })
+
+describe('reserved flags', () => {
+  const cmd = (extra: string) => `import { defineCommand } from '@jordond/kit'
+export default defineCommand({
+  description: 'Declares a reserved flag',
+  ${extra}
+  run() {},
+})
+`
+  test('a repo command declaring --version exits 2 naming the file', async () => {
+    writeFileSync(join(fx.dir, '.kit/commands/clash.ts'), cmd("args: { version: { type: 'string' } },"))
+    const r = await fx.kit(['clash'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('.kit/commands/clash.ts declares --version')
+  })
+
+  test('a passthrough command loads', async () => {
+    writeFileSync(
+      join(fx.dir, '.kit/commands/pass.ts'),
+      cmd("passthrough: true,\n  args: { version: { type: 'string' } },"),
+    )
+    const r = await fx.kit(['pass'])
+    expect(r.code).toBe(0)
+  })
+})
