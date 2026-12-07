@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { installDir } from '../config/load'
 import { KIT_PACKAGE } from './kitref'
 
@@ -148,6 +148,15 @@ export function kitBinDir(from: string): string | undefined {
   if (!copy) return undefined
   const bin = join(copy.dir, 'bin')
   return existsSync(join(bin, 'kit')) ? bin : undefined
+}
+
+/**
+ * `path` with `bin` first, or undefined when there is nothing to change: no launcher, no PATH, or
+ * `bin` already first (a kit started by a kit must not grow PATH per level).
+ */
+export function pathWithKit(bin: string | undefined, path: string | undefined): string | undefined {
+  if (!bin || !path || path.split(delimiter)[0] === bin) return undefined
+  return `${bin}${delimiter}${path}`
 }
 
 /** The kit a `kit` on PATH would start outside a repo: the launcher's own package. */

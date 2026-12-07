@@ -75,7 +75,7 @@ case "$*" in
   "deployments list"*) cat "${fx.dir}/.deployments.json" 2>/dev/null || echo '[]'; exit 0 ;;
   "versions list"*) cat "${fx.dir}/.versions.json" 2>/dev/null || echo '[]'; exit 0 ;;
   *"SELECT 1 AS n"*) echo ' wrangler banner'; echo '[{"results":[{"n":1}],"success":true},{"results":[{"n":2}],"success":true}]'; exit 0 ;;
-  "kv key list --binding KV --prefix a --local") echo '[{"name":"a","metadata":{"v":1}},{"name":"ab"}]'; exit 0 ;;
+  "kv key list --binding KV --prefix=a --local") echo '[{"name":"a","metadata":{"v":1}},{"name":"ab"}]'; exit 0 ;;
   "kv key list"*) echo '[{"name":"zzz"}]'; exit 0 ;;
   "kv key get a --binding KV --local") printf 'value-a'; exit 0 ;;
   *sqlite_master*) cat "${fx.dir}/.tables.json" 2>/dev/null || echo '[{"results":[],"success":true}]'; exit 0 ;;
@@ -936,27 +936,34 @@ describe('db backup / restore / seed / reset', () => {
 
 describe('d1Query, kvGet and kvPut from a repo command', () => {
   const KV = "{ target: 'edge', binding: 'KV' }"
-  beforeEach(() => {
+  const command = (name: string, body: string) => {
     mkdirSync(join(fx.dir, '.kit/commands'), { recursive: true })
     writeFileSync(
-      join(fx.dir, '.kit/commands/data.ts'),
+      join(fx.dir, `.kit/commands/${name}.ts`),
       `import { d1Query, defineCommand, kvGet, kvPut } from '@jordond/kit'
 export default defineCommand({
-  description: 'Read and write the stores',
+  description: 'Stores',
   async run(ctx) {
-    const rows = await d1Query<{ n: number }>(ctx, 'SELECT 1 AS n; SELECT 2 AS n', { db: 'db', statement: 1 })
-    const hit = await kvGet(ctx, 'a', ${KV})
-    const miss = await kvGet(ctx, 'nope', { ...${KV}, remote: true })
-    await kvPut(ctx, 'a', 'v 1', { ...${KV}, remote: true, metadata: { x: 1 } })
-    console.log(JSON.stringify({ rows, hit, miss: miss ?? null }))
+${body}
   },
 })
 `,
     )
+  }
+  beforeEach(() => {
+    command(
+      'data',
+      `    const rows = await d1Query<{ n: number }>(ctx, 'SELECT 1 AS n; SELECT 2 AS n', { db: 'db', statement: 1 })
+    const hit = await kvGet(ctx, 'a', ${KV})
+    const miss = await kvGet(ctx, 'nope', { ...${KV}, remote: true })
+    await kvPut(ctx, 'a', 'v 1', { ...${KV}, remote: true, metadata: { x: 1 } })
+    console.log(JSON.stringify({ rows, hit, miss: miss ?? null }))`,
+    )
   })
+  const AMBIENT = { CLOUDFLARE_ACCOUNT_ID: 'deadbeefdeadbeefdeadbeefdeadbeef' }
 
   test('runs wrangler from the target with the account pinned; a missing key is undefined', async () => {
-    const r = await fx.kit(['data'], { env: { CLOUDFLARE_ACCOUNT_ID: 'deadbeefdeadbeefdeadbeefdeadbeef' } })
+    const r = await fx.kit(['data'], { env: AMBIENT })
     expect(r.stderr).toBe('')
     expect(r.code).toBe(0)
     expect(JSON.parse(r.stdout)).toEqual({
@@ -965,21 +972,125 @@ export default defineCommand({
       miss: null,
     })
     expect(summary()).toEqual([
-      './apps/edge wrangler d1 execute infra-db --local --command SELECT 1 AS n; SELECT 2 AS n --json',
-      './apps/edge wrangler kv key list --binding KV --prefix a --local',
+      './apps/edge wrangler d1 execute infra-db --local --command=SELECT 1 AS n; SELECT 2 AS n --json',
+      './apps/edge wrangler kv key list --binding KV --prefix=a --local',
       './apps/edge wrangler kv key get a --binding KV --local',
-      './apps/edge wrangler kv key list --binding KV --prefix nope --remote',
-      './apps/edge wrangler kv key put a v 1 --binding KV --metadata {"x":1} --remote',
+      './apps/edge wrangler kv key list --binding KV --prefix=nope --remote',
+      './apps/edge wrangler kv key put a v 1 --binding KV --metadata={"x":1} --remote',
     ])
     expect(accounts()).toEqual(Array(5).fill(EDGE_ID))
   })
 
-  test('a failing wrangler throws a KitError with the redacted tail, exit 1', async () => {
-    fx.fail('wrangler', 1, 'line1\nline2\nline3\nline4')
-    const r = await fx.kit(['data'])
+  test('SQL and keys that start with a dash never reach wrangler as a flag', async () => {
+    command(
+      'dash',
+      `    await d1Query(ctx, '-- note\\nSELECT 1 AS n; SELECT 2 AS n', { db: 'db' })
+    await kvPut(ctx, 'k', '--flag value', ${KV})
+    const bad = await kvGet(ctx, '-x', ${KV}).catch((e) => e.exitCode)
+    console.log(JSON.stringify({ bad }))`,
+    )
+    const r = await fx.kit(['dash'])
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({ bad: 2 })
+    const [d1, put] = summary()
+    expect(d1).toContain('--command=-- note')
+    expect(put).toStartWith('./apps/edge wrangler kv key put k --binding KV --path=')
+    expect(put).not.toContain('--flag value')
+    expect(summary()).toHaveLength(2)
+  })
+
+  test('--env reaches wrangler for D1 and KV', async () => {
+    command(
+      'envs',
+      `    await d1Query(ctx, 'SELECT 1 AS n', { db: 'db', env: 'staging' })
+    await kvPut(ctx, 'k', 'v', { ...${KV}, env: 'staging' })`,
+    )
+    expect((await fx.kit(['envs'])).code).toBe(0)
+    expect(summary().map((l) => l.includes('--env=staging'))).toEqual([true, true])
+  })
+
+  test('a failing wrangler: the JSON error text, not the braces; a written value is masked', async () => {
+    command('put', `    await kvPut(ctx, 'k', 'hunter2-secret', ${KV})`)
+    fx.fail('wrangler', 1, '{\n  "error": {\n    "text": "bad value hunter2-secret for k"\n  }\n}')
+    const r = await fx.kit(['put'])
     expect(r.code).toBe(1)
-    expect(r.stderr).toContain('wrangler d1 execute on infra-db failed (exit 1)')
-    expect(r.stderr).toContain('line4')
-    expect(r.stderr).not.toContain('line1')
+    expect(r.stderr).toContain('wrangler kv key put on KV failed (exit 1)')
+    expect(r.stderr).toContain('bad value *** for k')
+    expect(r.stderr).not.toContain('hunter2-secret')
+    command('q', "    await d1Query(ctx, 'SELECT secretcol FROM t', { db: 'db' })")
+    fx.fail('wrangler', 1, '{ "error": { "text": "no such table near SELECT secretcol FROM t" } }')
+    const q = await fx.kit(['q'])
+    expect(q.stderr).toContain('no such table near ***')
+    expect(q.stderr).not.toContain('secretcol')
+  })
+
+  test('--dry-run: a KV write and a `write: true` statement run nothing; a read still runs', async () => {
+    command(
+      'dry',
+      `    await kvPut(ctx, 'a', 'topsecretvalue', { ...${KV}, remote: true })
+    const gone = await d1Query(ctx, 'DELETE FROM t', { db: 'db', remote: true, write: true })
+    const rows = await d1Query(ctx, 'SELECT 1 AS n', { db: 'db' })
+    console.log(JSON.stringify({ gone, rows }))`,
+    )
+    const r = await fx.kit(['dry', '--dry-run'], { env: AMBIENT })
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({ gone: [], rows: [{ n: 1 }] })
+    expect(r.stderr).toContain('would write KV key "a" on edge/KV (remote)')
+    expect(r.stderr).toContain('would run a write statement on infra-db (remote)')
+    expect(r.stderr).not.toContain('topsecretvalue')
+    expect(r.stderr).not.toContain('DELETE')
+    expect(summary()).toEqual([
+      './apps/edge wrangler d1 execute infra-db --local --command=SELECT 1 AS n --json',
+    ])
+    const verbose = await fx.kit(['dry', '--dry-run', '--verbose'])
+    expect(verbose.stderr).toContain('DELETE FROM t')
+  })
+
+  describe("with accountId 'from-env'", () => {
+    beforeEach(() => {
+      writeFileSync(join(fx.dir, 'kit.config.ts'), CONFIG.replace("'from-wrangler'", "'from-env'"))
+      command(
+        'remote',
+        `    await d1Query(ctx, 'SELECT 1 AS n', { db: 'db', remote: true })
+    await kvGet(ctx, 'a', { ...${KV}, remote: true })`,
+      )
+    })
+    const NONE = { CLOUDFLARE_ACCOUNT_ID: '' }
+
+    test('a remote call without a named account exits 3 and reaches no wrangler', async () => {
+      const r = await fx.kit(['remote'], { env: NONE })
+      expect(r.code).toBe(3)
+      expect(r.stderr).toContain('CLOUDFLARE_ACCOUNT_ID')
+      expect(fx.calls()).toEqual([])
+    })
+
+    test('with the variable set, the call carries that id; a local call needs none', async () => {
+      const r = await fx.kit(['remote'], { env: { CLOUDFLARE_ACCOUNT_ID: EDGE_ID } })
+      expect(r.code).toBe(0)
+      expect(accounts()).toEqual([EDGE_ID, EDGE_ID])
+      command('local', "    await d1Query(ctx, 'SELECT 1 AS n', { db: 'db' })")
+      expect((await fx.kit(['local'], { env: NONE })).code).toBe(0)
+    })
+  })
+})
+
+describe("built-ins are as on main with 'from-wrangler' and no account_id", () => {
+  beforeEach(() => {
+    writeFileSync(
+      join(fx.dir, 'apps/edge/wrangler.jsonc'),
+      '{ "name": "edge", "d1_databases": [{ "binding": "DB", "database_name": "infra-db" }] }',
+    )
+  })
+
+  test('kit logs edge --dry-run prints its plan', async () => {
+    expect((await fx.kit(['logs', 'edge', '--dry-run'])).code).toBe(0)
+  })
+
+  test('kit db migrate --remote --dry-run prints its plan', async () => {
+    expect((await fx.kit(['db', 'migrate', '--db', 'db', '--remote', '--dry-run'])).code).toBe(0)
+  })
+
+  test('kit wrangler with no arguments is a usage error', async () => {
+    expect((await fx.kit(['wrangler'])).code).toBe(2)
   })
 })

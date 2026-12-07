@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, posix } from 'node:path'
 import { androidApp } from '../app/config'
@@ -6,8 +6,8 @@ import { onCleanup } from '../cleanup'
 import { adb, type DeviceEnv, type DeviceTarget, platformOf, quietCapture } from '../devices'
 import { ExitCode, KitError } from '../errors'
 import { childEnv, runPiped } from '../proc'
-import { asApp, asShell, noBackend, pickBackend, pushOpsAndroid, requireInstalled, shQuote } from './android'
-import { describeOps, type LoadOp } from './config'
+import { asApp, canRunAs, noBackend, pickBackend, pushOpsAndroid, requireInstalled, shQuote } from './android'
+import type { LoadOp } from './config'
 import { requireSimulator } from './index'
 import { applyOpsIos, containerPath, dataContainer, terminate } from './ios'
 
@@ -23,6 +23,9 @@ export interface AppFileChanges {
   /** Paths inside the app's storage to delete; fine when absent. */
   remove?: string[]
 }
+
+/** Links never travel into app storage: a link to `~/.ssh` or `.env` must not be copied as its target. */
+const notLink = (src: string): boolean => !lstatSync(src).isSymbolicLink()
 
 /** `path` inside the app's storage, or a usage error when it is absolute or climbs out. */
 function inApp(path: string): string {
@@ -40,7 +43,8 @@ function inApp(path: string): string {
 /**
  * Replace and remove files in the app's storage on a simulator, emulator or debuggable device: the
  * app is stopped first, every `remove` runs, then each `copy` replaces its destination. Under
- * `--dry-run` it logs the plan and writes nothing. Returns the device id to use afterwards: an
+ * `--dry-run` it logs the plan and writes nothing. Symlinks inside a copied directory are skipped, and
+ * a `from` that is itself a symlink is refused. Returns the device id to use afterwards: an
  * emulator can come back under another serial after `adb root`.
  */
 export async function pushAppFiles(
@@ -53,7 +57,11 @@ export async function pushAppFiles(
     if (!isAbsolute(c.from) || !existsSync(c.from)) {
       throw new KitError(`${c.from} is not an existing absolute path`, undefined, ExitCode.usage)
     }
-    return { from: c.from, to: inApp(c.to), dir: statSync(c.from).isDirectory() }
+    const stat = lstatSync(c.from)
+    if (stat.isSymbolicLink()) {
+      throw new KitError(`${c.from} is a symlink`, 'Pass the real file or directory', ExitCode.usage)
+    }
+    return { from: c.from, to: inApp(c.to), dir: stat.isDirectory() }
   })
   const removes = (changes.remove ?? []).map(inApp)
   await requireSimulator(target, device)
@@ -70,7 +78,12 @@ export async function pushAppFiles(
     ]),
   ]
   if (env.flags.dryRun) {
-    for (const line of describeOps(ops)) env.log.step(line)
+    // The plan names the caller's `from`, not the staging index the transports use.
+    const plan = [
+      ...removes.map((path) => `remove ${path}`),
+      ...copies.flatMap((c) => [`remove ${c.to}`, `copy ${c.from}${c.dir ? '/' : ''} -> ${c.to}`]),
+    ]
+    for (const line of plan) env.log.step(line)
     return { device }
   }
 
@@ -82,7 +95,7 @@ export async function pushAppFiles(
     copies.forEach((c, i) => {
       const to = join(staged, String(i))
       if (c.dir) mkdirSync(to)
-      cpSync(c.from, to, { recursive: true, dereference: true })
+      cpSync(c.from, to, { recursive: true, filter: notLink })
     })
     if (backend !== undefined && pkg !== undefined) {
       env.log.step(`stopping ${pkg}`)
@@ -102,7 +115,8 @@ export async function pushAppFiles(
 /**
  * The text of a file in the app's storage, or undefined when the file is absent. Storage that cannot
  * be reached (not installed, not debuggable, the device gone) throws: absent and unreachable are
- * different answers.
+ * different answers. Android reads through `run-as` only: it never runs `adb root`, which restarts
+ * adbd and can change an emulator's serial.
  */
 export async function readAppFile(
   env: DeviceEnv,
@@ -119,11 +133,17 @@ export async function readAppFile(
 
   const pkg = androidApp(env.config).packageName
   await requireInstalled(env, device, pkg)
-  const backend = await pickBackend(env, device, pkg)
-  if (backend === undefined) throw noBackend()
-  const { serial, via } = backend
-  const where = via === 'run-as' ? rel : `/data/data/${pkg}/${rel}`
-  const as = (script: string) => (via === 'run-as' ? asApp(pkg, script) : asShell(script))
+  if (!(await canRunAs(env, device, pkg))) {
+    throw new KitError(
+      'Reading app files needs run-as, and the installed build is not debuggable',
+      'kit app install android',
+      ExitCode.precondition,
+    )
+  }
+  const serial = device
+  // `./` keeps a name that starts with `-` from being read as an option; run-as starts in the data dir.
+  const where = `./${rel}`
+  const as = (script: string) => asApp(pkg, script)
 
   const probe = await runPiped([
     adb(env),
@@ -142,7 +162,7 @@ export async function readAppFile(
   }
   if (answer === 'absent') return undefined
 
-  const proc = Bun.spawn([adb(env), '-s', serial, 'exec-out', as(`cat ${shQuote(where)}`)], {
+  const proc = Bun.spawn([adb(env), '-s', serial, 'exec-out', as(`cat -- ${shQuote(where)}`)], {
     env: childEnv(),
     stdin: 'ignore',
     stdout: 'pipe',

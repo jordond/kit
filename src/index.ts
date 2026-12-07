@@ -1,9 +1,10 @@
 import { type KitContext, requireProject } from './cli/command'
 import type { KitConfigInput } from './config/schema'
 import { pinCloudflareAccount as pin } from './lib/cloudflare'
-import type { KvOptions } from './lib/cloudflare-data'
+import type { D1QueryOptions, KvOptions, StoreCtx } from './lib/cloudflare-data'
 import type { DeviceTarget } from './lib/devices'
 import type { WorkerCheck } from './lib/env/workers-check'
+import type { AppFileChanges } from './lib/fixtures/files'
 
 export type { BuiltinOptions, Flags, Group, KitCommand, KitContext, RemoteCheck } from './cli/command'
 export { defineCommand, requireProject } from './cli/command'
@@ -47,18 +48,18 @@ export function pinCloudflareAccount(ctx: Pick<KitContext, 'root' | 'config'>): 
   return pin(root, config)
 }
 
-type StoreCtx = Pick<KitContext, 'root' | 'config' | 'flags' | 'log'>
-
 /**
  * Rows of `sql` on a `cloudflare.d1` database (`db`, or the only or default one), the local one
  * unless `remote`; `statement` picks which statement's rows (default the first). Runs wrangler from
- * the database's target with the account pinned. Never prompts and ignores `--dry-run`: confirm a
- * write with `confirmTyped` first. Failure throws a KitError.
+ * the database's target with the account pinned (`remote: true` takes the strict pin: with
+ * `'from-env'`, exit 3 unless the env names one account). `env` is a wrangler environment. Never
+ * prompts: confirm a write with `confirmTyped` first, and pass `write: true` on a statement that
+ * changes data so `--dry-run` logs it and returns `[]` instead of running it. Failure throws a KitError.
  */
 export async function d1Query<T = Record<string, unknown>>(
   ctx: StoreCtx,
   sql: string,
-  opts: { db?: string; remote?: boolean; statement?: number } = {},
+  opts: D1QueryOptions = {},
 ): Promise<T[]> {
   return (await import('./lib/cloudflare-data')).d1Query<T>(ctx, sql, opts)
 }
@@ -72,7 +73,10 @@ export async function kvGet(
   return (await import('./lib/cloudflare-data')).kvGet(ctx, key, opts)
 }
 
-/** Write a KV key (the value is one argv element; never prompts, ignores `--dry-run`). */
+/**
+ * Write a KV key (the value is one argv element). Never prompts; under `--dry-run` it logs the key
+ * and the target (never the value) and writes nothing.
+ */
 export async function kvPut(
   ctx: StoreCtx,
   key: string,
@@ -137,7 +141,7 @@ export async function pushAppFiles(
   ctx: StoreCtx,
   target: DeviceTarget,
   device: string,
-  changes: { copy?: { from: string; to: string }[]; remove?: string[] },
+  changes: AppFileChanges,
 ): Promise<{ device: string }> {
   const { root, config } = requireProject(ctx)
   const lib = await import('./lib/fixtures/files')

@@ -97,4 +97,83 @@ export default defineCommand({
     const r = await fx.kit(['pass'])
     expect(r.code).toBe(0)
   })
+
+  test('a global flag redeclared with its own type still loads and runs', async () => {
+    writeFileSync(
+      join(fx.dir, '.kit/commands/same.ts'),
+      cmd("args: { json: { type: 'boolean' }, 'dry-run': { type: 'boolean', short: 'n' } },"),
+    )
+    expect((await fx.kit(['same', '--json'])).code).toBe(0)
+  })
+
+  test('a positional named version is worded as a positional', async () => {
+    writeFileSync(join(fx.dir, '.kit/commands/pos.ts'), cmd("args: { version: { type: 'positional' } },"))
+    const r = await fx.kit(['pos'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('declares the positional <version>')
+  })
+})
+
+describe('a broken repo command', () => {
+  beforeEach(() => {
+    writeFileSync(
+      join(fx.dir, '.kit/commands/clash.ts'),
+      `import { defineCommand } from '@jordond/kit'
+export default defineCommand({ description: 'x', args: { version: { type: 'string' } }, run() {} })
+`,
+    )
+    writeFileSync(join(fx.dir, '.kit/commands/syntax.ts'), 'export default {{{\n')
+    writeFileSync(
+      join(fx.dir, '.kit/commands/fine.ts'),
+      `import { defineCommand } from '@jordond/kit'
+export default defineCommand({ description: 'Still here', run() { console.log('fine ran') } })
+`,
+    )
+  })
+
+  test('--help lists it as broken and everything else keeps working', async () => {
+    const r = await fx.kit(['--help'])
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('Still here')
+    expect(r.stderr).toContain('.kit/commands/clash.ts is broken')
+    expect(r.stderr).toContain('.kit/commands/syntax.ts is broken')
+    expect((await fx.kit(['test', '--help'])).code).toBe(0)
+    expect((await fx.kit(['fine'])).stdout).toContain('fine ran')
+    expect((await fx.kit(['test'])).code).toBe(0)
+  })
+
+  test('an unknown command still gets its own error, and completion still prints', async () => {
+    const typo = await fx.kit(['tset'])
+    expect(typo.code).toBe(2)
+    expect(typo.stderr).toContain('Unknown command "tset"')
+    const completion = await fx.kit(['completion', 'zsh'])
+    expect(completion.code).toBe(0)
+    expect(completion.stdout).toContain('#compdef kit')
+  })
+
+  test('running the broken command itself fails with its own reason', async () => {
+    const clash = await fx.kit(['clash'])
+    expect(clash.code).toBe(2)
+    expect(clash.stderr).toContain('.kit/commands/clash.ts declares --version')
+    expect((await fx.kit(['syntax'])).code).not.toBe(0)
+  })
+})
+
+test('a repo command that changes PATH sees its change in a child', async () => {
+  writeFileSync(
+    join(fx.dir, '.kit/commands/path.ts'),
+    `import { defineCommand, runCapture } from '@jordond/kit'
+export default defineCommand({
+  description: 'Prepend to PATH',
+  async run() {
+    process.env.PATH = '/custom/bin:' + process.env.PATH
+    const { stdout } = await runCapture(['sh', '-c', 'echo "$PATH"'])
+    console.log(stdout.trim().split(':')[0])
+  },
+})
+`,
+  )
+  const r = await fx.kit(['path'])
+  expect(r.code).toBe(0)
+  expect(r.stdout.trim()).toBe('/custom/bin')
 })

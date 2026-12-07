@@ -167,6 +167,8 @@ export async function loadAndroid(
     return { fixture: name, device: serial, via: backend.via, files: writtenPaths(ops) }
   } finally {
     staged.dispose()
+    // Also when `prepare` threw before anything was pushed: as before, the device temp dir goes.
+    await quietCapture([bin, '-s', serial, 'shell', `rm -rf ${shQuote(deviceTmpDir(pkg))}`])
   }
 }
 

@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkPathKit } from '../../src/lib/doctor/checks'
-import { compareVersions, copyVerdict, kitBinDir, kitCopyAt, pathKit, repoKit } from '../../src/lib/kit-copy'
+import {
+  compareVersions,
+  copyVerdict,
+  kitBinDir,
+  kitCopyAt,
+  pathKit,
+  pathWithKit,
+  repoKit,
+} from '../../src/lib/kit-copy'
 
 const tmp = mkdtempSync(join(tmpdir(), 'kit-copy-'))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -137,6 +145,13 @@ describe('which kit runs in a repo', () => {
       expect(copyVerdict(repo(`odd-${range.replace(/\W/g, '')}`, { range }), global)).toEqual({ kind: 'ok' })
     }
     expect(copyVerdict(repo('unpinned', {}), global)).toEqual({ kind: 'ok' })
+  })
+
+  test('pathWithKit prepends once, and leaves PATH alone when there is nothing to do', () => {
+    expect(pathWithKit('/k/bin', '/usr/bin:/bin')).toBe('/k/bin:/usr/bin:/bin')
+    expect(pathWithKit('/k/bin', '/k/bin:/usr/bin')).toBeUndefined()
+    expect(pathWithKit(undefined, '/usr/bin')).toBeUndefined()
+    expect(pathWithKit('/k/bin', undefined)).toBeUndefined()
   })
 
   test('kitBinDir is the launcher directory of the kit holding the path', () => {

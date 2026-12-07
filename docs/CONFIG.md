@@ -490,8 +490,10 @@ pins the id when there is one and runs unpinned when there is none or the two di
 
 A command is on the left because its definition says so (`remote`), and a repo command marks itself
 the same way: see [commands.md](commands.md#reaching-the-cloudflare-account). With a literal id or
-`'from-wrangler'`, a `remote` command gets the account pinned (built-ins already did); `'from-wrangler'`
-without an `account_id` in the worker's wrangler config exits 3.
+`'from-wrangler'`, a repo command marked `remote` gets the account pinned before it runs, and
+`'from-wrangler'` without an `account_id` in the worker's wrangler config exits 3 there. Built-ins keep
+pinning where they run wrangler (a `--dry-run`, or a usage error, comes first), so nothing about them
+changed.
 
 ## `app`
 

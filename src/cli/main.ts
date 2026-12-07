@@ -1,15 +1,13 @@
 import type { Args, Command } from 'gunshi'
 import { cli } from 'gunshi/bone'
-import { delimiter } from 'node:path'
 import pc from 'picocolors'
 import pkg from '../../package.json' with { type: 'json' }
 import { findRoot, loadConfig, loadDotEnv } from '../config/load'
 import type { KitConfig } from '../config/schema'
 import { installSignalHandlers, interrupted, runCleanup } from '../lib/cleanup'
 import { ExitCode, KitError } from '../lib/errors'
-import { kitBinDir } from '../lib/kit-copy'
+import { kitBinDir, pathWithKit } from '../lib/kit-copy'
 import { emitJson, jsonEmitted, log } from '../lib/log'
-import { addChildEnv } from '../lib/proc'
 import { builtins, groupDescriptions } from './builtins'
 import { computeFlags, runCommand, type KitCommand, type Runtime, toGunshi, withBuiltin } from './command'
 import { importRepoCommand, listRepoCommands } from './discover'
@@ -159,6 +157,24 @@ async function updateNotice(argv: string[]): Promise<void> {
   } catch {}
 }
 
+/** Repo commands that failed to load, with the reason. Only the command being run may fail the run. */
+const broken = new Map<Leaf, string>()
+
+/** Load a leaf for a listing, completion or a help page; a load failure is recorded, not thrown. */
+async function tryLoad(l: Leaf): Promise<KitCommand<Args> | undefined> {
+  try {
+    return await l.load()
+  } catch (e) {
+    broken.set(l, (e instanceof Error ? e.message : String(e)).split('\n')[0]!)
+    return undefined
+  }
+}
+
+/** Name each broken repo command and why, on stderr. */
+function reportBroken(): void {
+  for (const [l, why] of broken) log.warn(`.kit/commands/${l.path.join('/')}.ts is broken: ${why}`)
+}
+
 async function main(argv: string[]): Promise<number> {
   // The background child `notifyUpdate` starts: ask npm for the latest version, record it, exit.
   if (argv[0] === '__refresh-update-state') {
@@ -181,7 +197,9 @@ async function main(argv: string[]): Promise<number> {
     config = await loadConfig(root, quiet ? { warn: () => {} } : undefined)
     // `kit …` in a config string or a repo command's child runs the kit that is running.
     const bin = kitBinDir(import.meta.dir)
-    if (bin) addChildEnv({ PATH: [bin, process.env.PATH].filter(Boolean).join(delimiter) })
+    // Assigned to process.env (not addChildEnv): a repo command's own later change to PATH must win.
+    const path = pathWithKit(bin, process.env.PATH)
+    if (path !== undefined) process.env.PATH = path
   }
   const rt: Runtime = { root, config }
   const leaves = await collectLeaves(root, config)
@@ -195,7 +213,12 @@ async function main(argv: string[]): Promise<number> {
     // Completion needs the whole tree with args, so load every command. Only on this path.
     const { default: completion } = await import('@gunshi/plugin-completion')
     const all = new Map<Leaf, KitCommand<Args>>()
-    await Promise.all(leaves.map(async (l) => all.set(l, await l.load())))
+    await Promise.all(
+      leaves.map(async (l) => {
+        const cmd = await tryLoad(l)
+        if (cmd) all.set(l, cmd)
+      }),
+    )
     // The plugin bakes this process's `bun <entry>` into the script; call back through the `kit` on
     // PATH instead, so the launcher picks each project's pinned kit (and works outside a project).
     if (script) Object.defineProperty(process, 'execPath', { value: 'kit', configurable: true })
@@ -222,7 +245,9 @@ async function main(argv: string[]): Promise<number> {
   let target: Leaf | undefined
   const longest = matches[0]?.path.length
   for (const m of matches.filter((x) => x.path.length === longest)) {
-    const cmd = await m.load()
+    // Only the command being run may fail the run; `--help` lists a broken one instead.
+    const cmd = wantsHelp ? await tryLoad(m) : await m.load()
+    if (!cmd) continue
     if (target && target.source === 'builtin' && m.source === 'repo' && !cmd.override) {
       throw new KitError(
         `.kit/commands/${m.path.join('/')}.ts conflicts with built-in \`kit ${m.path.join(' ')}\``,
@@ -254,11 +279,17 @@ async function main(argv: string[]): Promise<number> {
     const level = leaves.filter(
       (l) => l.source === 'repo' && startsWith(l.path, tokens.slice(0, l.path.length - 1)),
     )
-    await Promise.all(level.map(async (l) => loaded.set(l, await l.load())))
+    await Promise.all(
+      level.map(async (l) => {
+        const cmd = await tryLoad(l)
+        if (cmd) loaded.set(l, cmd)
+      }),
+    )
     for (const l of level) {
-      l.description = loaded.get(l)?.description ?? ''
+      l.description = broken.has(l) ? `(broken: ${broken.get(l)})` : (loaded.get(l)?.description ?? '')
       l.override = loaded.get(l)?.override
     }
+    reportBroken()
     if (!target) for (const l of level) loaded.delete(l)
   }
 

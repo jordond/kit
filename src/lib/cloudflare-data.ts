@@ -1,22 +1,64 @@
 import type { KitContext } from '../cli/command'
 import { requireProject } from '../cli/command'
-import { d1Args, ensureWrangler, locality, pinCloudflareAccount, resolveD1, wrangler } from './cloudflare'
+import type { KitConfig } from '../config/schema'
+import {
+  ACCOUNT_VARIABLE,
+  d1Args,
+  ensureWrangler,
+  locality,
+  pinCloudflareAccount,
+  requireEnvAccount,
+  resolveD1,
+  wrangler,
+} from './cloudflare'
 import { ExitCode, KitError } from './errors'
-import { runPiped } from './proc'
-import { redact } from './secrets'
+import { addChildEnv, runPiped } from './proc'
+import { redact, registerSecret, secretFile } from './secrets'
 
 /**
  * Reading and writing a Worker's D1 and KV data from a repo command: wrangler, run from the
- * target's directory with the account pinned. Nothing here prompts or honours `--dry-run`: the
- * caller confirms a write (`confirmTyped`) before it calls one.
+ * target's directory with the account pinned. Nothing here prompts: the caller confirms a write
+ * (`confirmTyped`) before it calls one. Under `--dry-run` a KV write, and a D1 statement the
+ * caller marks `write`, log what they would do and run nothing.
  */
 
 /** What these helpers read from a command's context. */
 export type StoreCtx = Pick<KitContext, 'root' | 'config' | 'flags' | 'log'>
 
-/** The last three lines of wrangler's stderr (stdout when stderr is empty), redacted. */
-const tail = (stderr: string, stdout: string): string =>
-  redact((stderr.trim() || stdout.trim()).split('\n').slice(-3).join('\n'))
+/** A JSON object in `text`: the whole text, or from the first `{` to the last `}` after a banner. */
+function parseObject(text: string): Record<string, unknown> | undefined {
+  const from = text.indexOf('{')
+  const to = text.lastIndexOf('}')
+  if (from < 0 || to < from) return undefined
+  try {
+    const parsed: unknown = JSON.parse(text.slice(from, to + 1))
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Why wrangler failed, redacted: the `error.text` (or `message`) of the JSON error it prints under
+ * `--json`, else the last three lines of stderr (stdout when stderr is empty). `hide` are strings
+ * (SQL) wrangler may echo that the redaction registry does not hold.
+ */
+function failure(stderr: string, stdout: string, hide: string[] = []): string {
+  let message: string | undefined
+  for (const text of [stderr, stdout]) {
+    const error = parseObject(text)?.error as { text?: unknown; message?: unknown } | undefined
+    const found = error?.text ?? error?.message
+    if (typeof found === 'string' && found) {
+      message = found
+      break
+    }
+  }
+  let out = redact(message ?? (stderr.trim() || stdout.trim()).split('\n').slice(-3).join('\n'))
+  for (const h of hide) if (h) out = out.split(h).join('***')
+  return out
+}
 
 /** A JSON array in `stdout`: the whole text, or the slice from the first `[` when wrangler printed a banner first. */
 function parseArray(stdout: string): unknown[] | undefined {
@@ -42,26 +84,61 @@ export function parseD1Results(stdout: string): { results: unknown[] }[] | undef
 }
 
 /**
- * Run `sql` on a `cloudflare.d1` database (`--db`, or the only/default one; the local database
- * unless `remote`) and return the rows of statement `statement` (default the first).
+ * Pin the account for a call. A deployed store (`remote`) takes the strict path a `remote` command
+ * does: with `'from-env'`, exit 3 unless CLOUDFLARE_ACCOUNT_ID names one account, so the shell's
+ * ambient account never reaches wrangler. A local call pins leniently.
+ */
+function pin(root: string, config: KitConfig, remote: boolean, what: string): void {
+  if (remote && config.cloudflare?.accountId === 'from-env') {
+    addChildEnv({ [ACCOUNT_VARIABLE]: requireEnvAccount(root, what) })
+    return
+  }
+  pinCloudflareAccount(root, config)
+}
+
+export interface D1QueryOptions {
+  /** A `cloudflare.d1` key or database name; the only or default one when absent. */
+  db?: string
+  /** The deployed database; the local one otherwise. */
+  remote?: boolean
+  /** Which statement's rows to return (default the first). */
+  statement?: number
+  /** A wrangler environment (`--env`). */
+  env?: string
+  /** The SQL changes data: under `--dry-run` log it and run nothing. */
+  write?: boolean
+}
+
+/**
+ * Run `sql` on a `cloudflare.d1` database and return the rows of statement `statement`. Under
+ * `--dry-run` a `write: true` call logs the database (the SQL only with `--verbose`) and returns `[]`.
  */
 export async function d1Query<T = Record<string, unknown>>(
   ctx: StoreCtx,
   sql: string,
-  opts: { db?: string; remote?: boolean; statement?: number } = {},
+  opts: D1QueryOptions = {},
 ): Promise<T[]> {
   const { root, config } = requireProject(ctx)
   const db = resolveD1(config, opts.db)
+  const remote = opts.remote ?? false
+  if (opts.write && ctx.flags.dryRun) {
+    ctx.log.step(`dry run: would run a write statement on ${db.name} (${remote ? 'remote' : 'local'})`)
+    if (ctx.flags.verbose) ctx.log.dim(sql)
+    return []
+  }
   await ensureWrangler(ctx, root, config, [db.target])
-  pinCloudflareAccount(root, config)
-  const args = d1Args(db, { kind: 'exec', remote: opts.remote ?? false, sql, json: true })
-  const w = wrangler(root, config, db.target, ...args)
+  pin(root, config, remote, 'd1Query')
+  // `--command=<sql>` as one token: SQL that starts with `-` (a `-- note` comment) is never a flag.
+  const args = d1Args(db, { kind: 'exec', remote, sql, json: true }).flatMap((a, i, all) =>
+    all[i - 1] === '--command' ? [] : a === '--command' ? [`--command=${sql}`] : [a],
+  )
+  const w = wrangler(root, config, db.target, ...args, ...(opts.env ? [`--env=${opts.env}`] : []))
   const r = await runPiped(w.cmd, { cwd: w.cwd })
   const statements = r.code === 0 ? parseD1Results(r.stdout) : undefined
   if (!statements) {
     throw new KitError(
       `wrangler d1 execute on ${db.name} failed${r.code === 0 ? ': its output was not JSON' : ` (exit ${r.code})`}`,
-      tail(r.stderr, r.stdout) || undefined,
+      failure(r.stderr, r.stdout, [sql]) || undefined,
       ExitCode.failed,
     )
   }
@@ -84,6 +161,19 @@ export interface KvOptions {
   binding: string
   /** The deployed namespace; the local one otherwise. */
   remote?: boolean
+  /** A wrangler environment (`--env`), for a binding declared only under `env.<name>`. */
+  env?: string
+}
+
+/** A key that starts with `-` would reach wrangler as a flag. */
+function requireKey(key: string): void {
+  if (key === '' || key.startsWith('-')) {
+    throw new KitError(
+      `${JSON.stringify(key)} is not a usable KV key`,
+      'wrangler would read a key that is empty or starts with "-" as a flag',
+      ExitCode.usage,
+    )
+  }
 }
 
 async function kv(
@@ -95,14 +185,22 @@ async function kv(
 ): Promise<{ stdout: string }> {
   const { root, config } = requireProject(ctx)
   await ensureWrangler(ctx, root, config, [opts.target])
-  pinCloudflareAccount(root, config)
-  const args = [what, ...head, '--binding', opts.binding, ...more, locality(opts.remote ?? false)]
+  pin(root, config, opts.remote ?? false, `kv${what[0]!.toUpperCase()}${what.slice(1)}`)
+  const args = [
+    what,
+    ...head,
+    '--binding',
+    opts.binding,
+    ...(opts.env ? [`--env=${opts.env}`] : []),
+    ...more,
+    locality(opts.remote ?? false),
+  ]
   const w = wrangler(root, config, opts.target, 'kv', 'key', ...args)
   const r = await runPiped(w.cmd, { cwd: w.cwd })
   if (r.code !== 0) {
     throw new KitError(
       `wrangler kv key ${what} on ${opts.binding} failed (exit ${r.code})`,
-      tail(r.stderr, r.stdout) || undefined,
+      failure(r.stderr, r.stdout) || undefined,
       ExitCode.failed,
     )
   }
@@ -111,16 +209,17 @@ async function kv(
 
 /**
  * The value of `key` (exactly what wrangler prints) and its metadata when it has any, or undefined
- * when the key is not there.
- * Wrangler prints `Value not found` and exits 0 for a missing key, so a `kv key list --prefix`
- * existence check runs first.
+ * when the key is not there. A local `kv key get` prints `Value not found` and exits 0, and a remote
+ * one fails with a 404 that a missing namespace shares, so a `kv key list --prefix` existence check
+ * runs first (it lists every key that starts with `key`: keep keys specific).
  */
 export async function kvGet(
   ctx: StoreCtx,
   key: string,
   opts: KvOptions,
 ): Promise<{ value: string; metadata?: unknown } | undefined> {
-  const listed = await kv(ctx, opts, 'list', [], ['--prefix', key])
+  requireKey(key)
+  const listed = await kv(ctx, opts, 'list', [], [`--prefix=${key}`])
   const entries = parseArray(listed.stdout)
   if (!entries) {
     throw new KitError(`wrangler kv key list on ${opts.binding} printed no JSON`, undefined, ExitCode.failed)
@@ -133,18 +232,28 @@ export async function kvGet(
   return { value: got.stdout, ...(entry.metadata === undefined ? {} : { metadata: entry.metadata }) }
 }
 
-/** Write `value` at `key` (one argv element: use `wrangler kv key put --path` for a large value). */
+/**
+ * Write `value` at `key`. The value is registered for redaction first, so wrangler echoing it in an
+ * error is masked. A value that starts with `-` travels through a 0600 file (`--path`) so it is
+ * never read as a flag. Under `--dry-run` it logs the key and the target, never the value.
+ */
 export async function kvPut(
   ctx: StoreCtx,
   key: string,
   value: string,
   opts: KvOptions & { metadata?: unknown },
 ): Promise<void> {
-  await kv(
-    ctx,
-    opts,
-    'put',
-    [key, value],
-    opts.metadata === undefined ? [] : ['--metadata', JSON.stringify(opts.metadata)],
-  )
+  requireKey(key)
+  if (ctx.flags.dryRun) {
+    ctx.log.step(
+      `dry run: would write KV key ${JSON.stringify(key)} on ${opts.target}/${opts.binding} (${opts.remote ? 'remote' : 'local'})`,
+    )
+    return
+  }
+  registerSecret(value)
+  const viaFile = value.startsWith('-')
+  await kv(ctx, opts, 'put', viaFile ? [key] : [key, value], [
+    ...(viaFile ? [`--path=${secretFile('kv-put-value', value)}`] : []),
+    ...(opts.metadata === undefined ? [] : [`--metadata=${JSON.stringify(opts.metadata)}`]),
+  ])
 }

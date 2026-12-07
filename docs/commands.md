@@ -15,8 +15,17 @@ args: { build: { type: 'boolean', default: true, description: 'Build the app fir
 
 ### Reserved flags
 
-kit parses these for every command, so a repo command cannot declare them as `args` (by name or by `short`).
-The command fails to load, exit 2, naming the file. A `passthrough` command declares no flags and is not checked.
+kit parses these for every command, so a repo command cannot declare them as `args`. The command fails
+to load, exit 2, naming the file, when it:
+
+- declares `help` or `version` (a flag or a positional);
+- declares a global flag (`json`, `dry-run`, `yes`, `verbose`, `quiet`, `bail`) with another type or another
+  `short`; redeclaring one with its own type and no other short is the same flag and still loads;
+- gives any other flag a reserved short (`-h`, `-V`, `-n`, `-y`, `-v`, `-q`).
+
+A `passthrough` command declares no flags and is not checked. Only the command being run fails the run:
+`kit --help`, an unknown command and `kit completion` skip a file that does not load (a reserved flag, a
+syntax error) and name it on stderr as broken, with the reason.
 
 | Flag        | Short |
 | ----------- | ----- |
@@ -31,6 +40,7 @@ The command fails to load, exit 2, naming the file. A `passthrough` command decl
 
 ```
 .kit/commands/seed.ts declares --version, a flag kit reserves
+.kit/commands/seed.ts declares the positional <version>, a name kit reserves
 ```
 
 ## Working directory
@@ -89,21 +99,21 @@ An override that handles only some invocations runs the built-in for the rest: a
 
 `@jordond/kit` exports what repo commands otherwise copy into a `_lib` folder:
 
-| Export                                         | Does                                                                                                                                                 |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requireProject(ctx)`                          | `{ root, config }`, both defined, or exit 3 when kit runs outside a repo                                                                             |
-| `requireTools(command, tools)`                 | Exit 4 listing every tool missing from PATH, with one `brew install …, or apt install …` hint                                                        |
-| `runCapture(cmd, { separate: true })`          | `{ code, stdout, stderr }`: nothing printed, the two outputs kept apart. Without `separate`: `{ code, stdout }`, stderr shown                        |
-| `runOrThrow(cmd, { separate: true })`          | `{ stdout, stderr }`, or a `ProcError` whose message is the command line, the exit code and what the child wrote to stderr                           |
-| `kitArgv(...argv)`                             | The command line that runs this same kit again with `argv`                                                                                           |
-| `confirmTyped({ target, word, … })`            | Shows `target`, then has the person type `word` before a write                                                                                       |
-| `checkWorkerSecrets(ctx, targets?, { env })`   | What `kit env check --workers` finds, per target: `{ status, missing, optionalMissing, error? }`, from `wrangler secret list` on the deployed Worker |
-| `readWranglerConfig(dir)`                      | `{ file, data }` for the `wrangler.jsonc`, `.json` or `.toml` in `dir`, parsed; undefined when there is none or it does not parse                    |
-| `pinCloudflareAccount(ctx)`                    | Pins `cloudflare.accountId` for every child kit starts afterwards and returns the id (undefined when none)                                           |
-| `childEnv(env?)`                               | The environment a child gets: `process.env`, the pinned account, `kit` on `PATH`, then `env`. Pass it to a raw `Bun.spawn`                           |
-| `d1Query(ctx, sql, { db, remote, statement })` | The rows of one statement on a `cloudflare.d1` database; see [D1 and KV](#d1-and-kv)                                                                 |
-| `kvGet`, `kvPut`                               | Read or write one key of a worker target's KV binding; see [D1 and KV](#d1-and-kv)                                                                   |
-| `run`, `runQuiet`, `runLines`, `runSteps`…     | Children with inherited, merged or line-by-line output; step trees                                                                                   |
+| Export                                                     | Does                                                                                                                                                 |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireProject(ctx)`                                      | `{ root, config }`, both defined, or exit 3 when kit runs outside a repo                                                                             |
+| `requireTools(command, tools)`                             | Exit 4 listing every tool missing from PATH, with one `brew install …, or apt install …` hint                                                        |
+| `runCapture(cmd, { separate: true })`                      | `{ code, stdout, stderr }`: nothing printed, the two outputs kept apart. Without `separate`: `{ code, stdout }`, stderr shown                        |
+| `runOrThrow(cmd, { separate: true })`                      | `{ stdout, stderr }`, or a `ProcError` whose message is the command line, the exit code and what the child wrote to stderr                           |
+| `kitArgv(...argv)`                                         | The command line that runs this same kit again with `argv`                                                                                           |
+| `confirmTyped({ target, word, … })`                        | Shows `target`, then has the person type `word` before a write                                                                                       |
+| `checkWorkerSecrets(ctx, targets?, { env })`               | What `kit env check --workers` finds, per target: `{ status, missing, optionalMissing, error? }`, from `wrangler secret list` on the deployed Worker |
+| `readWranglerConfig(dir)`                                  | `{ file, data }` for the `wrangler.jsonc`, `.json` or `.toml` in `dir`, parsed; undefined when there is none or it does not parse                    |
+| `pinCloudflareAccount(ctx)`                                | Pins `cloudflare.accountId` for every child kit starts afterwards and returns the id (undefined when none)                                           |
+| `childEnv(env?)`                                           | The environment a child gets: `process.env`, the pinned account, `kit` on `PATH`, then `env`. Pass it to a raw `Bun.spawn`                           |
+| `d1Query(ctx, sql, { db, remote, statement, env, write })` | The rows of one statement on a `cloudflare.d1` database; see [D1 and KV](#d1-and-kv)                                                                 |
+| `kvGet`, `kvPut`                                           | Read or write one key of a worker target's KV binding; see [D1 and KV](#d1-and-kv)                                                                   |
+| `run`, `runQuiet`, `runLines`, `runSteps`…                 | Children with inherited, merged or line-by-line output; step trees                                                                                   |
 
 ```ts
 import { confirmTyped, defineCommand, kitArgv, requireProject, requireTools, runOrThrow } from '@jordond/kit'
@@ -172,13 +182,13 @@ export default defineCommand({
 })
 ```
 
-With any `cloudflare.accountId`, a command whose `remote` holds gets that account pinned as
+With any `cloudflare.accountId`, a repo command whose `remote` holds gets that account pinned as
 `CLOUDFLARE_ACCOUNT_ID` for every child it starts, so a stale id exported in the shell cannot retarget
 it. `'from-wrangler'` exits 3 when the worker's wrangler config has no `account_id`. With
-`'from-env'` kit checks `CLOUDFLARE_ACCOUNT_ID` before `run` instead: the command exits 3 when no id is
-set or the shell and `.env` disagree. `--help` never refuses, and a built-in reached through
-`ctx.builtin` is checked as its own command. Without an `accountId`, `remote` changes nothing. See
-[CONFIG.md](CONFIG.md#accountid-from-env).
+`'from-env'` kit checks `CLOUDFLARE_ACCOUNT_ID` before `run` instead, for built-ins too: the command
+exits 3 when no id is set or the shell and `.env` disagree. `--help` never refuses, and a built-in
+reached through `ctx.builtin` is checked as its own command. Without an `accountId`, `remote` changes
+nothing. Built-ins pin where they run wrangler, as before. See [CONFIG.md](CONFIG.md#accountid-from-env).
 
 kit's own helpers (`kitArgv`, `run`, `runCapture`…) carry the pin. A raw `Bun.spawn` does not: it
 starts from the environment kit was launched with. Pass `env: childEnv()`, which adds the pinned
@@ -189,10 +199,24 @@ first. A CI step that runs a `remote` kit command no longer needs its own hardco
 ## D1 and KV
 
 `d1Query`, `kvGet` and `kvPut` run wrangler from the owning worker target's directory with the account
-pinned (`kit` installs a missing wrangler first). They never prompt and ignore `--dry-run`: a command
-that writes to a deployed store confirms first (`confirmTyped`). Pass `remote: true` for the deployed
-store; the default is the local one. A failed wrangler throws a `KitError` (exit 1) carrying the last
-lines of its output, redacted.
+pinned (`kit` installs a missing wrangler first). They never prompt: a command that writes to a deployed
+store confirms first (`confirmTyped`). Pass `remote: true` for the deployed store; the default is the
+local one. `env` is a wrangler environment (`--env`), for a binding declared only under `env.<name>`.
+A failed wrangler throws a `KitError` (exit 1) carrying wrangler's own error text (or the last lines of
+its output), redacted; a value passed to `kvPut` is registered for redaction first.
+
+- **Account.** With `remote: true` the call takes the strict pin a `remote` command gets, whether or not
+  the calling command is marked `remote`: with `cloudflare.accountId: 'from-env'` it exits 3 unless
+  `CLOUDFLARE_ACCOUNT_ID` names one account, so the shell's ambient account never reaches wrangler.
+- **`--dry-run`.** `kvPut` logs the key and the target (never the value) and writes nothing. `d1Query`
+  runs as a read unless you pass `write: true`; with `write: true` it logs the database (the SQL only
+  with `--verbose`), returns `[]` and runs nothing. A write that omits `write: true` is not dry-run safe.
+- **Leading dashes.** SQL goes as `--command=<sql>` and the prefix as `--prefix=<key>`, so SQL like
+  `-- note` is never a flag. A key that starts with `-` is refused (exit 2). A value that starts with `-`
+  travels through a 0600 file (`--path`).
+- **Cost.** `kvGet` lists `--prefix=<key>` to tell a missing key from a present one: a local `get`
+  prints `Value not found` and exits 0, and a remote one fails with a 404 that a missing namespace shares.
+  The listing walks every key that starts with `key`, so keep keys specific.
 
 ```ts
 import { confirmTyped, d1Query, defineCommand, kvGet, kvPut } from '@jordond/kit'
@@ -223,15 +247,14 @@ export default defineCommand({
 })
 ```
 
-| Helper                                         | Returns                                                                                                 |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `d1Query(ctx, sql, { db, remote, statement })` | The rows of statement `statement` (default the first). Several statements in `sql` give several results |
-| `kvGet(ctx, key, { target, binding, remote })` | `{ value, metadata? }`, or undefined when the key is absent. `value` is exactly what wrangler prints    |
-| `kvPut(ctx, key, value, { …, metadata })`      | Nothing. `metadata` is JSON-encoded                                                                     |
+| Helper                                                     | Returns                                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `d1Query(ctx, sql, { db, remote, statement, env, write })` | The rows of statement `statement` (default the first). Several statements in `sql` give several results |
+| `kvGet(ctx, key, { target, binding, remote })`             | `{ value, metadata? }`, or undefined when the key is absent. `value` is exactly what wrangler prints    |
+| `kvPut(ctx, key, value, { …, metadata })`                  | Nothing. `metadata` is JSON-encoded                                                                     |
 
 A value travels as one argv element, so keep it small; for a large one run `wrangler kv key put --path`
-yourself. Local reads of a missing key print `Value not found` and exit 0, which is why `kvGet` lists
-the key first. `readWranglerConfig(dir)` reads a worker's bindings (`kv_namespaces`, `d1_databases`)
+yourself. `readWranglerConfig(dir)` reads a worker's bindings (`kv_namespaces`, `d1_databases`)
 when a command needs to find a binding name.
 
 ## Devices and app storage
@@ -261,8 +284,11 @@ Paths in the app's storage are relative to the iOS data container or to Android 
 the same as `fixtures.files`. Each `copy.from` is an absolute path on this machine; a directory's
 contents replace `to`. `pushAppFiles` removes every `remove` path and each `to` first, refuses a
 physical iPhone or iPad, needs a debuggable build (or root) on Android, and under `--dry-run` logs
-the plan and writes nothing. `readAppFile` returns undefined for a file that is not there and
-throws when the storage cannot be reached (not installed, not debuggable); the two are different answers.
+the plan (your `from` paths) and writes nothing. Links are never copied: a link inside a directory is
+skipped, and a `from` that is itself a link is refused. `readAppFile` returns undefined for a file that
+is not there and throws when the storage cannot be reached (not installed, not debuggable); the two are
+different answers. On Android it reads through `run-as` only (never `adb root`, which restarts adbd and
+can change the emulator's serial) and throws when the build is not debuggable.
 
 Listing, booting and shutting devices down stay on the CLI: `kitArgv('device', 'boot', 'android', '--json')`
 (also `device list`, `device shutdown`) prints one JSON document to parse.

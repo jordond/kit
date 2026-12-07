@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Args } from 'gunshi'
 import * as kit from '../../src'
-import { computeFlags, guardRemote, type KitCommand, withBuiltin } from '../../src/cli/command'
+import {
+  computeFlags,
+  guardRemote,
+  type KitCommand,
+  markRepoCommand,
+  withBuiltin,
+} from '../../src/cli/command'
 import { configSchema } from '../../src/config/schema'
 import { dotenvAccountId, envAccount, requireEnvAccount } from '../../src/lib/cloudflare'
 import { ExitCode, KitError } from '../../src/lib/errors'
@@ -304,10 +310,15 @@ describe('guardRemote', () => {
     })
   })
 
-  describe('pins for any accountId', () => {
+  describe('a repo command is pinned for any accountId', () => {
     // extraEnv is module-global: put the variable back to unset so no later test sees the pin.
     const unpinned = () => addChildEnv({ CLOUDFLARE_ACCOUNT_ID: undefined })
     afterEach(unpinned)
+    const repoCommand = (extra: Partial<KitCommand<Args>>): KitCommand<Args> => {
+      const c = command(extra)
+      markRepoCommand(c)
+      return c
+    }
     const withWrangler = (body: string) => {
       const root = repo()
       mkdirSync(join(root, 'api'))
@@ -317,7 +328,7 @@ describe('guardRemote', () => {
 
     test('a literal id', async () => {
       await bare(async (root) => {
-        await guardRemote(command({ remote: true }), ctx(root, A), ['logs'])
+        await guardRemote(repoCommand({ remote: true }), ctx(root, A), ['logs'])
         expect(childEnv().CLOUDFLARE_ACCOUNT_ID).toBe(A)
       })
     })
@@ -325,16 +336,25 @@ describe('guardRemote', () => {
     test("'from-wrangler' reads the worker target's account_id", async () => {
       await bare(async () => {
         const root = withWrangler(`{ // c\n "name": "api", "account_id": "${B}" }`)
-        await guardRemote(command({ remote: true }), ctx(root, 'from-wrangler'), ['logs'])
+        await guardRemote(repoCommand({ remote: true }), ctx(root, 'from-wrangler'), ['logs'])
         expect(childEnv().CLOUDFLARE_ACCOUNT_ID).toBe(B)
       })
     })
 
-    test("'from-wrangler' without an account_id exits 3", async () => {
+    test('a built-in is left as it was: no pin, no config error, even without an account_id', async () => {
+      await bare(async () => {
+        const root = withWrangler('{ "name": "api" }')
+        await guardRemote(command({ remote: true }), ctx(root, 'from-wrangler'), ['logs'])
+        await guardRemote(command({ remote: true }), ctx(root, A), ['logs'])
+        expect(childEnv().CLOUDFLARE_ACCOUNT_ID).toBeUndefined()
+      })
+    })
+
+    test("'from-wrangler' without an account_id exits 3 for a repo command", async () => {
       await bare(async () => {
         const root = withWrangler('{ "name": "api" }')
         const e = await thrown(() =>
-          guardRemote(command({ remote: true }), ctx(root, 'from-wrangler'), ['logs']),
+          guardRemote(repoCommand({ remote: true }), ctx(root, 'from-wrangler'), ['logs']),
         )
         expect(e.exitCode).toBe(3)
         expect(e.message).toContain('No account_id')

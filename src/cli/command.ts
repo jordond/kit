@@ -71,10 +71,10 @@ export interface KitCommand<A extends Args = Args> {
    * The command reaches the Cloudflare account (deploys, tails, writes a deployed store): `true`, or
    * a check of the parsed invocation (`(ctx) => !!ctx.args.remote`). With
    * `cloudflare.accountId: 'from-env'` kit then refuses to run it (exit 3) unless
-   * CLOUDFLARE_ACCOUNT_ID names one account, and pins that id for every child. Any other
-   * `cloudflare.accountId` (a literal id, `'from-wrangler'`) is pinned for every child too, and
-   * `'from-wrangler'` exits 3 when the worker's wrangler config has no `account_id`. A repo command
-   * sets it the same way. `--help` never refuses.
+   * CLOUDFLARE_ACCOUNT_ID names one account, and pins that id for every child. In a repo command,
+   * any other `cloudflare.accountId` (a literal id, `'from-wrangler'`) is pinned for every child
+   * too, and `'from-wrangler'` exits 3 when the worker's wrangler config has no `account_id`.
+   * `--help` never refuses.
    */
   remote?: boolean | RemoteCheck<A>
   /** Repo commands only: replace the built-in with the same path. */
@@ -100,12 +100,22 @@ export interface Runtime {
   config: KitConfig | undefined
 }
 
+const repoCommands = new WeakSet<object>()
+
+/** Mark a command as a repo command (`.kit/commands`): the gate pins any `accountId` for these only. */
+export function markRepoCommand(cmd: KitCommand<Args>): void {
+  repoCommands.add(cmd)
+}
+
 /**
- * The gate in front of every command's `run` (dispatch, passthrough and `ctx.builtin` alike). With
- * A command whose `remote` holds for this invocation gets `cloudflare.accountId` pinned for every
- * child. With `'from-env'` it is refused (exit 3) when no one account is named; `'from-wrangler'`
- * is refused (exit 3) when the worker's wrangler config has no `account_id`. Without an
- * `accountId`, a local command, and a passthrough asked for help all go straight through.
+ * The gate in front of every command's `run` (dispatch, passthrough and `ctx.builtin` alike). A
+ * command whose `remote` holds for this invocation gets the account pinned for every child:
+ * - `cloudflare.accountId: 'from-env'`: any command is refused (exit 3) unless
+ *   CLOUDFLARE_ACCOUNT_ID names one account.
+ * - a literal id or `'from-wrangler'`: a repo command is pinned here (`'from-wrangler'` exits 3
+ *   without an `account_id`). A built-in keeps pinning where it runs wrangler, so its outcome
+ *   (`--dry-run`, usage errors) is as it was.
+ * Without an `accountId`, a local command, and a passthrough asked for help all go straight through.
  */
 export async function guardRemote(
   cmd: KitCommand<Args>,
@@ -118,7 +128,7 @@ export async function guardRemote(
   if (cmd.remote !== true && !cmd.remote(ctx)) return
   const { ACCOUNT_VARIABLE, pinCloudflareAccount, requireEnvAccount } = await import('../lib/cloudflare')
   if (ctx.config.cloudflare.accountId !== 'from-env') {
-    pinCloudflareAccount(ctx.root, ctx.config)
+    if (repoCommands.has(cmd)) pinCloudflareAccount(ctx.root, ctx.config)
     return
   }
   const { addChildEnv } = await import('../lib/proc')
