@@ -233,6 +233,7 @@ Usage
 Commands
   ios       Build and upload iOS to a track
   android   Build and upload Android to a track
+  mobile    Build and upload Android and iOS to a track, with one confirmation
   certs     Install App Store signing with match; --add creates what is missing
   setup     Create and store the release secrets (.env, GitHub Actions) …
   status    Show the version and the latest build on each store track
@@ -1980,6 +1981,38 @@ Options
       --all               Push the text and the screenshots (the same as --screenshots)
       --screenshots       Also replace the screenshots (Play: and the feature graphic and icon)
       --only-screenshots  Replace the screenshots and leave the listing text as the store has it
+
+"
+`;
+
+exports[`help kit release mobile --help 1`] = `
+"Build and upload Android and iOS to a track, with one confirmation
+
+Usage
+  kit release mobile [options]
+
+Examples
+  kit release mobile --track prod --notes "Bug fixes and performance improvements."
+  kit release mobile --track internal
+  kit release mobile --track beta --yes --dry-run
+
+Options
+  -h, --help              Show help
+  -V, --version           Show kit version
+      --json              Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run           Plan and run read-only steps; skip mutations
+  -y, --yes               Accept confirmations (never skips prod)
+  -v, --verbose           Stream all child output
+  -q, --quiet             Errors and summary only
+      --bail              Stop at the first failure
+  -t, --track <enum>      The track of both: see \`kit release ios\` and \`kit release android\`
+      --notes <string>    Release notes for both (default: commits since each platform's last tag); prod: required
+      --build <number>    iOS build number (default: max in App Store Connect + 1)
+      --code <number>     Android version code (default: max across Play tracks + 1)
+      --rollout <number>  Android prod staged-rollout fraction, 0 < r <= 1 (default release.android.prodRollout or 0.1)
+      --draft             Android: upload as a draft release
+      --listing           prod: also send the store listing of each platform
+      --skip <string>     Skip release.preflight checks by skipFlag (comma-separated)
 
 "
 `;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.1 (2026-12-07)
+
+### Features
+
+- **release:** `kit release mobile --track <track>` releases Android and iOS in one run. Both platforms pass their preflight and get their build number before either is built, and one confirmation covers both. Android releases first; when it fails, iOS is not released. It takes `--notes`, `--listing` and `--skip` for both, `--code`, `--rollout` and `--draft` for Android and `--build` for iOS, and `--json` writes one document, `{ ok, track, releases }`. It needs `release.ios` and `release.android`. A `release.services` entry can no longer be named `mobile`. See [Releases](docs/releases.md).
+- **release:** `release.ios.phasedRelease: false` submits an App Store release without Apple's 7-day phased release, from `kit release ios --track prod` and `kit release promote ios --to prod`. The default is `true`, as before. Android's equivalent is `release.android.prodRollout: 1`. See [Configuration](docs/CONFIG.md).
+
 ## 0.26.0 (2026-12-07)
 
 ### Features

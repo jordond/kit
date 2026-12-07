@@ -362,6 +362,105 @@ describe.if(process.platform === 'darwin')('kit release ios', () => {
     expect(r.code).toBe(2)
     expect(r.stderr).toContain('--track prod needs --notes')
   })
+
+  test('prod: phased by default; release.ios.phasedRelease false turns it off', async () => {
+    const args = ['release', 'ios', '-t', 'prod', '--notes', 'New things', '--build', '9']
+    const upload = () => lanes().find((c) => c.argv.slice(2).join(' ') === 'ios upload_appstore')!
+    // A stray value in the shell does not decide it.
+    const on = await run(args, { GITHUB_ACTIONS: 'true', KIT_APPSTORE_PHASED: '0' })
+    expect(on.code).toBe(0)
+    expect(on.stderr).toContain('App Store (phased, manual release)')
+    expect(upload().env.KIT_APPSTORE_PHASED).toBe('1')
+
+    const config = join(f.dir, 'kit.config.ts')
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8').replace("output: 'App.ipa',", "output: 'App.ipa', phasedRelease: false,"),
+    )
+    sh(['git', 'commit', '-qam', 'chore: no phased release'])
+    sh(['git', 'push', '-q', 'origin', 'main'])
+    writeFileSync(laneLog, '')
+    const off = await run([...args, '--build', '10'], { GITHUB_ACTIONS: 'true' })
+    expect(off.code).toBe(0)
+    expect(off.stderr).toContain('App Store (manual release)')
+    expect(upload().env.KIT_APPSTORE_PHASED).toBe('0')
+  })
+})
+
+describe.if(process.platform === 'darwin')('kit release mobile', () => {
+  const names = () => lanes().map((c) => c.argv.slice(2).join(' '))
+
+  test('prod: both preflights, then Android, then iOS; one --json document', async () => {
+    const r = await run(
+      ['release', 'mobile', '-t', 'prod', '--notes', 'Bug fixes', '--rollout', '1', '--json'],
+      { GITHUB_ACTIONS: 'true' },
+    )
+    expect(r.code).toBe(0)
+    expect(names()).toEqual([
+      'android next_code',
+      'ios next_build',
+      'android build',
+      'android upload_play',
+      'ios build',
+      'ios upload_appstore',
+      'ios upload_symbols',
+    ])
+    const doc = JSON.parse(r.stdout)
+    expect(doc).toMatchObject({
+      ok: true,
+      track: 'prod',
+      releases: [
+        { platform: 'android', build: 42, tag: 'android/v1.4.0+42', uploaded: true, notes: 'Bug fixes' },
+        { platform: 'ios', build: 7, tag: 'ios/v1.4.0+7', uploaded: true, notes: 'Bug fixes' },
+      ],
+    })
+    const calls = lanes()
+    expect(calls[3]!.env.KIT_PLAY_ROLLOUT).toBe('1')
+    expect(calls[5]!.env.KIT_RELEASE_NOTES).toBe('Bug fixes')
+    const tags = sh(['git', 'ls-remote', '--tags', 'origin'])
+    expect(tags).toContain('refs/tags/android/v1.4.0+42')
+    expect(tags).toContain('refs/tags/ios/v1.4.0+7')
+  })
+
+  test('one confirmation names both; declined, nothing is built', async () => {
+    const r = await run(['release', 'mobile', '--track', 'alpha'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('App android 1.4.0 (42) → Play alpha')
+    expect(r.stderr).toContain('App ios 1.4.0 (7) → TestFlight group "alpha"')
+    expect(names()).toEqual(['android next_code', 'ios next_build'])
+  })
+
+  test('a failed Android upload stops before iOS', async () => {
+    f.script(
+      'bundle',
+      `[ "$1" = exec ] && echo '{"argv":["exec","fastlane","'$3'","'$4'"],"cwd":"","env":{}}' >> "${laneLog}"
+case "$*" in
+  *"android next_code"*) echo "KIT_NEXT_CODE=42" ;;
+  *"ios next_build"*) echo "KIT_NEXT_BUILD=7" ;;
+  *"android build"*) echo "KIT_ARTIFACT_AAB=/tmp/app.aab" ;;
+  *"android upload_play"*) echo "Play said no" >&2; exit 1 ;;
+esac
+exit 0`,
+    )
+    const r = await run(['release', 'mobile', '-t', 'internal', '--json'])
+    expect(r.code).toBe(1)
+    expect(names()).toEqual(['android next_code', 'ios next_build', 'android build', 'android upload_play'])
+    const doc = JSON.parse(r.stdout)
+    expect(doc.ok).toBe(false)
+    expect(doc.releases.map((x: { platform: string }) => x.platform)).toEqual(['android'])
+    expect(r.stderr).toContain('iOS was not released')
+    expect(sh(['git', 'tag'])).toBe('')
+  })
+})
+
+test('kit release mobile needs both platforms', async () => {
+  const config = join(f.dir, 'kit.config.ts')
+  writeFileSync(config, readFileSync(config, 'utf8').replace(/    ios: \{[\s\S]*?\n    \},\n/, ''))
+  sh(['git', 'commit', '-qam', 'chore: android only'])
+  const r = await run(['release', 'mobile', '-t', 'internal'])
+  expect(r.code).toBe(3)
+  expect(r.stderr).toContain('kit.config.ts has no release.ios')
+  expect(lanes()).toEqual([])
 })
 
 describe('kit version', () => {

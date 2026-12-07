@@ -84,6 +84,12 @@ export const builtins: BuiltinEntry[] = [
     load: () => import('../commands/release/android'),
   },
   {
+    path: ['release', 'mobile'],
+    description: 'Build and upload Android and iOS to a track, with one confirmation',
+    group: 'Release',
+    load: () => import('../commands/release/mobile'),
+  },
+  {
     path: ['release', 'certs'],
     description: 'Install App Store signing with match; --add creates what is missing',
     group: 'Release',

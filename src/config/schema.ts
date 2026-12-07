@@ -18,6 +18,7 @@ export const RESERVED_SERVICE_NAMES = [
   'rollout',
   'metadata',
   'rollback',
+  'mobile',
 ] as const
 
 /** Suites that exist without config; `maestro.suites` entries of the same name start from them. */
@@ -664,6 +665,8 @@ export const configSchema = z
               ])
               .optional(),
             testflightGroups: z.object({ alpha: z.string(), beta: z.string() }).partial().optional(),
+            /** `prod`: release the approved version as a 7-day phased release. Default true; false reaches every user at once. */
+            phasedRelease: z.boolean().optional(),
             sentry: z.object({ org: z.string(), project: z.string() }).strict().optional(),
             /** Store listing dir (deliver layout), relative to the repo root; screenshots sit in `screenshots/` next to it. */
             metadata: z.string().optional(),

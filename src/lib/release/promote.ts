@@ -170,6 +170,7 @@ export async function promoteMobile(
   }
   const listing = opts.listing ? releaseListing(root, config, platform) : undefined
   const rollout = opts.rollout ?? android?.prodRollout ?? 0.1
+  const phased = ios?.phasedRelease ?? true
   if (!(rollout > 0 && rollout <= 1)) throw usage(`--rollout must be in (0, 1], got ${rollout}`)
   if (opts.build !== undefined && !(Number.isInteger(opts.build) && opts.build > 0)) {
     throw usage(`--build must be a positive integer, got ${opts.build}`)
@@ -208,7 +209,7 @@ export async function promoteMobile(
   const where =
     platform === 'ios'
       ? to === 'prod'
-        ? 'App Store (phased, manual release)'
+        ? `App Store (${phased ? 'phased, ' : ''}manual release)`
         : `TestFlight group "${groups}"`
       : `Play ${to === 'prod' ? `production (rollout ${rollout})` : to}${opts.draft ? ' as draft' : ''}`
   let build = opts.build
@@ -356,6 +357,7 @@ export async function promoteMobile(
           KIT_RELEASE_NOTES: notes ?? '',
           // Explicit either way, so an inherited value never decides it. deliver sends the listing
           // in the run that submits: the version's listing is locked once in review.
+          ...(to === 'prod' ? { KIT_APPSTORE_PHASED: phased ? '1' : '0' } : {}),
           KIT_RELEASE_LISTING: listing ? '1' : '0',
           ...listing?.env,
         }

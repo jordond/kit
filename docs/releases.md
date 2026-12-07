@@ -11,20 +11,30 @@ import(ENV.fetch("KIT_FASTFILE") { UI.user_error!("Run fastlane via `kit fastlan
 No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT_*` env vars, and
 `kit init` installs kit's bundle (frozen, in `~/.cache/kit/bundle`).
 
-| Command                                                                              | Does                                                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kit version show`                                                                   | Version names from `versions.file` and the last release tags                                                                                                                                                      |
-| `kit version bump <patch\|minor\|major> [--platform ios\|android\|all\|<service>]`   | Edit the TOML value, commit `chore(release): …`, push (`--no-push`, `--pr`)                                                                                                                                       |
-| `kit release ios\|android --track internal\|alpha\|beta\|prod`                       | Preflight → next build number from the store → confirm → build → upload → tag `<platform>/v<version>+<build>`                                                                                                     |
-| `kit release <service>`                                                              | `release.services.<name>`: build, deploy, tag `<name>/v<version>`. A service cannot be named after a release command (`ios`, `android`, `certs`, `setup`, `status`, `promote`, `rollout`, `metadata`, `rollback`) |
-| `kit release rollback <service> [--to <version-id>]`                                 | Worker services only: `wrangler rollback`; tags stay put (see [Cloudflare workers](cloudflare.md))                                                                                                                |
-| `kit release certs [--add]`                                                          | match `appstore`, readonly; `--add` creates only what this app is missing (never nuke)                                                                                                                            |
-| `kit release setup android\|ios`                                                     | Create and store the release secrets in `.env` and GitHub Actions (see [Release secrets setup](#release-secrets-setup))                                                                                           |
-| `kit fastlane …`                                                                     | fastlane with kit's env and the ASC/Play key files                                                                                                                                                                |
-| `kit release status [ios\|android]`                                                  | The TOML version and the latest build per store track (`--json`)                                                                                                                                                  |
-| `kit release promote <ios\|android> --from alpha\|beta --to beta\|prod`              | Move a build the store already has to a later track: no rebuild, no upload                                                                                                                                        |
-| `kit release rollout <ios\|android> --percent <1-100>\|--halt\|--resume\|--complete` | Change the production rollout of the released build                                                                                                                                                               |
+| Command                                                                              | Does                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kit version show`                                                                   | Version names from `versions.file` and the last release tags                                                                                                                                                                |
+| `kit version bump <patch\|minor\|major> [--platform ios\|android\|all\|<service>]`   | Edit the TOML value, commit `chore(release): …`, push (`--no-push`, `--pr`)                                                                                                                                                 |
+| `kit release ios\|android --track internal\|alpha\|beta\|prod`                       | Preflight → next build number from the store → confirm → build → upload → tag `<platform>/v<version>+<build>`                                                                                                               |
+| `kit release mobile --track internal\|alpha\|beta\|prod`                             | Both platforms in one run: both preflights, one confirmation, then Android, then iOS                                                                                                                                        |
+| `kit release <service>`                                                              | `release.services.<name>`: build, deploy, tag `<name>/v<version>`. A service cannot be named after a release command (`ios`, `android`, `certs`, `setup`, `status`, `promote`, `rollout`, `metadata`, `rollback`, `mobile`) |
+| `kit release rollback <service> [--to <version-id>]`                                 | Worker services only: `wrangler rollback`; tags stay put (see [Cloudflare workers](cloudflare.md))                                                                                                                          |
+| `kit release certs [--add]`                                                          | match `appstore`, readonly; `--add` creates only what this app is missing (never nuke)                                                                                                                                      |
+| `kit release setup android\|ios`                                                     | Create and store the release secrets in `.env` and GitHub Actions (see [Release secrets setup](#release-secrets-setup))                                                                                                     |
+| `kit fastlane …`                                                                     | fastlane with kit's env and the ASC/Play key files                                                                                                                                                                          |
+| `kit release status [ios\|android]`                                                  | The TOML version and the latest build per store track (`--json`)                                                                                                                                                            |
+| `kit release promote <ios\|android> --from alpha\|beta --to beta\|prod`              | Move a build the store already has to a later track: no rebuild, no upload                                                                                                                                                  |
+| `kit release rollout <ios\|android> --percent <1-100>\|--halt\|--resume\|--complete` | Change the production rollout of the released build                                                                                                                                                                         |
 
+- `kit release mobile` takes the flags the two commands share (`--track`, `--notes`, `--listing`,
+  `--skip`), plus `--code`, `--rollout` and `--draft` for Android and `--build` for iOS. Both platforms
+  pass their preflight and get their build number before either is built, and one confirmation covers
+  both. Android releases first; when it fails, iOS is not released. When iOS fails, Android stands:
+  retry with `kit release ios`. `--json` writes one document: `{ ok, track, releases }`, each release
+  as its own command reports it. It needs `release.ios` and `release.android`.
+- Production exposure is set in `kit.config.ts`: `release.android.prodRollout` (default `0.1`; `1` is
+  every user at once, `--rollout` overrides it) and `release.ios.phasedRelease` (default `true`;
+  `false` reaches every user when you release the approved version).
 - `kit release status`: Android lists every Play track (version codes and release names); iOS lists
   `testflight` (one build list for every group) and `prod` (the live App Store build and its phased
   release state; `unknown` with a warning and `phasedError` when it could not be read, which is not
@@ -54,7 +64,8 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
     there: promoting from it is refused. Turn automatic distribution off for that group, or point
     `release.ios.testflightGroups` at one without it.
   - iOS: `alpha → beta` distributes the build to `release.ios.testflightGroups.beta`;
-    `→ prod` submits it for App Store review (phased, manual release) and requires `--notes`.
+    `→ prod` submits it for App Store review (manual release, phased unless
+    `release.ios.phasedRelease` is `false`) and requires `--notes`.
 - `kit release rollout` takes exactly one action. `--percent`, `--resume` and `--complete` widen
   production exposure, so they use the `prod` confirmation: type `prod` locally (`--yes` doesn't skip),
   the `production` environment's reviewers in CI. `--halt` is the emergency brake: a prompt that

@@ -212,10 +212,94 @@ export async function confirmTrack(flags: Flags, track: Track, summary: string):
   return typed.trim() === 'prod'
 }
 
+type Doc = Record<string, unknown>
+
+/** A release checked up to its confirmation, or the `--json` document of the preflight that stopped it. */
+export type PreparedRelease =
+  | { ok: false; doc: Doc }
+  | {
+      ok: true
+      /** `<app> <platform> <version> (<build>) → <where>` */
+      summary: string
+      /** Print the summary, branch, notes and listing (not with `--json`). */
+      show: () => void
+      /** Build, upload, tag. Returns the `--json` document; a failure sets `process.exitCode`. */
+      run: () => Promise<Doc>
+    }
+
 export async function releaseMobile(
   ctx: Pick<KitContext, 'root' | 'config' | 'flags' | 'log'>,
   opts: MobileOptions,
 ): Promise<void> {
+  const prepared = await prepareMobile(ctx, opts)
+  if (prepared.ok) {
+    prepared.show()
+    if (!(await confirmTrack(ctx.flags, opts.track, prepared.summary))) {
+      throw new KitError('Release cancelled', undefined, ExitCode.interrupted)
+    }
+  }
+  const doc = prepared.ok ? await prepared.run() : prepared.doc
+  if (ctx.flags.json) emitJson(doc)
+}
+
+/**
+ * `kit release mobile`: both platforms pass their preflight before either is built, one confirmation
+ * covers both, then Android and iOS release in turn. A failed Android release stops before iOS.
+ */
+export async function releaseBoth(
+  ctx: Pick<KitContext, 'root' | 'config' | 'flags' | 'log'>,
+  opts: Omit<MobileOptions, 'platform' | 'build'> & { build?: number; code?: number },
+): Promise<void> {
+  const config = ctx.config as KitConfig
+  const missing = (['android', 'ios'] as const).filter((p) => !config.release?.[p])
+  if (missing.length) {
+    throw new KitError(
+      `kit release mobile needs release.ios and release.android; kit.config.ts has no ${missing.map((p) => `release.${p}`).join(' or ')}`,
+      'Release one platform with `kit release ios` or `kit release android`',
+      ExitCode.config,
+    )
+  }
+  const { code, build, ...shared } = opts
+  const releases: Doc[] = []
+  const emit = () => {
+    if (ctx.flags.json) emitJson({ ok: releases.every((r) => r.ok === true), track: opts.track, releases })
+  }
+  const ready: Extract<PreparedRelease, { ok: true }>[] = []
+  for (const platform of ['android', 'ios'] as const) {
+    const prepared = await prepareMobile(ctx, {
+      ...shared,
+      platform,
+      build: platform === 'android' ? code : build,
+      // Android-only flags: the iOS half ignores them.
+      ...(platform === 'ios' ? { rollout: undefined, draft: undefined } : {}),
+    })
+    if (!prepared.ok) {
+      releases.push(prepared.doc)
+      emit()
+      return
+    }
+    ready.push(prepared)
+  }
+  for (const r of ready) r.show()
+  if (!(await confirmTrack(ctx.flags, opts.track, ready.map((r) => r.summary).join(' and ')))) {
+    throw new KitError('Release cancelled', undefined, ExitCode.interrupted)
+  }
+  for (const [i, r] of ready.entries()) {
+    const doc = await r.run()
+    releases.push(doc)
+    if (doc.ok !== true) {
+      if (i === 0) ctx.log.warn('Android release failed: iOS was not released')
+      else ctx.log.warn('Android is released; retry iOS alone with `kit release ios`')
+      break
+    }
+  }
+  emit()
+}
+
+async function prepareMobile(
+  ctx: Pick<KitContext, 'root' | 'config' | 'flags' | 'log'>,
+  opts: MobileOptions,
+): Promise<PreparedRelease> {
   const started = performance.now()
   const elapsed = () => Math.round(performance.now() - started)
   const { root, config } = ctx as { root: string; config: KitConfig }
@@ -274,6 +358,7 @@ export async function releaseMobile(
     ? (await import('./metadata')).releaseListing(root, config, platform)
     : undefined
   const rollout = opts.rollout ?? android?.prodRollout ?? 0.1
+  const phased = ios?.phasedRelease ?? true
   if (!(rollout > 0 && rollout <= 1)) {
     throw new KitError(`--rollout must be in (0, 1], got ${rollout}`, undefined, ExitCode.usage)
   }
@@ -369,12 +454,12 @@ export async function releaseMobile(
     )
     if (failed(results)) {
       const code = summarize('preflight', results, started, `Pass --build/--code to skip the store lookup`)
-      if (flags.json) emitJson({ platform, track, ok: false, stage: 'preflight', results, ms: elapsed() })
       process.exitCode = code === 130 ? 130 : ExitCode.precondition
-      return
+      return { ok: false, doc: { platform, track, ok: false, stage: 'preflight', results, ms: elapsed() } }
     }
   }
   if (build === undefined) throw new KitError('No build number resolved')
+  const resolved: number = build
 
   if (!notes) {
     const r = await releaseNotes(platform, root)
@@ -386,13 +471,14 @@ export async function releaseMobile(
   const where =
     platform === 'ios'
       ? track === 'prod'
-        ? 'App Store (phased, manual release)'
+        ? `App Store (${phased ? 'phased, ' : ''}manual release)`
         : track === 'internal'
           ? 'TestFlight internal'
           : `TestFlight group "${ios!.testflightGroups?.[track] ?? track}"`
       : `Play ${track === 'prod' ? 'production' : track}${track === 'prod' ? ` (rollout ${rollout})` : ''}${opts.draft ? ' as draft' : ''}`
   const summary = `${config.name} ${platform} ${version} (${build}) → ${where}`
-  if (!flags.json) {
+  const show = () => {
+    if (flags.json) return
     process.stderr.write(
       `\n${pc.bold(summary)}${flags.dryRun ? pc.yellow('  [dry run: build only, no upload]') : ''}\n${pc.dim(`branch ${branch}`)}\n${pc.dim(notes.replace(/^/gm, '  '))}\n\n`,
     )
@@ -403,238 +489,241 @@ export async function releaseMobile(
       for (const w of listing.warnings) ctx.log.warn(w)
     }
   }
-  if (!(await confirmTrack(flags, track, summary))) {
-    throw new KitError('Release cancelled', undefined, ExitCode.interrupted)
-  }
 
   // ---- build + upload + post
-  const out = outputDir()
-  const artifacts: Record<string, string> = {}
-  const steps: Step[] = []
-  /**
-   * After the tag, or after a store lane that failed: a failure here warns but doesn't fail a release
-   * the store already has.
-   */
-  const post: Step[] = []
-  /** After the tag of a release that went up. A failure warns like `post`. */
-  const after: Step[] = []
-  // kit.release bakes BuildConstants.IS_INTERNAL from KIT_INTERNAL (Gradle and the Xcode script phase
-  // inherit it). A build promoted from internal to a later track keeps it. Always explicit: the lane
-  // inherits the shell and the root `.env`, and a stray KIT_INTERNAL=1 there must not mark a prod build.
-  const internalFlag: Record<string, string> = { KIT_INTERNAL: track === 'internal' ? '1' : '0' }
-  if (platform === 'ios') {
-    steps.push(
-      laneStep(
-        'build',
-        appRoot,
-        'ios',
-        'build',
-        () => ({
-          ...common,
-          KIT_IOS_PROJECT: abs(root, ios!.project),
-          KIT_IOS_SCHEME: ios!.scheme,
-          KIT_IOS_VERSION: version,
-          KIT_IOS_BUILD: String(build),
-          ...internalFlag,
-          KIT_IOS_OUTPUT: join(out, ios!.output),
-        }),
-        (o) => {
-          if (o.ARTIFACT_IPA) artifacts.ipa = o.ARTIFACT_IPA
-          if (o.ARTIFACT_DSYM) artifacts.dsym = o.ARTIFACT_DSYM
-        },
-      ),
-    )
-    if (!flags.dryRun) {
-      const groups = track === 'alpha' || track === 'beta' ? (ios!.testflightGroups?.[track] ?? track) : ''
+  const run = async (): Promise<Doc> => {
+    const build = resolved
+    const out = outputDir()
+    const artifacts: Record<string, string> = {}
+    const steps: Step[] = []
+    /**
+     * After the tag, or after a store lane that failed: a failure here warns but doesn't fail a release
+     * the store already has.
+     */
+    const post: Step[] = []
+    /** After the tag of a release that went up. A failure warns like `post`. */
+    const after: Step[] = []
+    // kit.release bakes BuildConstants.IS_INTERNAL from KIT_INTERNAL (Gradle and the Xcode script phase
+    // inherit it). A build promoted from internal to a later track keeps it. Always explicit: the lane
+    // inherits the shell and the root `.env`, and a stray KIT_INTERNAL=1 there must not mark a prod build.
+    const internalFlag: Record<string, string> = { KIT_INTERNAL: track === 'internal' ? '1' : '0' }
+    if (platform === 'ios') {
       steps.push(
         laneStep(
-          track === 'prod' ? 'upload App Store' : 'upload TestFlight',
+          'build',
           appRoot,
           'ios',
-          track === 'prod' ? 'upload_appstore' : 'upload_testflight',
-          () => ({
-            ...common,
-            KIT_IOS_IPA: required(artifacts.ipa, 'ipa'),
-            KIT_TESTFLIGHT_GROUPS: groups,
-            KIT_RELEASE_NOTES: notes!,
-            // Explicit either way, so an inherited value never decides it. deliver sends the
-            // listing in the run that submits: the version's listing is locked once in review.
-            KIT_RELEASE_LISTING: listing ? '1' : '0',
-            ...listing?.env,
-          }),
-        ),
-      )
-      if (ios!.sentry) {
-        post.push(
-          laneStep('upload dSYMs', appRoot, 'ios', 'upload_symbols', () => ({
-            ...common,
-            KIT_IOS_DSYM: required(artifacts.dsym, 'dSYM'),
-            KIT_SENTRY_ORG: ios!.sentry!.org,
-            KIT_SENTRY_PROJECT: ios!.sentry!.project,
-          })),
-        )
-      }
-    }
-  } else {
-    // Gradle writes into the module's build outputs; KIT_OUTPUT_DIR gets a copy (CI uploads it).
-    const keep = (p: string) => {
-      if (!process.env.KIT_OUTPUT_DIR) return p
-      const dest = join(out, basename(p))
-      copyFileSync(p, dest)
-      return dest
-    }
-    const sentry = android!.sentry
-    // Written into the bundle before it is built, then named in the mapping upload.
-    const proguardUuid = sentry ? randomUUID() : undefined
-    if (toolchain) {
-      steps.push(
-        toolchainBuildStep(root, config, {
-          version,
-          code: build,
-          keystore: common.KIT_ANDROID_KEYSTORE_FILE!,
-          env: internalFlag,
-          proguardUuid,
-          onArtifact: (aab) => {
-            artifacts.aab = keep(aab)
-          },
-          onMapping: proguardUuid
-            ? (mapping) => {
-                artifacts.mapping = keep(mapping)
-              }
-            : undefined,
-        }),
-      )
-    } else {
-      steps.push(
-        laneStep(
-          'build',
-          appRoot,
-          'android',
           'build',
           () => ({
             ...common,
-            KIT_ANDROID_VERSION: version,
-            KIT_ANDROID_CODE: String(build),
+            KIT_IOS_PROJECT: abs(root, ios!.project),
+            KIT_IOS_SCHEME: ios!.scheme,
+            KIT_IOS_VERSION: version,
+            KIT_IOS_BUILD: String(build),
             ...internalFlag,
+            KIT_IOS_OUTPUT: join(out, ios!.output),
           }),
           (o) => {
-            if (o.ARTIFACT_AAB) artifacts.aab = keep(o.ARTIFACT_AAB)
-            if (o.ARTIFACT_APK) artifacts.apk = keep(o.ARTIFACT_APK)
+            if (o.ARTIFACT_IPA) artifacts.ipa = o.ARTIFACT_IPA
+            if (o.ARTIFACT_DSYM) artifacts.dsym = o.ARTIFACT_DSYM
           },
         ),
       )
+      if (!flags.dryRun) {
+        const groups = track === 'alpha' || track === 'beta' ? (ios!.testflightGroups?.[track] ?? track) : ''
+        steps.push(
+          laneStep(
+            track === 'prod' ? 'upload App Store' : 'upload TestFlight',
+            appRoot,
+            'ios',
+            track === 'prod' ? 'upload_appstore' : 'upload_testflight',
+            () => ({
+              ...common,
+              KIT_IOS_IPA: required(artifacts.ipa, 'ipa'),
+              KIT_TESTFLIGHT_GROUPS: groups,
+              KIT_RELEASE_NOTES: notes!,
+              ...(track === 'prod' ? { KIT_APPSTORE_PHASED: phased ? '1' : '0' } : {}),
+              // Explicit either way, so an inherited value never decides it. deliver sends the
+              // listing in the run that submits: the version's listing is locked once in review.
+              KIT_RELEASE_LISTING: listing ? '1' : '0',
+              ...listing?.env,
+            }),
+          ),
+        )
+        if (ios!.sentry) {
+          post.push(
+            laneStep('upload dSYMs', appRoot, 'ios', 'upload_symbols', () => ({
+              ...common,
+              KIT_IOS_DSYM: required(artifacts.dsym, 'dSYM'),
+              KIT_SENTRY_ORG: ios!.sentry!.org,
+              KIT_SENTRY_PROJECT: ios!.sentry!.project,
+            })),
+          )
+        }
+      }
+    } else {
+      // Gradle writes into the module's build outputs; KIT_OUTPUT_DIR gets a copy (CI uploads it).
+      const keep = (p: string) => {
+        if (!process.env.KIT_OUTPUT_DIR) return p
+        const dest = join(out, basename(p))
+        copyFileSync(p, dest)
+        return dest
+      }
+      const sentry = android!.sentry
+      // Written into the bundle before it is built, then named in the mapping upload.
+      const proguardUuid = sentry ? randomUUID() : undefined
+      if (toolchain) {
+        steps.push(
+          toolchainBuildStep(root, config, {
+            version,
+            code: build,
+            keystore: common.KIT_ANDROID_KEYSTORE_FILE!,
+            env: internalFlag,
+            proguardUuid,
+            onArtifact: (aab) => {
+              artifacts.aab = keep(aab)
+            },
+            onMapping: proguardUuid
+              ? (mapping) => {
+                  artifacts.mapping = keep(mapping)
+                }
+              : undefined,
+          }),
+        )
+      } else {
+        steps.push(
+          laneStep(
+            'build',
+            appRoot,
+            'android',
+            'build',
+            () => ({
+              ...common,
+              KIT_ANDROID_VERSION: version,
+              KIT_ANDROID_CODE: String(build),
+              ...internalFlag,
+            }),
+            (o) => {
+              if (o.ARTIFACT_AAB) artifacts.aab = keep(o.ARTIFACT_AAB)
+              if (o.ARTIFACT_APK) artifacts.apk = keep(o.ARTIFACT_APK)
+            },
+          ),
+        )
+      }
+      if (!flags.dryRun) {
+        steps.push(
+          laneStep(`upload Play ${track}`, appRoot, 'android', 'upload_play', () => ({
+            ...common,
+            KIT_ANDROID_AAB: required(artifacts.aab, 'aab'),
+            KIT_ANDROID_CODE: String(build),
+            KIT_PLAY_TRACK: track,
+            ...(track === 'prod' ? { KIT_PLAY_ROLLOUT: String(rollout) } : {}),
+            // Explicit either way, so an inherited value never decides it.
+            KIT_PLAY_DRAFT: opts.draft ? '1' : '0',
+            KIT_RELEASE_NOTES: notes!,
+          })),
+        )
+        // Play takes a listing at any time, so it goes up on its own once the build is in.
+        if (listing) {
+          after.push(
+            laneStep('push Google Play listing', appRoot, 'android', 'metadata_push', () => ({
+              ...common,
+              ...listing.env,
+            })),
+          )
+        }
+        if (sentry && proguardUuid) {
+          post.push(
+            laneStep('upload R8 mapping', appRoot, 'android', 'upload_mapping', () => ({
+              ...common,
+              KIT_ANDROID_MAPPING: required(artifacts.mapping, 'R8 mapping'),
+              KIT_SENTRY_PROGUARD_UUID: proguardUuid,
+              KIT_SENTRY_ORG: sentry.org,
+              KIT_SENTRY_PROJECT: sentry.project,
+            })),
+          )
+        }
+      }
     }
+    const results = await runSteps([{ title: `${platform} ${track}`, steps }], flags, { bail: true })
+    const result: MobileResult = {
+      platform,
+      track,
+      version,
+      build,
+      notes,
+      dryRun: flags.dryRun,
+      artifacts,
+      uploaded: false,
+      ...(listing ? { listing: listing.json } : {}),
+    }
+    const runPost = async (when: string, todo: Step[] = post): Promise<StepResult[]> => {
+      if (!todo.length) return []
+      const postResults = await runSteps([{ title: 'post', steps: todo }], flags)
+      for (const p of postResults.filter((x) => !x.ok)) {
+        const msg = `${p.title} failed ${when}: ${p.error ?? ''}`
+        ctx.log.warn(msg)
+        if (onGitHubActions())
+          process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
+      }
+      return postResults
+    }
+    const postJson = (postResults: StepResult[]) =>
+      postResults.map((p) => ({ title: p.title, ok: p.ok, ms: Math.round(p.ms) }))
+
+    // Steps skipped by an interrupt record no result, so count them too.
+    if (failed(results) || results.length !== steps.length || interrupted()) {
+      // A store lane can fail with the binary already in the store (deliver uploads, then submits for
+      // review), so a build that reached the upload step still gets its symbols.
+      const reachedUpload = results.length === steps.length && results[0]?.ok === true && !interrupted()
+      const postResults = reachedUpload
+        ? await runPost('after the failed upload (the store may hold this build without its symbols)')
+        : []
+      process.exitCode = summarize(`release ${platform}`, results, started)
+      return { ...result, ok: false, results, post: postJson(postResults), ms: elapsed() }
+    }
+    result.uploaded = !flags.dryRun
+
+    // ---- tag (only after a successful upload; never forced)
     if (!flags.dryRun) {
-      steps.push(
-        laneStep(`upload Play ${track}`, appRoot, 'android', 'upload_play', () => ({
-          ...common,
-          KIT_ANDROID_AAB: required(artifacts.aab, 'aab'),
-          KIT_ANDROID_CODE: String(build),
-          KIT_PLAY_TRACK: track,
-          ...(track === 'prod' ? { KIT_PLAY_ROLLOUT: String(rollout) } : {}),
-          // Explicit either way, so an inherited value never decides it.
-          KIT_PLAY_DRAFT: opts.draft ? '1' : '0',
-          KIT_RELEASE_NOTES: notes!,
-        })),
-      )
-      // Play takes a listing at any time, so it goes up on its own once the build is in.
-      if (listing) {
-        after.push(
-          laneStep('push Google Play listing', appRoot, 'android', 'metadata_push', () => ({
-            ...common,
-            ...listing.env,
-          })),
-        )
-      }
-      if (sentry && proguardUuid) {
-        post.push(
-          laneStep('upload R8 mapping', appRoot, 'android', 'upload_mapping', () => ({
-            ...common,
-            KIT_ANDROID_MAPPING: required(artifacts.mapping, 'R8 mapping'),
-            KIT_SENTRY_PROGUARD_UUID: proguardUuid,
-            KIT_SENTRY_ORG: sentry.org,
-            KIT_SENTRY_PROJECT: sentry.project,
-          })),
+      const name = mobileTag(platform, version, build)
+      result.tag = name
+      try {
+        await tag(name, { cwd: root, message: `${platform} ${version} (${build}) → ${track}` })
+        await push([`refs/tags/${name}`], { cwd: root })
+        result.tagPushed = true
+      } catch (e) {
+        result.tagPushed = false
+        const msg = `uploaded, but tagging ${name} failed: ${e instanceof Error ? e.message : String(e)}`
+        ctx.log.warn(msg)
+        if (onGitHubActions())
+          process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
+        ctx.log.dim(
+          `  › git tag -a ${name} -m "${platform} ${version} (${build})" && git push origin ${name}`,
         )
       }
     }
-  }
-  const results = await runSteps([{ title: `${platform} ${track}`, steps }], flags, { bail: true })
-  const result: MobileResult = {
-    platform,
-    track,
-    version,
-    build,
-    notes,
-    dryRun: flags.dryRun,
-    artifacts,
-    uploaded: false,
-    ...(listing ? { listing: listing.json } : {}),
-  }
-  const runPost = async (when: string, todo: Step[] = post): Promise<StepResult[]> => {
-    if (!todo.length) return []
-    const postResults = await runSteps([{ title: 'post', steps: todo }], flags)
-    for (const p of postResults.filter((x) => !x.ok)) {
-      const msg = `${p.title} failed ${when}: ${p.error ?? ''}`
-      ctx.log.warn(msg)
-      if (onGitHubActions())
-        process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
-    }
-    return postResults
-  }
-  const postJson = (postResults: StepResult[]) =>
-    postResults.map((p) => ({ title: p.title, ok: p.ok, ms: Math.round(p.ms) }))
 
-  // Steps skipped by an interrupt record no result, so count them too.
-  if (failed(results) || results.length !== steps.length || interrupted()) {
-    // A store lane can fail with the binary already in the store (deliver uploads, then submits for
-    // review), so a build that reached the upload step still gets its symbols.
-    const reachedUpload = results.length === steps.length && results[0]?.ok === true && !interrupted()
-    const postResults = reachedUpload
-      ? await runPost('after the failed upload (the store may hold this build without its symbols)')
-      : []
-    if (flags.json) emitJson({ ...result, ok: false, results, post: postJson(postResults), ms: elapsed() })
-    process.exitCode = summarize(`release ${platform}`, results, started)
-    return
-  }
-  result.uploaded = !flags.dryRun
+    const postResults = await runPost('after the upload (the release stands)', [...post, ...after])
 
-  // ---- tag (only after a successful upload; never forced)
-  if (!flags.dryRun) {
-    const name = mobileTag(platform, version, build)
-    result.tag = name
-    try {
-      await tag(name, { cwd: root, message: `${platform} ${version} (${build}) → ${track}` })
-      await push([`refs/tags/${name}`], { cwd: root })
-      result.tagPushed = true
-    } catch (e) {
-      result.tagPushed = false
-      const msg = `uploaded, but tagging ${name} failed: ${e instanceof Error ? e.message : String(e)}`
-      ctx.log.warn(msg)
-      if (onGitHubActions())
-        process.stderr.write(`::warning title=kit release::${msg.replace(/\r?\n/g, ' ')}\n`)
-      ctx.log.dim(`  › git tag -a ${name} -m "${platform} ${version} (${build})" && git push origin ${name}`)
-    }
-  }
-
-  const postResults = await runPost('after the upload (the release stands)', [...post, ...after])
-
-  if (flags.json)
-    emitJson({
+    const doc = {
       ...result,
       ok: true,
       post: postJson(postResults),
       steps: stepTimings(results),
       ms: elapsed(),
-    })
-  summarize(`release ${platform}`, results, started)
-  if (!flags.json) {
-    for (const [k, v] of Object.entries(artifacts)) ctx.log.dim(`  ${k}: ${v}`)
-    if (!process.env.KIT_OUTPUT_DIR && Object.keys(artifacts).length) {
-      ctx.log.dim('  (temp artifacts are removed on exit; set KIT_OUTPUT_DIR to keep them)')
     }
-    if (result.tag) ctx.log.dim(`  tag: ${result.tag}${result.tagPushed ? '' : ' (not pushed)'}`)
+    summarize(`release ${platform}`, results, started)
+    if (!flags.json) {
+      for (const [k, v] of Object.entries(artifacts)) ctx.log.dim(`  ${k}: ${v}`)
+      if (!process.env.KIT_OUTPUT_DIR && Object.keys(artifacts).length) {
+        ctx.log.dim('  (temp artifacts are removed on exit; set KIT_OUTPUT_DIR to keep them)')
+      }
+      if (result.tag) ctx.log.dim(`  tag: ${result.tag}${result.tagPushed ? '' : ' (not pushed)'}`)
+    }
+    return doc
   }
+  return { ok: true, summary, show, run }
 }
 
 function required(value: string | undefined, what: string): string {
