@@ -296,6 +296,11 @@ export const configSchema = z
       .object({
         /** Dirs or globs as in `targets.<name>.paths`, with `!` exclusions. */
         ignore: z.array(z.string().min(1)).default([]),
+        /**
+         * Workspace packages a target depends on (`workspace:`, `link:`) count as its `paths`. `false`
+         * selects a target by its `dir` and written `paths` only.
+         */
+        dependencies: z.boolean().default(true),
       })
       .strict()
       .optional(),

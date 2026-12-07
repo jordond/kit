@@ -142,14 +142,14 @@ targets: {
 },
 ```
 
-| Field                                                           | Type                                                                                         | Meaning                                                                                                                                                                                   |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`                                                          | `'gradle' \| 'kotlin' \| 'worker' \| 'vite' \| 'astro' \| 'package' \| 'docker' \| 'custom'` | Picks the default command for each verb                                                                                                                                                   |
-| `dir`                                                           | `string`                                                                                     | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                   |
-| `envs`                                                          | `string[]`                                                                                   | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                               |
-| `paths`                                                         | `string[]`                                                                                   | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`                 |
-| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }`                                                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                           |
-| `afterDeps`                                                     | command                                                                                      | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change) |
+| Field                                                           | Type                                                                                         | Meaning                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`                                                          | `'gradle' \| 'kotlin' \| 'worker' \| 'vite' \| 'astro' \| 'package' \| 'docker' \| 'custom'` | Picks the default command for each verb                                                                                                                                                                                                                                   |
+| `dir`                                                           | `string`                                                                                     | The target's dir. Commands run here; changes under it select the target for `--staged` and `--affected`                                                                                                                                                                   |
+| `envs`                                                          | `string[]`                                                                                   | Values `--env` accepts for this target. `--env` on a target without `envs` is a usage error                                                                                                                                                                               |
+| `paths`                                                         | `string[]`                                                                                   | Dirs or globs outside `dir` whose changes also affect the target. A glob matching a dir claims everything under it; a `!` entry excludes, applied last and never to `dir`. Workspace packages the target depends on are added automatically (see [`affected`](#affected)) |
+| `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `deploy` | command, or `{ run?, before?, mute? }`                                                       | Overrides the kind's default for that verb; `before` lists kit commands run first, `mute` drops matching output lines. `build` also takes `release` (see below)                                                                                                           |
+| `afterDeps`                                                     | command                                                                                      | Runs in `dir` after `kit deps update` or `kit deps latest` changed a package the target installs. `false` turns off the default for Workers: see [After a change](deps.md#after-a-change)                                                                                 |
 
 **The `kit` target.** A repo with code under `.kit/` (`commands/`, `preflights/` or `test/`) has a
 built-in target named `kit`: `kit check kit` runs `vp lint`, `vp fmt --check` and `tsc --noEmit` there, and
@@ -354,13 +354,22 @@ affected: {
 },
 ```
 
-| Field    | Type     | Meaning                                                                                                     |
-| -------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `ignore` | string[] | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed |
+| Field          | Type     | Meaning                                                                                                                            |
+| -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ignore`       | string[] | Dirs or globs, as in a target's `paths`, with `!` entries to keep a file. A match is dropped, not unclaimed                        |
+| `dependencies` | boolean  | Default `true`: the workspace packages a target depends on count as its `paths`. `false` selects by `dir` and written `paths` only |
 
 - Without `ignore`, a changed file no target claims (workflow, lockfile, `kit.config.ts`) affects every
   target. List what should not: docs, agent files, workflows that build nothing.
 - `--staged` ignores the list: pre-commit lint and format still see every staged file.
+
+Workspace dependencies: for a target below the repo root, kit reads the `workspaces` of its install root
+and follows `workspace:` specs (`dependencies`, `devDependencies`, `optionalDependencies`,
+`peerDependencies`) and `link:`, `file:` and relative specs, transitively. Each package dir found acts as a
+`paths` entry of that target, `--staged` included, and a `!` entry in `paths` still excludes from it. A
+change in a workspace package dir no target claimed used to select every target; it now selects the
+packages' dependents. Set `affected: { dependencies: false }` to go back. Nothing is derived for a target
+at the repo root or for the built-in `kit` target. `pnpm-workspace.yaml` is not read.
 
 A target at the repo root (`dir: '.'`) with at least one positive `paths` entry claims and is affected by
 those paths only, plus any file no target claims, as for every target. Without `paths` it stays affected by

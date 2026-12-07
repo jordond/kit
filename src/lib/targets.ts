@@ -19,6 +19,7 @@ import { currentHost, type Host, type Skipped, dropUnrunnable } from './gradle-t
 import { kitArgv, shell } from './proc'
 import { gradleCommand, gradleScopedTasks, HOST_TEST_TASK } from './gradle-plan'
 import { releaseAndroidModule, resolveModule } from './module'
+import { workspaceDependencyDirs } from './workspace-deps'
 
 /**
  * Targets and kinds (PLAN §6.4). A kind maps verbs to default commands; any verb on any target can
@@ -539,16 +540,42 @@ export function matchesPaths(root: string, paths: string[], file: string): boole
   return included(root, paths, file) && !excluded.some((p) => matchesPath(root, p, file))
 }
 
+const derivedDirs = new WeakMap<TargetConfig, { root: string; dirs: string[] }>()
+
+/**
+ * The target's `paths` plus the workspace packages it depends on (`affected.dependencies`, on by
+ * default): derived dirs act as hand-written entries. Nothing is derived for the built-in `kit`
+ * target or a target at the repo root, whose selection `paths` alone decides.
+ */
+function ownedPaths(
+  root: string,
+  config: KitConfig | undefined,
+  t: Pick<TargetConfig, 'dir' | 'paths'>,
+): string[] {
+  const own = t.paths ?? []
+  const key = t as TargetConfig
+  if (!config || config.affected?.dependencies === false || isKitTarget(key)) return own
+  if (relative(root, resolve(root, t.dir)) === '') return own
+  let cached = derivedDirs.get(key)
+  if (cached?.root !== root) {
+    cached = { root, dirs: workspaceDependencyDirs(root, t.dir) }
+    derivedDirs.set(key, cached)
+  }
+  return cached.dirs.length ? [...own, ...cached.dirs] : own
+}
+
 /**
  * Whether the target claims `file`: under its `dir` or matched by a positive `paths` entry. A file
  * it claims and then excludes with a `!entry` does not affect it, but is not unowned either.
  */
-function claims(root: string, t: TargetConfig, file: string): boolean {
+function claims(root: string, config: KitConfig, t: TargetConfig, file: string): boolean {
   if (file.startsWith('../')) return false
   // The built-in `kit` target leaves the config and the kit pin unclaimed: they affect every target.
   if (isKitTarget(t)) return kitTargetOwns(file)
   if (pathsOnly(root, t)) return included(root, t.paths ?? [], file)
-  return under(relative(root, resolve(root, t.dir)), file) || included(root, t.paths ?? [], file)
+  return (
+    under(relative(root, resolve(root, t.dir)), file) || included(root, ownedPaths(root, config, t), file)
+  )
 }
 
 /** A target at the repo root with a positive `paths` entry: only those paths select and claim it, not its `dir`. */
@@ -561,12 +588,16 @@ function pathsOnly(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>): boolea
  * `paths`. The one selection rule for `--staged` and `--affected`. A file outside the kit root
  * (`../…`) belongs to no target.
  */
-export function touches(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>, files: string[]): boolean {
+export function touches(
+  root: string,
+  t: Pick<TargetConfig, 'dir' | 'paths'>,
+  files: string[],
+  config?: KitConfig,
+): boolean {
   const dir = relative(root, resolve(root, t.dir))
   const own = !pathsOnly(root, t)
-  return files.some(
-    (f) => !f.startsWith('../') && ((own && under(dir, f)) || matchesPaths(root, t.paths ?? [], f)),
-  )
+  const paths = ownedPaths(root, config, t)
+  return files.some((f) => !f.startsWith('../') && ((own && under(dir, f)) || matchesPaths(root, paths, f)))
 }
 
 /**
@@ -582,9 +613,10 @@ export function affectedTargets(root: string, config: KitConfig, files: string[]
   if (!files.length) return []
   const rootTarget = (t: TargetConfig) => relative(root, resolve(root, t.dir)) === '' && !pathsOnly(root, t)
   const owned = all.filter(([, t]) => !rootTarget(t))
-  const orphan = files.some((f) => !owned.some(([, t]) => claims(root, t, f)))
+  const orphan = files.some((f) => !owned.some(([, t]) => claims(root, config, t, f)))
   // A root target without `paths` takes every change, the ones outside the kit root included.
-  const hit = (t: TargetConfig) => (orphan && t.affected?.unclaimed !== false) || touches(root, t, files)
+  const hit = (t: TargetConfig) =>
+    (orphan && t.affected?.unclaimed !== false) || touches(root, t, files, config)
   return all.filter(([, t]) => hit(t) || rootTarget(t)).map(([n]) => n)
 }
 
@@ -612,7 +644,7 @@ export function planVerbs(
     if (commands.length) groups.push({ title: WORKSPACE, commands })
   }
   for (const [name, t] of sel.targets) {
-    if (opts.staged && !touches(root, t, opts.staged)) continue
+    if (opts.staged && !touches(root, t, opts.staged, config)) continue
     if (affected && !affected.has(name)) continue
     const commands = verbs.flatMap((v) => targetCommands(root, config, name, v, opts) ?? [])
     if (commands.length) groups.push({ title: name, commands })

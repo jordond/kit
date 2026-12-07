@@ -404,3 +404,62 @@ describe('workspace verbs replace the script-first default', () => {
     expect(targetCommands(tmp, make({ typecheck: 'tsc -b' }), 'a', 'typecheck')).toBeUndefined()
   })
 })
+
+describe('affected: workspace dependencies', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'kit-wsaff-'))
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+  const put = (rel: string, data: object) => {
+    mkdirSync(join(tmp, rel), { recursive: true })
+    writeFileSync(join(tmp, rel, 'package.json'), JSON.stringify(data))
+  }
+  put('.', { name: 'root', workspaces: ['apps/*', 'packages/*', '!packages/hidden'] })
+  writeFileSync(join(tmp, 'bun.lock'), '')
+  put('apps/web', { name: 'web', dependencies: { '@x/ui': 'workspace:*' } })
+  put('apps/api', { name: 'api', devDependencies: { '@x/db': 'workspace:*' } })
+  put('packages/ui', { name: '@x/ui', dependencies: { '@x/core': 'workspace:*' } })
+  put('packages/core', { name: '@x/core', dependencies: { '@x/ui': 'workspace:*' } })
+  put('packages/db', { name: '@x/db' })
+  put('packages/hidden', { name: '@x/hidden' })
+  const make = (extra: object = {}, web: object = {}) =>
+    configSchema.parse({
+      name: 'x',
+      ...extra,
+      targets: {
+        web: { kind: 'astro', dir: 'apps/web', ...web },
+        api: { kind: 'worker', dir: 'apps/api' },
+      },
+    })
+  const names = (files: string[], c = make()) => affectedTargets(tmp, c, files)
+
+  test('a dependency dir selects its dependents only, transitively, through a cycle', () => {
+    expect(names(['packages/ui/a.ts'])).toEqual(['web'])
+    expect(names(['packages/core/a.ts'])).toEqual(['web'])
+    expect(names(['packages/db/a.ts'])).toEqual(['api'])
+  })
+  test('a package nothing depends on still selects every target', () => {
+    expect(names(['packages/hidden/a.ts'])).toEqual(['web', 'api'])
+  })
+  test('affected.dependencies: false restores selection by dir and paths', () => {
+    const c = make({ affected: { dependencies: false } })
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web', 'api'])
+  })
+  test('a ! entry in paths still excludes a derived dir', () => {
+    const c = make({}, { paths: ['!packages/core'] })
+    expect(names(['packages/core/a.ts'], c)).toEqual([])
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['web'])
+  })
+  test('--staged selects by derived dirs too', () => {
+    const c = make()
+    const web = c.targets.web!
+    expect(touches(tmp, web, ['packages/ui/a.ts'], c)).toBe(true)
+    expect(touches(tmp, web, ['packages/db/a.ts'], c)).toBe(false)
+    expect(touches(tmp, web, ['packages/ui/a.ts'])).toBe(false)
+  })
+  test('a target at the repo root derives nothing', () => {
+    const c = configSchema.parse({
+      name: 'x',
+      targets: { all: { kind: 'custom', dir: '.' }, web: { kind: 'astro', dir: 'apps/web' } },
+    })
+    expect(names(['packages/ui/a.ts'], c)).toEqual(['all', 'web'])
+  })
+})
