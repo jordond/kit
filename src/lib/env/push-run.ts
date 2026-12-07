@@ -37,13 +37,22 @@ export interface PushSelection {
   workers?: boolean
   /** Every worker and GitHub: the same as an empty selection. */
   all?: boolean
+  /** The wrangler environment (`wrangler --env`) to push worker secrets to; GitHub is skipped. */
+  workerEnv?: string
 }
 
 export interface PushReport {
   ok: boolean
   dryRun: boolean
   /** `output` is the redacted child output of a failed put. */
-  outcomes: { destination: string; environment?: string; key: string; status: string; output?: string }[]
+  outcomes: {
+    destination: string
+    environment?: string
+    workerEnv?: string
+    key: string
+    status: string
+    output?: string
+  }[]
 }
 
 type PushCtx = { flags: Flags; log: Logger }
@@ -57,13 +66,19 @@ export interface PushPreflight {
   listFailed: string[]
 }
 
-/** `github (production)` for an environment's plan, else the destination's name. */
-const remoteLabel = (p: PlannedDestination): string =>
-  p.destination.environment ? `${p.destination.name} (${p.destination.environment})` : p.destination.name
+/** `github (production)` for an environment's plan, `edge (staging)` for a wrangler environment, else the name. */
+const remoteLabel = (p: PlannedDestination): string => {
+  const env = p.destination.environment ?? p.destination.workerEnv
+  return env ? `${p.destination.name} (${env})` : p.destination.name
+}
+
+/** The worker label, or `github` (its scopes are listed apart). */
+const remoteLabelOf = (p: PlannedDestination): string =>
+  p.destination.name === GITHUB ? GITHUB : remoteLabel(p)
 
 /** `edge, github (release, production)`: each remote once, GitHub with the environments it covers. */
 function remotes(plans: PlannedDestination[]): string {
-  const names = [...new Set(plans.map((p) => p.destination.name))]
+  const names = [...new Set(plans.map((p) => remoteLabelOf(p)))]
   return names
     .map((name) => {
       if (name !== GITHUB) return name
@@ -78,10 +93,34 @@ function remotes(plans: PlannedDestination[]): string {
     .join(', ')
 }
 
+/** Usage error (exit 2) for a wrangler environment name that is empty (an unset shell variable) or an option. */
+export function assertWorkerEnvName(name: string, flag = '--worker-env'): void {
+  if (!name.trim()) {
+    throw new KitError(
+      `${flag} needs a name, got an empty value`,
+      'An unset shell variable expands to nothing: kit env push --target <t> --worker-env staging',
+      ExitCode.usage,
+    )
+  }
+  if (name.trim().startsWith('-')) {
+    throw new KitError(
+      `${flag} name "${name}" starts with "-"`,
+      'Give the wrangler environment name',
+      ExitCode.usage,
+    )
+  }
+}
+
 /** Usage error (exit 2) for flags that contradict each other. */
 export function assertSelection(sel: PushSelection): void {
   const clash = (a: string, b: string, hint: string): never => {
     throw new KitError(`--${a} and --${b} are exclusive`, hint, ExitCode.usage)
+  }
+  if (sel.workerEnv !== undefined) {
+    assertWorkerEnvName(sel.workerEnv)
+    if (sel.github) clash('worker-env', 'github', 'GitHub has no wrangler environments')
+    if (sel.environments?.length) clash('worker-env', 'env', '--env is the GitHub environment')
+    if (sel.all) clash('worker-env', 'all', 'kit env push --target <t> --worker-env <name>')
   }
   if (sel.all && sel.target) clash('all', 'target', 'kit env push --all')
   if (sel.workers && sel.all) clash('workers', 'all', 'kit env push --workers')
@@ -101,6 +140,7 @@ export function pushCommand(sel: PushSelection): string {
   if (sel.workers) parts.push('--workers')
   if (sel.github) parts.push('--github')
   for (const e of sel.environments ?? []) parts.push('--env', e)
+  if (sel.workerEnv !== undefined) parts.push('--worker-env', sel.workerEnv)
   return parts.join(' ')
 }
 
@@ -128,14 +168,38 @@ export async function preflightPush(
   // --target: that worker. --github alone: GitHub only. Both: that worker and GitHub.
   // --workers: every worker, GitHub skipped. --env: GitHub, those environments only.
   const only = sel.environments ?? []
+  const workerEnv = sel.workerEnv
   const github = sel.github || only.length > 0
-  const everything = sel.all || (!sel.target && !github && !sel.workers)
-  const workerNames = sel.target
+  const everything = workerEnv === undefined && (sel.all || (!sel.target && !github && !sel.workers))
+  let workerNames = sel.target
     ? [sel.target]
-    : everything || sel.workers
+    : everything || sel.workers || workerEnv !== undefined
       ? Object.keys(config.env?.workerSecrets ?? {})
       : []
-  const destinations = workerNames.map((t) => workerDestination(root, config, t))
+  if (workerEnv !== undefined) {
+    // Never fall through to a Worker's default environment: a target without the env is not pushed.
+    const has = (t: string) => config.targets[t]?.envs?.includes(workerEnv) ?? false
+    const lacking = workerNames.filter((t) => !has(t))
+    if (sel.target && lacking.length) {
+      const envs = config.targets[sel.target]?.envs ?? []
+      throw new KitError(
+        `Target "${sel.target}" has no environment "${workerEnv}"`,
+        envs.length ? `Environments of ${sel.target}: ${envs.join(', ')}` : `${sel.target} lists no envs`,
+        ExitCode.usage,
+      )
+    }
+    workerNames = workerNames.filter(has)
+    if (!workerNames.length) {
+      const all = [...new Set(Object.values(config.targets).flatMap((t) => t.envs ?? []))]
+      throw new KitError(
+        `No worker target in env.workerSecrets has environment "${workerEnv}"`,
+        all.length ? `Environments in targets: ${all.join(', ')}` : 'Set envs on the worker targets',
+        ExitCode.usage,
+      )
+    }
+    if (!ctx.flags.json) for (const t of lacking) ctx.log.dim(`${t}  skipped (no env "${workerEnv}")`)
+  }
+  const destinations = workerNames.map((t) => workerDestination(root, config, t, workerEnv))
   if (everything || github) {
     const { scopes } = githubSecretsModel(config)
     if (github && !scopes.length) {
@@ -190,8 +254,9 @@ export async function preflightPush(
     let header: string | undefined
     for (const p of plans) {
       // GitHub's scopes share one header; an environment's keys read `environment/KEY`.
-      if (p.destination.name !== header) ctx.log.info(p.destination.name)
-      header = p.destination.name
+      const head = remoteLabelOf(p)
+      if (head !== header) ctx.log.info(head)
+      header = head
       if (p.listError) ctx.log.warn(`could not list existing secrets on ${remoteLabel(p)}: ${p.listError}`)
       for (const i of p.items)
         ctx.log.dim(
@@ -227,6 +292,7 @@ export async function executePreflight(
         p.items.map((i) => ({
           destination: p.destination.name,
           ...(p.destination.environment ? { environment: p.destination.environment } : {}),
+          ...(p.destination.workerEnv ? { workerEnv: p.destination.workerEnv } : {}),
           key: i.key,
           status: i.status,
         })),

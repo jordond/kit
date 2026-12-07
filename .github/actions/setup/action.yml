@@ -22,10 +22,48 @@ inputs:
     description: "'true' (default) runs `bun install --frozen-lockfile`."
     required: false
     default: 'true'
+  kvm:
+    description: "'true' makes /dev/kvm usable by the runner user (Linux only, for the Android emulator). No-op elsewhere."
+    required: false
+    default: 'false'
+  kotlin-cache:
+    description: "'true' redirects the Kotlin toolchain's cache directories into RUNNER_TEMP and caches them. Remove any hand-written ~/.cache/JetBrains/Kotlin cache step."
+    required: false
+    default: 'false'
+  xcode:
+    description: "An Xcode version ('26', '26.2') to select with xcode-select (macOS only). Empty = the runner's default."
+    required: false
+    default: ''
 
 runs:
   using: composite
   steps:
+    # Hosted Linux runners have /dev/kvm; the emulator needs it readable by this user.
+    - if: inputs.kvm == 'true' && runner.os == 'Linux'
+      name: Enable KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        ls -l /dev/kvm
+
+    - if: inputs.xcode != '' && runner.os == 'macOS'
+      name: Select Xcode
+      id: xcode
+      shell: bash
+      env:
+        XCODE_INPUT: ${{ inputs.xcode }}
+      run: bash "$GITHUB_ACTION_PATH/select-xcode.sh"
+    - if: inputs.xcode != '' && runner.os == 'macOS'
+      name: Switch Xcode
+      shell: bash
+      env:
+        XCODE_DEVELOPER_DIR: ${{ steps.xcode.outputs.path }}
+      run: |
+        sudo xcode-select -s "$XCODE_DEVELOPER_DIR"
+        xcodebuild -version
+
     - name: Resolve tool versions
       id: versions
       shell: bash
@@ -69,6 +107,25 @@ runs:
           echo "KIT_NODE_MODULES=$PWD/node_modules" >> "$GITHUB_ENV"
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
         fi
+
+    # The wrapper downloads its own JRE and the toolchain its JDK; only the caches need restoring.
+    - if: inputs.kotlin-cache == 'true'
+      name: Kotlin toolchain cache dirs
+      shell: bash
+      run: |
+        {
+          echo "KOTLIN_CLI_BOOTSTRAP_CACHE_DIR=$RUNNER_TEMP/kotlin-cli"
+          echo "KOTLIN_SHARED_CACHE_DIR=$RUNNER_TEMP/kotlin-shared"
+          echo "KOTLIN_CLI_NO_WELCOME_BANNER=1"
+        } >> "$GITHUB_ENV"
+    - if: inputs.kotlin-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ${{ runner.temp }}/kotlin-cli
+          ${{ runner.temp }}/kotlin-shared
+        key: kotlin-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/kotlin', '**/libs.versions.toml', '**/module.yaml', '!**/node_modules/**') }}
+        restore-keys: kotlin-toolchain-${{ runner.os }}-${{ runner.arch }}-
 
     - if: steps.versions.outputs.java != ''
       uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5

@@ -1,4 +1,5 @@
 import { defineCommand } from '../../cli/command'
+import { workerEnvArg } from '../../lib/env/worker-env-arg'
 
 export default defineCommand({
   description: 'Push secrets to Cloudflare workers (wrangler) and GitHub Actions (gh)',
@@ -6,7 +7,7 @@ export default defineCommand({
   // Worker secrets go through wrangler. `--github` or `--env` alone pushes with gh only.
   remote: (ctx) => {
     const { target, workers, all, github, env } = ctx.args
-    if (target) return true
+    if (target || workerEnvArg(ctx.args['worker-env']) !== undefined) return true
     const githubOnly = (github || !!env?.length) && !all && !workers
     return !githubOnly && Object.keys(ctx.config?.env?.workerSecrets ?? {}).length > 0
   },
@@ -20,6 +21,10 @@ export default defineCommand({
     },
     all: { type: 'boolean', description: 'Every worker and GitHub; the default, kept for scripts' },
     workers: { type: 'boolean', description: 'Every worker in env.workerSecrets; GitHub skipped' },
+    'worker-env': {
+      type: 'string',
+      description: 'Workers: the wrangler environment (wrangler --env); GitHub skipped',
+    },
   },
   examples: [
     'kit env push                    # every worker in env.workerSecrets and env.githubSecrets',
@@ -28,6 +33,7 @@ export default defineCommand({
     'kit env push --github           # GitHub Actions secrets only',
     'kit env push --target edge --github',
     'kit env push --env production   # that GitHub environment only',
+    'kit env push --target worker --worker-env staging',
     'kit env push --yes              # everything, no prompt (CI)',
     'kit env push --dry-run',
   ].join('\n'),
@@ -44,6 +50,7 @@ export default defineCommand({
       all: ctx.args.all,
       workers: ctx.args.workers,
       environments: ctx.args.env,
+      workerEnv: workerEnvArg(ctx.args['worker-env']),
     }
     assertSelection(selection)
     const state = await loadEnv(root, config)

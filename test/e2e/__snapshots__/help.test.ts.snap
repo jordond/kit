@@ -1325,17 +1325,18 @@ Examples
   kit env check --json
 
 Options
-  -h, --help          Show help
-  -V, --version       Show kit version
-      --json          Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run       Plan and run read-only steps; skip mutations
-  -y, --yes           Accept confirmations (never skips prod)
-  -v, --verbose       Stream all child output
-  -q, --quiet         Errors and summary only
-      --bail          Stop at the first failure
-      --schema-only   Validate .env only; skip output drift and GitHub secrets (CI)
-      --workers       Also check each deployed Worker has every env.workerSecrets name (wrangler secret list); name targets after it, else all
-      --env <string>  With --workers: the wrangler environment (--env)
+  -h, --help                 Show help
+  -V, --version              Show kit version
+      --json                 Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run              Plan and run read-only steps; skip mutations
+  -y, --yes                  Accept confirmations (never skips prod)
+  -v, --verbose              Stream all child output
+  -q, --quiet                Errors and summary only
+      --bail                 Stop at the first failure
+      --schema-only          Validate .env only; skip output drift and GitHub secrets (CI)
+      --workers              Also check each deployed Worker has every env.workerSecrets name (wrangler secret list); name targets after it, else all
+      --env <string>         With --workers: the wrangler environment (--env)
+      --worker-env <string>  With --workers: alias of --env
 
 "
 `;
@@ -1376,23 +1377,25 @@ Examples
   kit env push --github           # GitHub Actions secrets only
   kit env push --target edge --github
   kit env push --env production   # that GitHub environment only
+  kit env push --target worker --worker-env staging
   kit env push --yes              # everything, no prompt (CI)
   kit env push --dry-run
 
 Options
-  -h, --help             Show help
-  -V, --version          Show kit version
-      --json             Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run          Plan and run read-only steps; skip mutations
-  -y, --yes              Accept confirmations (never skips prod)
-  -v, --verbose          Stream all child output
-  -q, --quiet            Errors and summary only
-      --bail             Stop at the first failure
-  -t, --target <string>  Only this worker target (env.workerSecrets)
-      --github           Push env.githubSecrets with gh
-      --env <string>     GitHub: only this environment of env.githubSecrets; repeatable
-      --all              Every worker and GitHub; the default, kept for scripts
-      --workers          Every worker in env.workerSecrets; GitHub skipped
+  -h, --help                 Show help
+  -V, --version              Show kit version
+      --json                 Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run              Plan and run read-only steps; skip mutations
+  -y, --yes                  Accept confirmations (never skips prod)
+  -v, --verbose              Stream all child output
+  -q, --quiet                Errors and summary only
+      --bail                 Stop at the first failure
+  -t, --target <string>      Only this worker target (env.workerSecrets)
+      --github               Push env.githubSecrets with gh
+      --env <string>         GitHub: only this environment of env.githubSecrets; repeatable
+      --all                  Every worker and GitHub; the default, kept for scripts
+      --workers              Every worker in env.workerSecrets; GitHub skipped
+      --worker-env <string>  Workers: the wrangler environment (wrangler --env); GitHub skipped
 
 "
 `;
@@ -1424,7 +1427,7 @@ Options
 `;
 
 exports[`help kit env sync --help 1`] = `
-"Render env outputs (.dev.vars) from .env
+"Render env outputs (.dev.vars, .properties, secret files) from .env; name paths to render only those
 
 Usage
   kit env sync [options]
@@ -1433,6 +1436,7 @@ Examples
   kit env sync
   kit env sync --dry-run
   kit env sync --json
+  kit env sync apps/android/google-services.json
 
 Options
   -h, --help     Show help
@@ -1839,6 +1843,7 @@ Options
       --no-fixture        Load no fixture
       --tags <string>     Run these tags as one stage, replacing the suite's stages
       --junit <string>    Write a JUnit report here (several stages: <name>-2.xml, …)
+      --record <string>   Record the screen at native size into this dir, one file per stage (emulator or simulator)
 
 "
 `;

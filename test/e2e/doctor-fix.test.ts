@@ -316,3 +316,16 @@ test('nothing to fix: --fix is the plain report', async () => {
     clean.cleanup()
   }
 })
+
+test('an empty Gemfile beside a release block is a leftovers warning that --fix leaves in place', async () => {
+  writeFileSync(join(f.dir, 'Gemfile'), '# gem "rails"\nsource "https://rubygems.org"\n')
+  const r = await run(['doctor', '--json'])
+  const doc = JSON.parse(r.stdout) as Doc
+  expect(doc.checks.find((c) => c.id === 'leftovers')).toMatchObject({
+    status: 'warn',
+    detail: 'Gemfile declares no gems',
+  })
+  expect(doc.checks.find((c) => c.id === 'leftovers')?.fix).toBeUndefined()
+  await run(['doctor', '--fix', '--yes'])
+  expect(existsSync(join(f.dir, 'Gemfile'))).toBe(true)
+})

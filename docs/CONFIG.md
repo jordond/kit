@@ -404,15 +404,17 @@ env: {
 },
 ```
 
-| Field                   | Type                                                | Meaning                                                                                                                                                             |
-| ----------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`                | `string`                                            | Module exporting a zod object (default export or `schema`) that declares each key                                                                                   |
-| `outputs`               | `Record<path, { pick?, rename?, vars? }>`           | Files `kit env sync` renders from `.env`, in `.dev.vars` format, mode 0600                                                                                          |
-| `outputs.<path>.pick`   | `string[]`                                          | Keys written under their own name                                                                                                                                   |
-| `outputs.<path>.rename` | `Record<string, string>`                            | `{ OUTPUT_NAME: 'SOURCE_KEY' }`                                                                                                                                     |
-| `outputs.<path>.vars`   | `Record<string, string>`                            | Static lines for local dev; never pushed anywhere                                                                                                                   |
-| `workerSecrets`         | `Record<target, (string \| { name, optional? })[]>` | Keys `kit env push` sends to that worker with `wrangler secret put`; `optional: true` makes a missing one a warning in `kit env check --workers` and a skip in push |
-| `githubSecrets`         | `Secret[]` or `{ repo?, environments?, bundles? }`  | Secrets `kit env push` sends with `gh secret set`; a list is the repo level                                                                                         |
+| Field                   | Type                                                             | Meaning                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                | `string`                                                         | Module exporting a zod object (default export or `schema`) that declares each key                                                                                   |
+| `outputs`               | `Record<path, { pick?, rename?, vars?, format? } \| { base64 }>` | Files `kit env sync` renders from `.env`, in `.dev.vars` format (`.properties` paths as properties), mode 0600                                                      |
+| `outputs.<path>.pick`   | `string[]`                                                       | Keys written under their own name                                                                                                                                   |
+| `outputs.<path>.rename` | `Record<string, string>`                                         | `{ OUTPUT_NAME: 'SOURCE_KEY' }`                                                                                                                                     |
+| `outputs.<path>.vars`   | `Record<string, string>`                                         | Static lines for local dev; never pushed anywhere                                                                                                                   |
+| `outputs.<path>.base64` | `string`                                                         | `.env` key whose base64-decoded bytes are the whole file ([Files from a value](env.md#files-from-a-value)); takes no other field                                    |
+| `outputs.<path>.format` | `'dotenv' \| 'properties'`                                       | Line format; default `properties` for a path ending `.properties`, else `dotenv`                                                                                    |
+| `workerSecrets`         | `Record<target, (string \| { name, optional? })[]>`              | Keys `kit env push` sends to that worker with `wrangler secret put`; `optional: true` makes a missing one a warning in `kit env check --workers` and a skip in push |
+| `githubSecrets`         | `Secret[]` or `{ repo?, environments?, bundles? }`               | Secrets `kit env push` sends with `gh secret set`; a list is the repo level                                                                                         |
 
 `githubSecrets` in its object form ([GitHub environments and bundles](env.md#github-environments-and-bundles)):
 
@@ -920,12 +922,13 @@ release: {
 },
 ```
 
-| Field             | Type               | Default                                               | Meaning                                                   |
-| ----------------- | ------------------ | ----------------------------------------------------- | --------------------------------------------------------- |
-| `branches`        | `string[]` (globs) | `['main', 'release/*']`                               | Branches a release may run from                           |
-| `fastlaneDir`     | `string`           | `gradle.root` or `toolchain.root`, then the repo root | Dir holding the app's one-line `fastlane/Fastfile`        |
-| `notes.maxLength` | positive integer   | `500`                                                 | Length Play release notes are clamped to                  |
-| `preflight`       | `string[]`         |                                                       | `definePreflight` modules run before every mobile release |
+| Field             | Type               | Default                                               | Meaning                                                                                               |
+| ----------------- | ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `branches`        | `string[]` (globs) | `['main', 'release/*']`                               | Branches a release may run from                                                                       |
+| `fastlaneDir`     | `string`           | `gradle.root` or `toolchain.root`, then the repo root | Dir holding the app's one-line `fastlane/Fastfile`                                                    |
+| `notes.maxLength` | positive integer   | `500`                                                 | Length Play release notes are clamped to                                                              |
+| `preflight`       | `string[]`         |                                                       | `definePreflight` modules run before every mobile release                                             |
+| `before`          | `string[]`         |                                                       | kit commands run before a mobile release builds, without the `kit` prefix, split on spaces, no quotes |
 
 ### `release.ios`
 

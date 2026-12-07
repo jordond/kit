@@ -43,6 +43,8 @@ describe('package entry', () => {
       'runCapture',
       'runOrThrow',
       'checkWorkerSecrets',
+      'startScreenRecording',
+      'recordingExt',
     ])
       expect(typeof (kit as Record<string, unknown>)[name]).toBe('function')
   })

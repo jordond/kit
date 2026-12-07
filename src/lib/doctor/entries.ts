@@ -89,6 +89,7 @@ import {
   parseKtlintVersion,
   parseMiseTools,
 } from './checks'
+import { findLeftovers } from './leftovers'
 import { androidVersionFix, ciPinFix, iosVersionFix, pinVersion } from './fixes'
 
 /**
@@ -246,18 +247,19 @@ export function doctorEntries(
       return { unreadable: checkUnreadable('package-json', 'package.json', pkgFile, e) }
     }
   }
-  const ciPin = (): Check => {
+  const workflows = (): { file: string; text: string }[] => {
     const wfDir = join(root, '.github/workflows')
-    const workflows = existsSync(wfDir)
+    return existsSync(wfDir)
       ? readdirSync(wfDir)
           .filter((f) => /\.ya?ml$/.test(f))
           .map((f) => ({ file: f, text: readFileSync(join(wfDir, f), 'utf8') }))
       : []
+  }
+  const ciPin = (): Check => {
+    const wf = workflows()
     const { pin } = kitPin()
     const version = pinVersion(pin)
-    return checkCiPin(workflows, pin, opts.strictCi === true, () =>
-      version ? ciPinFix(root, version) : undefined,
-    )
+    return checkCiPin(wf, pin, opts.strictCi === true, () => (version ? ciPinFix(root, version) : undefined))
   }
   const catalog = (): Check => {
     try {
@@ -500,6 +502,7 @@ export function doctorEntries(
         ),
     },
     { id: 'ci-pin', run: ciPin },
+    { id: 'leftovers', run: () => findLeftovers(root, config) },
     { id: 'catalog', run: catalog },
     { id: 'package-json', run: () => kitPin().unreadable },
   ]

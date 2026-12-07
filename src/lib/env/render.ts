@@ -2,6 +2,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { dirname, resolve } from 'node:path'
 import type { KitConfig } from '../../config/schema'
 import { type DotenvFormat, dotenvLine, dotenvValue } from '../dotenv'
+import { ExitCode, KitError } from '../errors'
+import { assertPropertiesName, parseProperties, propertiesLine } from './properties'
 import type { EnvSchema, EnvValues } from './schema'
 
 /**
@@ -12,6 +14,8 @@ import type { EnvSchema, EnvValues } from './schema'
  * - `rename`: `{ OUTPUT_NAME: 'SOURCE_KEY' }`, e.g. admin binds INTERNAL_ADMIN_SECRET as X_INTERNAL_SECRET.
  * - `vars`: static `{ NAME: 'value' }` lines for local dev only (never pushed), e.g. `ENVIRONMENT=dev`.
  * - neither pick nor rename: every schema key.
+ * - `base64: 'KEY'`: the file is the decoded bytes of `.env` KEY (no line rendering); left alone when KEY has no value.
+ * - `format`: `dotenv` (default) or `properties` (java.util.Properties escapes; inferred from a `.properties` path).
  * Lines follow vars order, then pick order, then rename order. Files are `.dev.vars` format, written atomically at 0600.
  * A blank value renders as a commented `# KEY=` so the file documents the key and dev servers still boot.
  */
@@ -28,20 +32,33 @@ export interface OutputLine {
   value?: string
 }
 
+export type OutputFormat = 'dotenv' | 'properties'
+
 export interface Output {
   /** Repo-relative path from config. */
   path: string
   lines: OutputLine[]
+  /** `.env` key whose base64-decoded value is the whole file. */
+  base64?: string
+  /** Default `dotenv`; `outputs()` sets it from config or the path. */
+  format?: OutputFormat
+}
+
+/** The `.env` keys an output reads (static `vars` excluded). */
+export function outputKeys(o: Output): string[] {
+  return o.base64 ? [o.base64] : o.lines.filter((l) => l.value === undefined).map((l) => l.source)
 }
 
 export function outputs(config: KitConfig, schema: EnvSchema): Output[] {
   return Object.entries(config.env?.outputs ?? {}).map(([path, o]) => {
+    const format: OutputFormat = o.format ?? (path.endsWith('.properties') ? 'properties' : 'dotenv')
+    if (o.base64) return { path, base64: o.base64, lines: [], format }
     const lines: OutputLine[] = []
     for (const [name, value] of Object.entries(o.vars ?? {})) lines.push({ name, source: name, value })
     for (const k of o.pick ?? []) lines.push({ name: k, source: k })
     for (const [name, source] of Object.entries(o.rename ?? {})) lines.push({ name, source })
     if (!o.pick && !o.rename) for (const k of schema.keys) lines.push({ name: k.name, source: k.name })
-    return { path, lines }
+    return { path, lines, format }
   })
 }
 
@@ -49,17 +66,28 @@ export function outputs(config: KitConfig, schema: EnvSchema): Output[] {
  * One `.dev.vars` line. wrangler reads the file with dotenv, so values follow `dotenvLine`: quoted
  * when bare would be cut or trimmed, multi-line values (a PEM) double-quoted with `\n`.
  */
-function line(name: string, value: string | undefined, literal = false): string {
+function line(
+  name: string,
+  value: string | undefined,
+  format: OutputFormat,
+  path: string,
+  literal = false,
+): string {
+  // The name is checked before the blank shortcut, so a bad name fails locally and not only once CI sets it.
+  if (format === 'properties') assertPropertiesName(name, path)
   if (!literal && (value === undefined || value === '')) return `# ${name}=\n`
   value ??= ''
-  return `${dotenvLine(name, value, 'vars')}\n`
+  return `${format === 'properties' ? propertiesLine(name, value, path) : dotenvLine(name, value, 'vars')}\n`
 }
 
 /** Render an output. Pure. */
 export function render(output: Output, values: EnvValues): string {
   let out = GENERATED_BANNER
   for (const l of output.lines)
-    out += l.value === undefined ? line(l.name, values[l.source]) : line(l.name, l.value, true)
+    out +=
+      l.value === undefined
+        ? line(l.name, values[l.source], output.format ?? 'dotenv', output.path)
+        : line(l.name, l.value, output.format ?? 'dotenv', output.path, true)
   return out
 }
 
@@ -86,9 +114,10 @@ export interface KeyDiff {
 }
 
 /** Which names differ between two files. Names only; values never leave this function. */
-export function diffKeys(prev: string | null, next: string): KeyDiff {
-  const a = prev === null ? {} : parseDotenv(prev, 'vars')
-  const b = parseDotenv(next, 'vars')
+export function diffKeys(prev: string | null, next: string, format: OutputFormat = 'dotenv'): KeyDiff {
+  const parse = (t: string) => (format === 'properties' ? parseProperties(t) : parseDotenv(t, 'vars'))
+  const a = prev === null ? {} : parse(prev)
+  const b = parse(next)
   return {
     added: Object.keys(b).filter((k) => !(k in a)),
     updated: Object.keys(b).filter((k) => k in a && a[k] !== b[k]),
@@ -99,10 +128,30 @@ export function diffKeys(prev: string | null, next: string): KeyDiff {
 export interface WriteResult extends KeyDiff {
   path: string
   changed: boolean
+  /** A `base64` output whose key has no value: the file was left as it is. */
+  skipped?: boolean
+}
+
+/**
+ * The bytes of a base64 secret. Strict: whitespace is dropped, the rest must be canonical base64.
+ * Errors name the key and the output; the value never appears.
+ */
+export function decodeBase64(key: string, value: string, path: string): Uint8Array {
+  const text = value.replace(/\s+/g, '')
+  const bad = () =>
+    new KitError(
+      `${key} is not valid base64 (env.outputs["${path}"])`,
+      'Encode the file: base64 < file | tr -d "\\n"',
+      ExitCode.config,
+    )
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) throw bad()
+  const bytes = Buffer.from(text, 'base64')
+  if (!bytes.length) throw bad()
+  return new Uint8Array(bytes)
 }
 
 /** Write via a temp file and rename, so a reader never sees half a file. */
-export function writeAtomic(file: string, contents: string): void {
+export function writeAtomic(file: string, contents: string | Uint8Array): void {
   mkdirSync(dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
   try {
@@ -115,14 +164,27 @@ export function writeAtomic(file: string, contents: string): void {
 }
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : null)
+const readBytes = (file: string) => (existsSync(file) ? readFileSync(file) : null)
+const hasValue = (o: Output, values: EnvValues): boolean => !!values[o.base64 ?? '']
 
 /** Render and write every output; unchanged files are left alone (mode healed to 0600). */
 export function writeOutputs(root: string, list: Output[], values: EnvValues, dryRun = false): WriteResult[] {
   return list.map((o) => {
     const file = resolve(root, o.path)
+    if (o.base64) {
+      if (!hasValue(o, values))
+        return { path: o.path, changed: false, skipped: true, added: [], updated: [], removed: [] }
+      const bytes = decodeBase64(o.base64, values[o.base64]!, o.path)
+      const prevBytes = readBytes(file)
+      const same = prevBytes !== null && Buffer.compare(prevBytes, bytes) === 0
+      if (same) {
+        if (!dryRun) chmodSync(file, 0o600)
+      } else if (!dryRun) writeAtomic(file, bytes)
+      return { path: o.path, changed: !same, added: [], updated: [], removed: [] }
+    }
     const next = render(o, values)
     const prev = read(file)
-    const diff = diffKeys(prev, next)
+    const diff = diffKeys(prev, next, o.format)
     if (prev === next) {
       if (!dryRun) chmodSync(file, 0o600)
       return { path: o.path, changed: false, ...diff }
@@ -140,10 +202,20 @@ export interface Drift extends KeyDiff {
 export function checkOutputs(root: string, list: Output[], values: EnvValues): Drift[] {
   const out: Drift[] = []
   for (const o of list) {
-    const prev = read(resolve(root, o.path))
+    const file = resolve(root, o.path)
+    if (o.base64) {
+      if (!hasValue(o, values)) continue
+      const bytes = decodeBase64(o.base64, values[o.base64]!, o.path)
+      const prev = readBytes(file)
+      const none = { added: [], updated: [], removed: [] }
+      if (prev === null) out.push({ path: o.path, reason: 'missing', ...none })
+      else if (Buffer.compare(prev, bytes) !== 0) out.push({ path: o.path, reason: 'stale', ...none })
+      continue
+    }
+    const prev = read(file)
     const next = render(o, values)
-    if (prev === null) out.push({ path: o.path, reason: 'missing', ...diffKeys(null, next) })
-    else if (prev !== next) out.push({ path: o.path, reason: 'stale', ...diffKeys(prev, next) })
+    if (prev === null) out.push({ path: o.path, reason: 'missing', ...diffKeys(null, next, o.format) })
+    else if (prev !== next) out.push({ path: o.path, reason: 'stale', ...diffKeys(prev, next, o.format) })
   }
   return out
 }

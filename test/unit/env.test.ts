@@ -15,6 +15,7 @@ import {
   render,
   writeOutputs,
 } from '../../src/lib/env/render'
+import { parseProperties } from '../../src/lib/env/properties'
 import { describeSchema, implicitSchema } from '../../src/lib/env/schema'
 import { redact, resetSecrets } from '../../src/lib/secrets'
 
@@ -376,5 +377,172 @@ describe('dotenv values', () => {
         'env',
       ),
     ).toEqual({ A: 'plain', B: 'quoted # kept', C: 'single', D: 'no#space', E: 'a"b', F: '', G: 'value' })
+  })
+})
+
+describe('base64 outputs', () => {
+  const FILE = 'app/google-services.json'
+  const bytes = new Uint8Array([0, 255, 10, 123, 34, 200])
+  const b64 = Buffer.from(bytes).toString('base64')
+  const cfg = (o: Record<string, unknown> = { base64: 'GS_JSON' }) =>
+    configSchema.parse({ name: 'T', env: { outputs: { [FILE]: o } } })
+  const list = () => outputs(cfg(), implicitSchema(cfg()))
+
+  test('writes the decoded bytes at 0600, then is idempotent and dry-run writes nothing', () => {
+    const root = tmp()
+    expect(writeOutputs(root, list(), { GS_JSON: b64 }, true)[0]?.changed).toBe(true)
+    expect(existsSync(join(root, FILE))).toBe(false)
+    const [r] = writeOutputs(root, list(), { GS_JSON: b64 })
+    expect(r).toEqual({ path: FILE, changed: true, added: [], updated: [], removed: [] })
+    expect(new Uint8Array(readFileSync(join(root, FILE)))).toEqual(bytes)
+    expect(statSync(join(root, FILE)).mode & 0o777).toBe(0o600)
+    expect(writeOutputs(root, list(), { GS_JSON: `${b64.slice(0, 4)}\n${b64.slice(4)}` })[0]?.changed).toBe(
+      false,
+    )
+  })
+
+  test('no value leaves an existing file alone and reports skipped', () => {
+    const root = tmp()
+    writeOutputs(root, list(), { GS_JSON: b64 })
+    for (const values of [{}, { GS_JSON: '' }]) {
+      expect(writeOutputs(root, list(), values)[0]).toEqual({
+        path: FILE,
+        changed: false,
+        skipped: true,
+        added: [],
+        updated: [],
+        removed: [],
+      })
+    }
+    expect(new Uint8Array(readFileSync(join(root, FILE)))).toEqual(bytes)
+    expect(checkOutputs(root, list(), {})).toEqual([])
+  })
+
+  test('invalid base64 throws exit 3 naming the key and path, never the value', () => {
+    const root = tmp()
+    for (const bad of ['not base64 !!', 'abc', '====', 'QUJD=QUJD']) {
+      let err: unknown
+      try {
+        writeOutputs(root, list(), { GS_JSON: bad })
+      } catch (e) {
+        err = e
+      }
+      expect(err).toMatchObject({ exitCode: 3 })
+      const text = `${(err as Error).message} ${(err as { hint?: string }).hint ?? ''}`
+      expect(text).toContain('GS_JSON is not valid base64')
+      expect(text).toContain(FILE)
+      expect(text).not.toContain(bad)
+    }
+    expect(existsSync(join(root, FILE))).toBe(false)
+  })
+
+  test('check: missing, stale, then clean; errors stay value-free', () => {
+    const root = tmp()
+    expect(checkOutputs(root, list(), { GS_JSON: b64 })).toEqual([
+      { path: FILE, reason: 'missing', added: [], updated: [], removed: [] },
+    ])
+    writeOutputs(root, list(), { GS_JSON: b64 })
+    writeFileSync(join(root, FILE), 'tampered')
+    expect(checkOutputs(root, list(), { GS_JSON: b64 })[0]).toMatchObject({ path: FILE, reason: 'stale' })
+    writeOutputs(root, list(), { GS_JSON: b64 })
+    expect(checkOutputs(root, list(), { GS_JSON: b64 })).toEqual([])
+  })
+
+  test('the implicit schema declares the key; config rejects base64 with other fields', () => {
+    expect(implicitSchema(cfg()).keys.map((k) => k.name)).toEqual(['GS_JSON'])
+    for (const extra of [
+      { pick: ['A'] },
+      { rename: { A: 'B' } },
+      { vars: { A: '1' } },
+      { format: 'dotenv' },
+    ]) {
+      const r = configSchema.safeParse({
+        name: 'T',
+        env: { outputs: { [FILE]: { base64: 'GS_JSON', ...extra } } },
+      })
+      expect(r.success).toBe(false)
+      expect(JSON.stringify(r.error?.issues)).toContain('`base64` takes no pick, rename, vars or format')
+    }
+  })
+})
+
+describe('properties outputs', () => {
+  const tricky = {
+    A: 'a#b',
+    B: ' lead',
+    C: 'C:\\x',
+    D: 'caf\u00e9',
+    E: 'line1\nline2',
+    F: 'say "hi" = x: y!',
+  }
+  const cfg = (path: string, o: Record<string, unknown> = {}) =>
+    configSchema.parse({ name: 'T', env: { outputs: { [path]: { pick: Object.keys(tricky), ...o } } } })
+  const first = (path: string, o?: Record<string, unknown>) => {
+    const c = cfg(path, o)
+    return outputs(c, implicitSchema(c))[0]!
+  }
+
+  test('values round-trip through parseProperties with no quoting', () => {
+    const out = render(first('app-env.properties'), tricky)
+    expect(out).toContain('A=a#b\n')
+    expect(out).toContain('B=\\ lead\n')
+    expect(out).toContain('C=C:\\\\x\n')
+    expect(out).toContain('D=caf\\u00e9\n')
+    expect(out).toContain('E=line1\\nline2\n')
+    expect(out).toContain('F=say "hi" = x: y!\n')
+    expect(parseProperties(out)).toEqual(tricky)
+    expect(diffKeys(null, out, 'properties').added).toEqual(Object.keys(tricky))
+  })
+
+  test('format is inferred from .properties; `format` overrides either way', () => {
+    expect(first('x.properties').format).toBe('properties')
+    expect(first('x/.dev.vars').format).toBe('dotenv')
+    expect(first('x.properties', { format: 'dotenv' }).format).toBe('dotenv')
+    expect(first('x/.dev.vars', { format: 'properties' }).format).toBe('properties')
+  })
+
+  test('a plain value renders the same bytes in both formats; a blank one stays a placeholder', () => {
+    const values = { A: 'plain', B: '' }
+    const c = (format: string) =>
+      configSchema.parse({ name: 'T', env: { outputs: { f: { pick: ['A', 'B'], format } } } })
+    const p = outputs(c('properties'), implicitSchema(c('properties')))[0]!
+    const d = outputs(c('dotenv'), implicitSchema(c('dotenv')))[0]!
+    expect(render(p, values)).toBe(render(d, values))
+    expect(render(p, values)).toBe(`${GENERATED_BANNER}A=plain\n# B=\n`)
+  })
+
+  test('an invalid name fails even while its value is blank', () => {
+    const c = configSchema.parse({
+      name: 'T',
+      env: { outputs: { 'a.properties': { rename: { 'BAD NAME': 'A' } } } },
+    })
+    const o = outputs(c, implicitSchema(c))[0]!
+    for (const values of [{}, { A: '' }])
+      expect(() => render(o, values)).toThrow(expect.objectContaining({ exitCode: 3 }))
+  })
+
+  test('release.before entries: no quotes, no `kit` prefix', () => {
+    const parse = (before: string[]) => configSchema.safeParse({ name: 'T', release: { before } })
+    expect(parse(['env sync a.properties']).success).toBe(true)
+    for (const bad of ['env sync "a b"', "env sync 'x'", 'kit env sync']) {
+      const r = parse([bad])
+      expect(r.success).toBe(false)
+      expect(JSON.stringify(r.error?.issues)).toContain('without the `kit` prefix')
+    }
+  })
+
+  test('an invalid name is exit 3 naming the output, not the value', () => {
+    const c = configSchema.parse({
+      name: 'T',
+      env: { outputs: { 'a.properties': { rename: { 'BAD NAME': 'A' } } } },
+    })
+    const o = outputs(c, implicitSchema(c))[0]!
+    expect(() => render(o, { A: 'secret-value' })).toThrow(expect.objectContaining({ exitCode: 3 }))
+    try {
+      render(o, { A: 'secret-value' })
+    } catch (e) {
+      expect((e as Error).message).toContain('a.properties')
+      expect((e as Error).message).not.toContain('secret-value')
+    }
   })
 })

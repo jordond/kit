@@ -126,9 +126,12 @@ A repo adds its own commands, or wraps a built-in, with a file in `.kit/commands
 kit runs the same in CI as locally. For GitHub Actions the repo also provides:
 
 - a [setup action](.github/actions/setup/README.md): Bun, dependencies, and optionally Java, Ruby with
-  kit's fastlane bundle, and mise;
-- [`mobile-distribute.yml`](docs/releases.md#ci), a reusable workflow that releases, promotes and
-  changes rollouts;
+  kit's fastlane bundle, mise, KVM (`kvm`), the Kotlin toolchain cache (`kotlin-cache`) and an Xcode
+  version (`xcode`);
+- [`mobile-distribute.yml`](docs/releases.md#ci), a reusable workflow that releases (one platform, or
+  both with `platform: mobile`), promotes and changes rollouts;
+- [`baseline-profile.yml`](docs/releases.md#regenerating-the-baseline-profile-in-ci), a reusable
+  workflow that regenerates the Android baseline profile and opens a pull request;
 - [`mobile-qa.yml`](docs/maestro.md#maestro-in-ci), a reusable workflow that runs `kit qa` on an iOS
   simulator and an Android emulator.
 

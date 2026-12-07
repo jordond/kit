@@ -130,6 +130,19 @@ describe('templates/toolchain', () => {
     expect(checkCiPin([{ file: 'ci.yml', text }], `^${pkg.version}`, true).status).toBe('ok')
   })
 
+  test('ci.yml turns on the setup action kotlin-cache instead of a hand-written cache step', () => {
+    const text = render('.github/workflows/ci.yml', TOOLCHAIN)
+    expect(text).toContain('kotlin-cache: true')
+    expect(text).not.toContain('JetBrains/Kotlin')
+  })
+
+  test('distribute.yml offers ios, android and mobile', () => {
+    const wf = Bun.YAML.parse(render('.github/workflows/distribute.yml', TOOLCHAIN)) as {
+      on: { workflow_dispatch: { inputs: Record<string, { options?: string[] }> } }
+    }
+    expect(wf.on.workflow_dispatch.inputs.platform?.options).toEqual(['ios', 'android', 'mobile'])
+  })
+
   test('distribute.yml calls the reusable workflow at the same pin', () => {
     const text = render('.github/workflows/distribute.yml', TOOLCHAIN)
     const wf = Bun.YAML.parse(text) as Workflow
