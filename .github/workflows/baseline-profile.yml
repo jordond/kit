@@ -1,0 +1,297 @@
+name: baseline-profile
+
+# Reusable workflow: regenerate the Android baseline profile with `kit gradle <task>` on a Linux
+# runner with KVM, then open a pull request with the changed files. Call it from the app repo, pinned by SHA:
+#
+#   on:
+#     schedule:
+#       - cron: '0 6 * * 1'
+#     workflow_dispatch:
+#   jobs:
+#     baseline-profile:
+#       uses: jordond/kit/.github/workflows/baseline-profile.yml@<sha> # vX.Y.Z
+#       permissions:
+#         contents: write
+#         pull-requests: write
+#       with:
+#         task: ':android:generateBaselineProfile'
+#         paths: |
+#           android/src/main/baseline-prof.txt
+#       secrets:
+#         PR_TOKEN: ${{ secrets.PR_TOKEN }} # optional, see below
+#
+# The repo setting "Allow GitHub Actions to create pull requests" must be on. A pull request opened
+# with the default `github.token` does not start other workflows (CI never runs on it): pass a
+# token with `contents` and `pull requests` write access as `PR_TOKEN` to get CI on the PR.
+#
+# Two jobs, so the write token never meets the repo's build:
+#   regenerate    (contents: read) runs the Gradle task, stages `paths` with `git add -A -- <paths>` (a
+#                 pathspec that matches nothing fails the job) and uploads the staged diff as a patch.
+#   pull-request  (contents and pull-requests: write; only when the patch is not empty) checks out a
+#                 fresh copy, applies the patch, checks that it touches nothing outside `paths`, commits
+#                 to `branch` with no hooks, force-pushes it and opens a PR against the branch the run
+#                 started on unless one is already open. It installs and builds nothing, and only its
+#                 last step has the token.
+# No change = no PR.
+#
+# `branch` must look like `chore/baseline-profile`: a `<segment>/<name>` ref of letters, digits and
+# `._-`, and never the branch the run started on or the repository's default branch.
+# Concurrency is per repository and `branch`: a newer run cancels an older one still generating
+# (nothing is written yet, and the newer profile is the one wanted), but a run that is pushing is never
+# cancelled. Two modules in one repo pass different `branch` values and run side by side.
+# `APP_DOTENV` (optional) is written to `.env` before Gradle runs, as mobile-distribute.yml does.
+# The setup is inlined rather than using kit's composite action: a reusable workflow cannot
+# reference its own repo's action at its own SHA.
+#
+# Not run end to end by kit's own CI: the first real run is the first consumer's.
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: Gradle task that generates the profile, e.g. :android:generateBaselineProfile (cannot start with -)
+        required: true
+        type: string
+      paths:
+        description: Newline-separated pathspecs to commit (the profile directory, a stamp file)
+        required: true
+        type: string
+      gradle-args:
+        description: Extra Gradle arguments on one line, split on whitespace (never evaluated)
+        required: false
+        type: string
+        default: ''
+      branch:
+        description: Head branch of the pull request, `<segment>/<name>`, force-pushed on every run (never the default branch)
+        required: false
+        type: string
+        default: chore/baseline-profile
+      title:
+        description: Commit message and pull request title
+        required: false
+        type: string
+        default: 'chore: regenerate android baseline profile'
+      java-version:
+        required: false
+        type: string
+        default: '21'
+      bun-version:
+        required: false
+        type: string
+        default: 1.3.14
+      runs-on:
+        description: Runner (Linux x86_64 with KVM; empty = ubuntu-latest)
+        required: false
+        type: string
+        default: ubuntu-latest
+      timeout-minutes:
+        required: false
+        type: number
+        default: 60
+    secrets:
+      APP_DOTENV:
+        description: The app's build values as dotenv lines, written to .env before Gradle runs
+        required: false
+      PR_TOKEN:
+        description: Token that pushes the branch and opens the pull request, given to the pull-request job only (default github.token; a PR it opens does not start CI)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Regenerate baseline profile
+    runs-on: ${{ inputs.runs-on || 'ubuntu-latest' }}
+    timeout-minutes: ${{ inputs.timeout-minutes || 60 }}
+    permissions:
+      contents: read
+    concurrency:
+      group: baseline-profile-${{ github.repository }}-${{ inputs.branch }}-regenerate
+      cancel-in-progress: true
+    outputs:
+      changed: ${{ steps.stage.outputs.changed }}
+    steps:
+      - name: Validate inputs
+        env:
+          TASK: ${{ inputs.task }}
+          GRADLE_ARGS: ${{ inputs.gradle-args }}
+          BRANCH: ${{ inputs.branch }}
+          BASE: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$TASK" =~ ^[A-Za-z:][A-Za-z0-9_.:-]*$ ]] || { echo "::error::task must be a Gradle task path that does not start with '-', got '$TASK'"; exit 2; }
+          case "$GRADLE_ARGS" in *$'\n'*) echo "::error::gradle-args must be one line"; exit 2 ;; esac
+          [[ "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_./-]*$ ]] || { echo "::error::branch must look like chore/baseline-profile, got '$BRANCH'"; exit 2; }
+          case "$BRANCH" in *..*|*//*|*/|*.lock|*.lock/*) echo "::error::branch is not a safe ref name: '$BRANCH'"; exit 2 ;; esac
+          [ "$BRANCH" != "$BASE" ] || { echo "::error::branch must not be the branch the run started on ($BASE)"; exit 2; }
+          [ "$BRANCH" != "$DEFAULT_BRANCH" ] || { echo "::error::branch must not be the default branch ($DEFAULT_BRANCH)"; exit 2; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # No token in git's config while the repo's build runs.
+          persist-credentials: false
+
+      # Hosted Linux runners have /dev/kvm; the emulator needs it readable by this user.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ inputs.bun-version }}
+
+      # kit lives in the root package.json, or in .kit/. KIT_NODE_MODULES is where @jordond/kit is installed.
+      - name: Install dependencies
+        run: |
+          if [ -f package.json ]; then bun install --frozen-lockfile; fi
+          if [ -f .kit/package.json ]; then
+            (cd .kit && bun install --frozen-lockfile)
+            echo "KIT_NODE_MODULES=$PWD/.kit/node_modules" >> "$GITHUB_ENV"
+          else
+            echo "KIT_NODE_MODULES=$PWD/node_modules" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+
+      - name: App build values
+        env:
+          APP_DOTENV: ${{ secrets.APP_DOTENV }}
+        run: |
+          # Written, never echoed or evaluated.
+          if [ -n "$APP_DOTENV" ]; then
+            umask 077
+            printf '%s\n' "$APP_DOTENV" > .env
+          fi
+
+      - name: Generate baseline profile
+        env:
+          CI: 'true'
+          TASK: ${{ inputs.task }}
+          GRADLE_ARGS: ${{ inputs.gradle-args }}
+        run: |
+          read -r -a extra <<< "$GRADLE_ARGS"
+          "$KIT_NODE_MODULES/.bin/kit" gradle "$TASK" "${extra[@]}"
+
+      # The build is done and nothing here holds a token. A pathspec that matches nothing fails `git add`.
+      - name: Stage the changed files as a patch
+        id: stage
+        env:
+          PATHS: ${{ inputs.paths }}
+          PATCH_DIR: ${{ runner.temp }}/patch
+        run: |
+          paths=()
+          while IFS= read -r line; do
+            line=${line#"${line%%[![:space:]]*}"}
+            line=${line%"${line##*[![:space:]]}"}
+            [ -n "$line" ] && paths+=("$line")
+          done <<< "$PATHS"
+          [ "${#paths[@]}" -gt 0 ] || { echo "::error::paths names no pathspec"; exit 2; }
+          git add -A -- "${paths[@]}"
+          if git diff --cached --quiet; then
+            echo "no change"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p "$PATCH_DIR"
+          git diff --cached --binary --no-renames > "$PATCH_DIR/baseline-profile.patch"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - if: steps.stage.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: baseline-profile-patch
+          path: ${{ runner.temp }}/patch/baseline-profile.patch
+          retention-days: 1
+          if-no-files-found: error
+
+  pull-request:
+    name: Open pull request
+    needs: regenerate
+    if: needs.regenerate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: baseline-profile-${{ github.repository }}-${{ inputs.branch }}-pr
+      cancel-in-progress: false
+    steps:
+      - name: Validate inputs
+        env:
+          BRANCH: ${{ inputs.branch }}
+          BASE: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_./-]*$ ]] || { echo "::error::branch must look like chore/baseline-profile, got '$BRANCH'"; exit 2; }
+          case "$BRANCH" in *..*|*//*|*/|*.lock|*.lock/*) echo "::error::branch is not a safe ref name: '$BRANCH'"; exit 2 ;; esac
+          [ "$BRANCH" != "$BASE" ] || { echo "::error::branch must not be the branch the run started on ($BASE)"; exit 2; }
+          [ "$BRANCH" != "$DEFAULT_BRANCH" ] || { echo "::error::branch must not be the default branch ($DEFAULT_BRANCH)"; exit 2; }
+
+      # A fresh copy: nothing the build wrote is here. No install, no kit, no build in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: baseline-profile-patch
+          path: ${{ runner.temp }}/patch
+
+      # No token in this step: it only applies, checks and commits.
+      - name: Apply and commit the patch
+        env:
+          PATHS: ${{ inputs.paths }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          PATCH_DIR: ${{ runner.temp }}/patch
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          paths=()
+          while IFS= read -r line; do
+            line=${line#"${line%%[![:space:]]*}"}
+            line=${line%"${line##*[![:space:]]}"}
+            [ -n "$line" ] && paths+=("$line")
+          done <<< "$PATHS"
+          [ "${#paths[@]}" -gt 0 ] || { echo "::error::paths names no pathspec"; exit 2; }
+          git apply --index "$PATCH_DIR/baseline-profile.patch"
+          # Everything staged must sit inside `paths`: the patch came from a job that ran the repo's build.
+          all=$(git diff --cached --name-only --no-renames | sort)
+          inside=$(git diff --cached --name-only --no-renames -- "${paths[@]}" | sort)
+          outside=$(comm -23 <(printf '%s\n' "$all") <(printf '%s\n' "$inside"))
+          if [ -n "$outside" ]; then
+            while IFS= read -r f; do echo "::error::the patch touches '$f', which is outside paths"; done <<< "$outside"
+            exit 1
+          fi
+          git checkout -q -B "$BRANCH"
+          git -c core.hooksPath=/dev/null commit --no-verify -q -m "$TITLE"
+
+      # The only step with the token. It pushes to an explicit URL through a one-shot credential helper
+      # that reads the token from the environment: nothing is written to git's config or a command line.
+      - name: Push and open the pull request
+        env:
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          BASE: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.PR_TOKEN || github.token }}
+        run: |
+          # shellcheck disable=SC2016
+          git -c credential.helper= \
+            -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+            push --force "https://github.com/$REPO.git" "HEAD:refs/heads/$BRANCH"
+          if [ "$(gh pr view "$BRANCH" --repo "$REPO" --json state --jq .state 2>/dev/null || true)" != OPEN ]; then
+            gh pr create --repo "$REPO" --base "$BASE" --head "$BRANCH" --title "$TITLE" \
+              --body "Regenerated by the baseline-profile workflow (run $GITHUB_RUN_ID)."
+          fi
