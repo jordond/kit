@@ -1842,6 +1842,7 @@ Options
       --no-fixture        Load no fixture
       --tags <string>     Run these tags as one stage, replacing the suite's stages
       --junit <string>    Write a JUnit report here (several stages: <name>-2.xml, …)
+      --record <string>   Record the screen at native size into this dir, one file per stage (emulator or simulator)
 
 "
 `;

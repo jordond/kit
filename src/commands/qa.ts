@@ -10,6 +10,11 @@ export default defineCommand({
     ...suiteArgs,
     tags: { type: 'string', description: "Run these tags as one stage, replacing the suite's stages" },
     junit: { type: 'string', description: 'Write a JUnit report here (several stages: <name>-2.xml, …)' },
+    record: {
+      type: 'string',
+      description:
+        'Record the screen at native size into this dir, one file per stage (emulator or simulator)',
+    },
   },
   async run(ctx) {
     const { runSuiteCommand } = await import('../lib/maestro/command')
@@ -18,6 +23,7 @@ export default defineCommand({
       defaultSuite: 'qa',
       tags: ctx.args.tags,
       junit: ctx.args.junit,
+      record: ctx.args.record,
     })
   },
 })

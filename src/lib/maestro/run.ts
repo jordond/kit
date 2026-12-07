@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, join, relative, resolve } from 'node:path'
 import { runApp } from '../app/install'
 import {
   adb,
@@ -11,6 +11,13 @@ import {
   quietCapture,
   resolveDevice,
 } from '../devices'
+import {
+  ANDROID_LIMIT_S,
+  recordCommand,
+  recordingExt,
+  requireRecordable,
+  startScreenRecording,
+} from '../devices/record'
 import { androidStatusBarCommands, iosStatusBarCommands, runStatusBarCommands } from '../devices/statusbar'
 import { loadFixture as defaultLoadFixture, type FixtureResult } from '../fixtures'
 import { ExitCode, KitError } from '../errors'
@@ -58,6 +65,10 @@ export function junitPaths(path: string, count: number): string[] {
   const stem = ext ? path.slice(0, -ext.length) : path
   return Array.from({ length: count }, (_, i) => (i === 0 ? path : `${stem}-${i + 1}${ext || '.xml'}`))
 }
+
+/** The recording of stage `index` (0-based): `<dir>/<suite>.<ext>`, then `<suite>-2.<ext>`, … */
+export const recordingPath = (dir: string, suite: string, ext: string, index: number): string =>
+  join(dir, index === 0 ? `${suite}.${ext}` : `${suite}-${index + 1}.${ext}`)
 
 // ---- run dirs and screenshots -----------------------------------------------------------------
 
@@ -115,6 +126,10 @@ export interface StageResult {
   outputDir: string
   /** Repo-relative paths of the screenshots this stage copied. */
   screenshots: string[]
+  /** Repo-relative path of this stage's screen recording. */
+  recording?: string
+  /** The emulator caps a recording at 180 s: this stage ran longer, so its video is cut short. */
+  recordingTruncated?: true
   /** Why a stage whose flows passed still failed. */
   error?: string
 }
@@ -143,6 +158,8 @@ export interface RunSuiteOptions {
   screenshotsDir?: string
   /** Base path for JUnit reports; one per stage. */
   junit?: string
+  /** Repo-relative dir for one screen recording per stage (an emulator or simulator). */
+  record?: string
   /** Injected in tests. */
   loadFixture?: (env: DeviceEnv, target: DeviceTarget, device: string, name: string) => Promise<FixtureResult>
 }
@@ -194,6 +211,8 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
     requireFixtureDir(fixtureConfig(env.root, env.config), fixture)
   }
   let device = await suiteDevice(env, target, o.device, suite)
+  // Before the build, install and fixture: a physical device cannot record.
+  if (o.record && !dry) requireRecordable(target, device)
   if ((suite.posture || suite.orientation) && target !== 'android') {
     throw new KitError(
       `maestro suite "${suite.name}" sets a ${suite.posture ? 'posture' : 'orientation'}, which only an Android emulator takes`,
@@ -255,12 +274,34 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
       env: flowEnv,
       junit: reports?.[i],
     })
+    const planned = o.record ? recordingPath(o.record, suite.name, recordingExt(target), i) : undefined
+    if (planned) plan.push(recordCommand(env, target, device, resolve(env.root, planned)))
     plan.push(cmd)
     if (dry) continue
     env.log.step(`maestro ${tags.join(',')}`)
     const before = listRunDirs(absOut)
     const started = performance.now()
-    const code = await runToStderr(cmd, { cwd: env.root, env: maestroEnv(env.flags) })
+    let recorder: Awaited<ReturnType<typeof startScreenRecording>> | undefined
+    if (planned) {
+      mkdirSync(resolve(env.root, o.record!), { recursive: true })
+      recorder = await startScreenRecording(env, target, device, resolve(env.root, planned))
+    }
+    let code: number
+    let stopError: string | undefined
+    try {
+      code = await runToStderr(cmd, { cwd: env.root, env: maestroEnv(env.flags) })
+    } catch (e) {
+      await recorder?.cancel()
+      throw e
+    }
+    // Stop whether the flows passed or not: a failed run keeps its video.
+    try {
+      await recorder?.stop()
+    } catch (e) {
+      stopError = e instanceof Error ? e.message : String(e)
+    }
+    // The path the recorder used: an older emulator falls back to `.webm`.
+    const recording = recorder ? relative(env.root, recorder.file) : undefined
     const stage: StageResult = {
       tags: [...tags],
       ok: code === 0,
@@ -268,9 +309,23 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
       ms: Math.round(performance.now() - started),
       outputDir: out,
       screenshots: [],
+      ...(recording ? { recording } : {}),
+      ...(recording && target === 'android' && performance.now() - started > ANDROID_LIMIT_S * 1000
+        ? { recordingTruncated: true as const }
+        : {}),
+    }
+    if (stage.recordingTruncated) {
+      env.log.warn(
+        `${tags.join(',')}: ran longer than the emulator's ${ANDROID_LIMIT_S}s recording limit, so ${recording} is cut short; split the suite`,
+      )
     }
     result.stages.push(stage)
     if (code !== 0) break
+    if (stopError !== undefined) {
+      stage.ok = false
+      stage.error = `${tags.join(',')} passed but its recording failed: ${stopError}`
+      break
+    }
     if (shotsDir) {
       const shots = collectScreenshots(absOut, newRunDirs(before, listRunDirs(absOut)))
       stage.screenshots = copyScreenshots(shots, resolve(env.root, shotsDir)).map((n) => join(shotsDir, n))

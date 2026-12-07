@@ -19,6 +19,8 @@ interface SuiteCommand {
   /** Repo-relative screenshots dir, used as is. */
   out?: string
   junit?: string
+  /** Repo-relative dir for one screen recording per stage. */
+  record?: string
 }
 
 const EXAMPLE = `maestro: { dir: 'maestro', suites: { 'shots-full': { extends: 'shots', stages: [['screenshots'], ['screenshots-extra']] } } }`
@@ -82,6 +84,7 @@ export async function runSuiteCommand(ctx: KitContext, c: SuiteCommand): Promise
       fixture: args['no-fixture'] ? false : (args.fixture as string | undefined),
       screenshotsDir: c.out,
       junit: c.junit,
+      record: c.record,
     })
     runs.push({ suite: suite.name, result, plan })
     if (!ctx.flags.dryRun && !result.ok) break
@@ -100,6 +103,10 @@ export async function runSuiteCommand(ctx: KitContext, c: SuiteCommand): Promise
   const results = runs.map((r) => r.result)
   const failed = results.find((r) => !r.ok)
   if (ctx.flags.json) emitJson(many ? { target, ok: !failed, suites: results } : results[0])
+  // Failed stages keep their video too.
+  for (const file of results.flatMap((r) => r.stages.flatMap((s) => (s.recording ? [s.recording] : [])))) {
+    ctx.log.step(`recording ${file}`)
+  }
   if (failed) {
     ctx.log.error(failureSummary(failed), `Maestro output: ${failed.stages.at(-1)?.outputDir}`)
     process.exitCode = ExitCode.failed
