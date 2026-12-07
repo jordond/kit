@@ -574,7 +574,8 @@ export function touches(root: string, t: Pick<TargetConfig, 'dir' | 'paths'>, fi
  * `dir` and matching no target's positive `paths` (root lockfile, CI, shared tooling) affects every
  * target; one a target claims and then excludes with a `!entry` is ignored instead. A target at
  * the repo root without `paths` is affected by any change but claims no file, so the first rule
- * still holds; with `paths` it claims and is affected by those files only.
+ * still holds; with `paths` it claims and is affected by those files only. A target with
+ * `affected.unclaimed: false` is never selected by an unclaimed file, only by what it claims.
  */
 export function affectedTargets(root: string, config: KitConfig, files: string[]): string[] {
   const all = Object.entries(config.targets)
@@ -583,7 +584,8 @@ export function affectedTargets(root: string, config: KitConfig, files: string[]
   const owned = all.filter(([, t]) => !rootTarget(t))
   const orphan = files.some((f) => !owned.some(([, t]) => claims(root, t, f)))
   // A root target without `paths` takes every change, the ones outside the kit root included.
-  return all.filter(([, t]) => orphan || touches(root, t, files) || rootTarget(t)).map(([n]) => n)
+  const hit = (t: TargetConfig) => (orphan && t.affected?.unclaimed !== false) || touches(root, t, files)
+  return all.filter(([, t]) => hit(t) || rootTarget(t)).map(([n]) => n)
 }
 
 /**

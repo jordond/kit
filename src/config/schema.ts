@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import { z } from 'zod'
 import { styleRules } from '../lib/storeshots/project'
 import { narrowViewport } from '../lib/storeshots/viewport'
@@ -107,6 +108,11 @@ const target = z
     envs: z.array(z.string()).optional(),
     /** `--affected`: repo-relative dirs or globs outside `dir` whose changes also affect this target. */
     paths: z.array(z.string()).optional(),
+    /**
+     * `--affected` and `kit affected`: `unclaimed: false` selects the target only by files it claims
+     * (`dir` or `paths`), never by a changed file no target claims. Default true.
+     */
+    affected: z.object({ unclaimed: z.boolean().optional() }).strict().optional(),
     ...targetVerbs,
     /**
      * Commands `kit deps update` and `kit deps latest` run in `dir` after they changed a package the
@@ -739,6 +745,17 @@ export const configSchema = z
   })
   .strict()
   .superRefine((c, ctx) => {
+    for (const [name, t] of Object.entries(c.targets ?? {})) {
+      const root = posix.normalize(t.dir || '.') === '.'
+      const claimsNothing = root && !(t.paths ?? []).some((p) => !p.startsWith('!'))
+      if (t.affected?.unclaimed === false && claimsNothing) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['targets', name, 'affected', 'unclaimed'],
+          message: `A target at the repo root claims no file without a positive paths entry: add paths, or drop affected.unclaimed: false`,
+        })
+      }
+    }
     const g = c.env?.githubSecrets
     const listed = !g
       ? []

@@ -37,6 +37,22 @@ export interface ResolveOptions {
 /** What the GitHub Actions event says to compare against, or undefined to use the default base. */
 export type EventBase = { base: string } | { newBranch: true } | undefined
 
+/**
+ * The default branch the running GitHub Actions event names (`repository.default_branch`), for
+ * events with no base of their own (`workflow_dispatch`, `schedule`).
+ */
+export function eventDefaultBranch(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.GITHUB_ACTIONS !== 'true' || !env.GITHUB_EVENT_PATH) return undefined
+  try {
+    const name = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))?.repository?.default_branch
+    return typeof name === 'string' && /^[A-Za-z0-9._/-]+$/.test(name) && !name.includes('..')
+      ? name
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The base commit of the running GitHub Actions event (`GITHUB_EVENT_PATH`'s payload). */
 export function eventBase(env: NodeJS.ProcessEnv = process.env): EventBase {
   if (env.GITHUB_ACTIONS !== 'true' || !env.GITHUB_EVENT_PATH) return undefined
@@ -99,7 +115,8 @@ const SHA = /^[0-9a-f]{40}$/
 /**
  * The files `--affected` and `kit affected` select by: from git when the base is in the local
  * history, else (GitHub Actions, shallow clone) from the compare API. With no `base`, a GitHub
- * Actions event names it: the PR's base, a push's `before`, a merge group's base.
+ * Actions event names it: the PR's base, a push's `before`, a merge group's base. Any other event
+ * (a run started by hand) falls back to the payload's default branch when no local default base exists.
  */
 export async function resolveChanges(
   root: string,
@@ -136,18 +153,20 @@ export async function resolveChanges(
     return { base: changed.base, baseSha, source: 'git', files: dropIgnored(root, config, changed.files) }
   }
 
+  // No base of its own (workflow_dispatch) and no local default base: the payload's default branch.
+  const apiBase = given ?? (event === undefined ? eventDefaultBranch(env) : undefined)
   const label = given ? `base "${given}"` : 'no base (origin/HEAD, origin/main, main)'
-  if (given && env.GITHUB_ACTIONS === 'true') {
+  if (apiBase && env.GITHUB_ACTIONS === 'true') {
     const head = await git.headSha(root).catch(() => undefined)
     const hasToken = !!(env.GITHUB_TOKEN || env.GH_TOKEN)
     const result =
       head && env.GITHUB_REPOSITORY && hasToken
-        ? await compare(env, given.replace(/^origin\//, ''), head, opts.fetch ?? fetch)
+        ? await compare(env, apiBase.replace(/^origin\//, ''), head, opts.fetch ?? fetch)
         : undefined
-    const baseSha = SHA.test(given) ? given : undefined
+    const baseSha = SHA.test(apiBase) ? apiBase : undefined
     if (result && 'tooMany' in result) {
       return {
-        base: given,
+        base: apiBase,
         baseSha,
         source: 'github-api',
         reason: 'too-many-files',
@@ -157,7 +176,7 @@ export async function resolveChanges(
     if (result) {
       const top = await git.showPrefix(root).catch(() => '')
       const files = result.files.map((f) => (top ? posix.relative(top, f) : f))
-      return { base: given, baseSha, source: 'github-api', files: dropIgnored(root, config, files) }
+      return { base: apiBase, baseSha, source: 'github-api', files: dropIgnored(root, config, files) }
     }
     return {
       base: null,

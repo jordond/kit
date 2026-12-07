@@ -359,9 +359,20 @@ A target at the repo root (`dir: '.'`) with at least one positive `paths` entry 
 those paths only, plus any file no target claims, as for every target. Without `paths` it stays affected by
 every change. `!` entries in `paths` exclude as usual.
 
+A target can opt out of unclaimed files with `affected: { unclaimed: false }` (default `true`): it is then
+selected only by files it claims (under its `dir` or matching `paths`, by the rules above), never because a
+changed file belongs to no target (README, docs, `.github/**`). Unlike `affected.ignore`, which drops
+files for every target, this changes one target. A root target (`dir: '.'`) claims nothing without a
+positive `paths` entry, so `unclaimed: false` there is a config error.
+
 ```ts
 targets: {
-  app: { kind: 'kotlin', dir: '.', paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml'] },
+  app: {
+    kind: 'kotlin',
+    dir: '.',
+    paths: ['mobile/**', 'libs.versions.toml', '.github/workflows/ci.yml'],
+    affected: { unclaimed: false }, // a README or docs change never selects the app
+  },
   admin: { kind: 'vite', dir: 'admin' },
 },
 ```
