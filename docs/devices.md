@@ -58,7 +58,7 @@ and prints the artifact path on stdout:
 | Gradle           | `<module>:assembleDebug`                         | `xcodebuild -scheme <scheme> -configuration Debug` for the simulator |
 | Kotlin toolchain | `./kotlin build -m <module> -p android -v debug` | `./kotlin build -m <module> -p iosSimulatorArm64 -v debug`           |
 
-`kit build <target> --release` is still the signed store build; `kit app build` is for a device.
+`kit build <target> --release` (AAB) and `--apk` are the signed builds; `kit app build` is for a device.
 
 **Installing.** `kit app install` builds first; `--no-build` installs the newest artifact already there,
 and `--file` installs a given `.apk`, `.app` or `.aab` (an AAB goes through `bundletool`). A physical

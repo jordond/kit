@@ -185,7 +185,9 @@ it with the declared commands. See [Checking the commands](commands.md#checking-
 kind's release build, whatever `build` says: a debug `build: ':android:assembleDebug'` stays the debug
 build. `build: { release: '<task or command>' }` names the release build instead. A successful `gradle`
 release build prints the newest `outputs/bundle/release/*.aab` (`apk/release/*.apk` for `--apk`) under the
-release module. A `--release` run of a target whose `build` is set and has no `build.release` warns on
+release module; on `kotlin`, `--apk` prints the `.apk` under `build/tasks/_<module name>_buildAndroidRelease/`.
+`--json` adds `artifact` (and `artifactCopy` when `release.android.artifact` is set) to the document.
+`--apk` fails when the APK it finds is `*-unsigned.apk`; see [A local release APK](releases.md#a-local-release-apk). A `--release` run of a target whose `build` is set and has no `build.release` warns on
 stderr that `build` was not run.
 
 **`--env`.** With `envs` declared, `kit dev api --env staging` passes the env to the kind's default
@@ -232,7 +234,7 @@ command and sets `KIT_ENV` for every command of that target. An unknown env is a
 - `kit build --release` with no target (or several) builds the one `gradle` or `kotlin` target in the
   selection for release and the others as usual; with more than one native target it is refused.
 - `kit build <target> --release` on `gradle` runs `<project path>:bundleRelease` (`assembleRelease` for an
-  APK); on `kotlin`, `./kotlin package -m <module name>` (AAB only). Both need `release.android.module`,
+  APK); on `kotlin`, `./kotlin package -m <module name>` (`--apk`: `./kotlin build -m <module name> -p android -v release`, signed from `ANDROID_KEYSTORE_*`). Both need `release.android.module`,
   and take the name from it as [Modules](#modules) describes.
 - `kotlin` lint covers `**/*.kt` and `**/*.kts` outside `build/` and `node_modules/`; with `--staged`,
   only the staged Kotlin files.

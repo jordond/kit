@@ -285,3 +285,72 @@ test('kit installed in .kit: doctor reads the pin from .kit/package.json', async
   const checks = JSON.parse(r.stdout).checks as { id: string; status: string; detail?: string }[]
   expect(checks.find((c) => c.id === 'ci-pin')).toMatchObject({ status: 'ok', detail: '1.2.3' })
 })
+
+describe('kit build --apk (Kotlin toolchain)', () => {
+  const original = () => readFileSync(join(f.dir, MODULE), 'utf8')
+  const noSecrets = (out: string) => {
+    expect(out).not.toContain(SECRETS.ANDROID_KEYSTORE_PASSWORD)
+    expect(out).not.toContain(SECRETS.ANDROID_KEYSTORE_BASE64)
+  }
+
+  test('signs from ANDROID_KEYSTORE_* for the build, then restores module.yaml', async () => {
+    const before = original()
+    const r = await run(['build', 'app', '--apk'])
+    expect(r.code).toBe(0)
+    expect(kotlin().map((c) => c.argv.join(' '))).toEqual(['build -m androidApp -p android -v release'])
+    const logged = kotlin()[0]!
+    expect(logged.yaml).toContain('enabled: true')
+    expect(logged.props).toMatch(/^storeFile=\/.*release\.keystore\n/)
+    expect(logged.props).toContain('keyAlias=upload\n')
+    expect(original()).toBe(before)
+    expect(r.stderr).toContain(
+      'release artifact: build/tasks/_androidApp_buildAndroidRelease/app-release.apk',
+    )
+    noSecrets(r.stdout + r.stderr)
+  })
+
+  test('a failed build restores module.yaml', async () => {
+    const before = original()
+    writeFileSync(join(f.dir, '.kotlin-fail'), '')
+    const r = await run(['build', 'app', '--apk'])
+    expect(r.code).toBe(1)
+    expect(original()).toBe(before)
+    noSecrets(r.stdout + r.stderr)
+  })
+
+  test('--json carries the artifact and no secret', async () => {
+    const r = await run(['build', 'app', '--apk', '--json'])
+    expect(r.code).toBe(0)
+    const doc = JSON.parse(r.stdout)
+    expect(doc.artifact).toEndWith('_androidApp_buildAndroidRelease/app-release.apk')
+    expect(doc.artifact.startsWith('/')).toBe(false)
+    noSecrets(r.stdout + r.stderr)
+    const storeFile = /^storeFile=(.*)$/m.exec(kotlin()[0]!.props ?? '')?.[1]
+    expect(storeFile).toBeTruthy()
+    expect(r.stdout + r.stderr).not.toContain(storeFile!)
+  })
+
+  test('without ANDROID_KEYSTORE_* it exits with the config code, builds nothing, leaves module.yaml', async () => {
+    const before = original()
+    const r = await run(['build', 'app', '--apk'], {
+      ANDROID_KEYSTORE_BASE64: '',
+      ANDROID_KEYSTORE_ALIAS: '',
+      ANDROID_KEYSTORE_PASSWORD: '',
+    })
+    expect(r.code).toBe(3)
+    expect(r.stderr).toContain('Missing release secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD')
+    expect(kotlin()).toEqual([])
+    expect(original()).toBe(before)
+  })
+
+  test('--dry-run plans the command and writes nothing', async () => {
+    const before = original()
+    const r = await run(['build', 'app', '--apk', '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('./kotlin build -m androidApp -p android -v release')
+    expect(r.stderr).toContain('signs with ANDROID_KEYSTORE_*')
+    expect(kotlin()).toEqual([])
+    expect(original()).toBe(before)
+    noSecrets(r.stdout + r.stderr)
+  })
+})

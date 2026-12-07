@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { defineCommand } from '../cli/command'
 import type { KitConfig } from '../config/schema'
 import { ExitCode, KitError } from '../lib/errors'
@@ -27,9 +28,13 @@ export default defineCommand({
     ...affectedArgs,
     ...scopeArgs,
     release: { type: 'boolean', description: 'Gradle or Kotlin toolchain: the signed release bundle (AAB)' },
-    apk: { type: 'boolean', description: 'Gradle: the signed release APK' },
+    apk: {
+      type: 'boolean',
+      description: 'Gradle or Kotlin toolchain: the signed release APK, built locally, no upload',
+    },
   },
-  examples: 'kit build\nkit build api admin\nkit build -m core -p jvm\nkit build client --release',
+  examples:
+    'kit build\nkit build api admin\nkit build -m core -p jvm\nkit build client --release\nkit build client --apk',
   async run(ctx) {
     const { runVerb } = await import('./_verb')
     const { unsignedSimulatorEnv, wantsUnsignedSimulator } = await import('../lib/ios-unsigned')
@@ -48,31 +53,83 @@ export default defineCommand({
         ExitCode.usage,
       )
     }
-    if (!release && !ctx.flags.dryRun) {
+    if (release !== 'aab' && !ctx.flags.dryRun) {
       const { requireProject } = await import('../cli/command')
       const { invalidateStaleApk } = await import('../lib/toolchain')
       const { log } = await import('../lib/log')
       const { root, config } = requireProject(ctx)
       invalidateStaleApk(root, config, log)
     }
-    await runVerb(ctx, {
-      name: 'build',
-      verbs: ['build'],
-      targets: scope.targets,
-      plan: { release, ...scope.plan },
-      // CI compiling for an iOS simulator needs no signature: see `wantsUnsignedSimulator`.
-      kotlinEnv: wantsUnsignedSimulator(scope.plan?.platforms) ? () => unsignedSimulatorEnv() : undefined,
-    })
-    if (release && !ctx.flags.dryRun && !ctx.flags.json && !process.exitCode) {
-      const { requireProject } = await import('../cli/command')
-      const { copyReleaseArtifact, gradleReleaseArtifact } = await import('../lib/release-artifact')
-      const { root, config } = requireProject(ctx)
-      const t = releaseTarget ? config.targets[releaseTarget] : undefined
-      const path = t?.kind === 'gradle' ? gradleReleaseArtifact(root, config, release) : undefined
-      if (path) ctx.log.info(`release artifact: ${path}`)
-      // `release.android.artifact`: a named copy, since Gradle writes the same file name every build.
-      const copy = path ? copyReleaseArtifact(root, config, path, release) : undefined
-      if (copy) ctx.log.info(`release artifact copy: ${copy}`)
+    if (!release) {
+      await runVerb(ctx, {
+        name: 'build',
+        verbs: ['build'],
+        targets: scope.targets,
+        plan: scope.plan,
+        // CI compiling for an iOS simulator needs no signature: see `wantsUnsignedSimulator`.
+        kotlinEnv: wantsUnsignedSimulator(scope.plan?.platforms) ? () => unsignedSimulatorEnv() : undefined,
+      })
+      return
+    }
+    const { requireProject } = await import('../cli/command')
+    const { root, config } = requireProject(ctx)
+    const { copyReleaseArtifact, gradleReleaseArtifact } = await import('../lib/release-artifact')
+    const { signToolchainApk, toolchainApk } = await import('../lib/release/local-apk')
+    const { toolchainRoot } = await import('../lib/toolchain')
+    const kind = releaseTarget ? config.targets[releaseTarget]?.kind : undefined
+    const signs = release === 'apk' && kind === 'kotlin'
+    if (signs && ctx.flags.dryRun && !ctx.flags.json) {
+      ctx.log.dim(
+        'signs with ANDROID_KEYSTORE_*: module.yaml signing is set for the build and restored after',
+      )
+    }
+    /** Where the release artifact is, repo-relative; runs once per invocation (the Gradle copy is made here). */
+    let found: { artifact?: string; artifactCopy?: string } | undefined
+    const artifacts = (): { artifact?: string; artifactCopy?: string } => {
+      if (found) return found
+      let out: { artifact?: string; artifactCopy?: string } = {}
+      if (kind === 'kotlin') {
+        if (release === 'apk') {
+          const artifact = toolchainApk(root, config)
+          if (!artifact) {
+            throw new KitError(
+              `The build succeeded but left no .apk in ${join(toolchainRoot(root, config), 'build', 'tasks')}`,
+            )
+          }
+          out = { artifact }
+        }
+      } else {
+        const artifact = gradleReleaseArtifact(root, config, release)
+        const artifactCopy = artifact ? copyReleaseArtifact(root, config, artifact, release) : undefined
+        out = { ...(artifact ? { artifact } : {}), ...(artifactCopy ? { artifactCopy } : {}) }
+      }
+      if (release === 'apk' && out.artifact?.endsWith('-unsigned.apk')) {
+        throw new KitError(
+          `The release APK is unsigned: ${out.artifact}`,
+          'Apply dev.jordond.kit.release to the app module (kit release setup android adds it) so the build signs from ANDROID_KEYSTORE_*',
+          ExitCode.precondition,
+        )
+      }
+      return (found = out)
+    }
+    // Secrets are checked before module.yaml is touched; the restore runs on every exit path.
+    const restore = signs && !ctx.flags.dryRun ? signToolchainApk(root, config) : undefined
+    try {
+      await runVerb(ctx, {
+        name: 'build',
+        verbs: ['build'],
+        targets: scope.targets,
+        plan: { release, ...scope.plan },
+        kotlinEnv: wantsUnsignedSimulator(scope.plan?.platforms) ? () => unsignedSimulatorEnv() : undefined,
+        json: artifacts,
+      })
+      if (!ctx.flags.dryRun && !ctx.flags.json && !process.exitCode) {
+        const { artifact, artifactCopy } = artifacts()
+        if (artifact) ctx.log.info(`release artifact: ${artifact}`)
+        if (artifactCopy) ctx.log.info(`release artifact copy: ${artifactCopy}`)
+      }
+    } finally {
+      restore?.()
     }
   },
 })

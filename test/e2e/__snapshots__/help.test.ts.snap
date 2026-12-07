@@ -681,6 +681,7 @@ Examples
   kit build api admin
   kit build -m core -p jvm
   kit build client --release
+  kit build client --apk
 
 Options
   -h, --help               Show help
@@ -696,7 +697,7 @@ Options
   -m, --module <string>    Gradle or Kotlin toolchain: only this module (its name, directory or Gradle path); repeatable
   -p, --platform <string>  Gradle or Kotlin toolchain: only this platform (jvm, android, iosSimulatorArm64); repeatable
       --release            Gradle or Kotlin toolchain: the signed release bundle (AAB)
-      --apk                Gradle: the signed release APK
+      --apk                Gradle or Kotlin toolchain: the signed release APK, built locally, no upload
 
 "
 `;
