@@ -101,7 +101,9 @@ export default defineCommand({
       if (custom) return (found = out)
       if (kind === 'kotlin') {
         if (release === 'apk') {
-          const artifact = local.toolchainApk(root, config, started)
+          // The module's own signing leaves the task inputs as they were, so an up-to-date build keeps
+          // its APK; with the secrets the properties path is new each run and the task always reruns.
+          const artifact = local.toolchainApk(root, config, signed?.signing === 'module' ? 0 : started)
           if (!artifact) {
             throw new KitError(
               `The build succeeded but no APK was written by it under ${join(toolchainRoot(root, config), 'build', 'tasks')}`,
