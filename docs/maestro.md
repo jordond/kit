@@ -95,8 +95,10 @@ against `maestro.version` and that Java 17+ is there. `kit add maestro` writes a
 
 `kit qa <platform> --record <dir>` records the screen at native size while each stage runs, one file per
 stage: `<dir>/<suite>.<ext>`, then `<suite>-2.<ext>`, … (the same numbering as `--junit`). The Android
-emulator writes VP9 `.webm` (60 fps, 25 Mbit/s, at most 180 s per recording); an iOS or iPad simulator writes H.264 `.mov`. The recording
-is stopped whether the flows pass or fail, so a failed run keeps its video; `--json` lists each file as the
+emulator writes MP4 (H.264) on current emulators and WebM (VP9) on older ones, which refuse `.mp4`: kit asks
+for `<suite>.mp4` and falls back to `<suite>.webm`, so the stage's `recording` is the path actually written.
+It asks for 60 fps at 25 Mbit/s, at most 180 s per recording; emulator 37.3 wrote about 20 Mbit/s at native
+size. An iOS or iPad simulator writes H.264 `.mov`. The recording is stopped whether the flows pass or fail, so a failed run keeps its video; `--json` lists each file as the
 stage's `recording`. A repo that wants one video per flow defines one suite per flow and runs them with
 `--suite a,b`, which shares one build. `kit shots` has no `--record`.
 

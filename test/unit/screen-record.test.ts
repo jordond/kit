@@ -31,13 +31,13 @@ const env = {
 
 describe('screen recording', () => {
   test('the container follows the platform', () => {
-    expect(recordingExt('android')).toBe('webm')
+    expect(recordingExt('android')).toBe('mp4')
     expect(recordingExt('ios')).toBe('mov')
     expect(recordingExt('ipad')).toBe('mov')
   })
 
   test('the start argv per platform', () => {
-    const a = recordCommand(env, 'android', 'emulator-5554', '/r/a.webm')
+    const a = recordCommand(env, 'android', 'emulator-5554', '/r/a.mp4')
     expect(a.slice(1)).toEqual([
       '-s',
       'emulator-5554',
@@ -50,7 +50,7 @@ describe('screen recording', () => {
       '25M',
       '--time-limit',
       '180',
-      '/r/a.webm',
+      '/r/a.mp4',
     ])
     expect(recordCommand(env, 'ipad', 'UDID', '/r/a.mov')).toEqual([
       'xcrun',
@@ -67,7 +67,7 @@ describe('screen recording', () => {
   test('a physical device is refused before anything runs', async () => {
     let e: unknown
     try {
-      await startScreenRecording(env, 'android', 'R5CT1234', join(dir, 'x.webm'))
+      await startScreenRecording(env, 'android', 'R5CT1234', join(dir, 'x.mp4'))
     } catch (err) {
       e = err
     }
@@ -92,7 +92,7 @@ esac
     chmodSync(join(bin, 'adb'), 0o755)
     probe(bin)
     process.env.PATH = `${bin}:${original}`
-    const file = join(dir, 'fresh', 'sub', 'a.webm')
+    const file = join(dir, 'fresh', 'sub', 'a.mp4')
     mkdirSync(join(dir, 'fresh', 'sub'), { recursive: true })
     writeFileSync(file, 'old video')
     const rec = await startScreenRecording(env, 'android', 'emulator-5554', file)
@@ -101,6 +101,60 @@ esac
     expect(log).not.toContain('STALE')
     // stop failed once in end(), and the catch cancelled: two stop calls.
     expect(log.match(/screenrecord stop/g)).toHaveLength(2)
+  })
+
+  describe('android replies', () => {
+    /** A fake adb: `startReply(ext)` is what `screenrecord start` prints for a `.mp4`/`.webm` target. */
+    const fakeAdb = (startBody: string, stopReply: string): string => {
+      const bin = mkdtempSync(join(dir, 'bin-'))
+      const calls = join(bin, 'calls.log')
+      writeFileSync(
+        join(bin, 'adb'),
+        `#!/bin/sh
+echo "$*" >> "${calls}"
+case "$*" in
+  *"screenrecord start"*) for a; do f=$a; done; ext="\${f##*.}"; ${startBody} ;;
+  *"screenrecord stop"*) printf '%s\\n' '${stopReply}'; echo OK ;;
+esac
+`,
+      )
+      chmodSync(join(bin, 'adb'), 0o755)
+      probe(bin)
+      process.env.PATH = `${bin}:${original}`
+      return calls
+    }
+    const accept = 'echo video > "$f"; echo OK; echo OK'
+    const onlyWebm = `if [ "$ext" = webm ]; then ${accept}; else echo "KO: file must have a .webm extension"; echo OK; fi`
+
+    test('.mp4 is accepted, and the trailing bare OK line is tolerated', async () => {
+      const calls = fakeAdb(accept, 'OK')
+      const rec = await startScreenRecording(env, 'android', 'emulator-5554', join(dir, 'm', 'a.mp4'))
+      expect(rec.file.endsWith('a.mp4')).toBe(true)
+      await rec.stop()
+      expect(readFileSync(calls, 'utf8').match(/screenrecord start/g)).toHaveLength(1)
+    })
+
+    test('an extension KO retries once with .webm, and the handle reports it', async () => {
+      const calls = fakeAdb(onlyWebm, 'OK')
+      const rec = await startScreenRecording(env, 'android', 'emulator-5554', join(dir, 'w', 'a.mp4'))
+      expect(rec.file).toBe(join(dir, 'w', 'a.webm'))
+      await rec.stop()
+      expect(readFileSync(calls, 'utf8').match(/screenrecord start/g)).toHaveLength(2)
+    })
+
+    test('any other KO fails without a retry', async () => {
+      const calls = fakeAdb('echo "KO: no space left"; echo OK', 'OK')
+      await expect(
+        startScreenRecording(env, 'android', 'emulator-5554', join(dir, 'k', 'a.mp4')),
+      ).rejects.toThrow('KO: no space left')
+      expect(readFileSync(calls, 'utf8').match(/screenrecord start/g)).toHaveLength(1)
+    })
+
+    test('"already stopped" on stop means nothing was recording: the stop fails', async () => {
+      fakeAdb(accept, 'OK: recording is already stopped.')
+      const rec = await startScreenRecording(env, 'android', 'emulator-5554', join(dir, 's', 'a.mp4'))
+      await expect(rec.stop()).rejects.toThrow('already stopped')
+    })
   })
 
   test('helper creates a missing parent dir', async () => {

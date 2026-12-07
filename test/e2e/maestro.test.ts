@@ -101,12 +101,12 @@ exit 0`
       expect(order).toEqual(['start', 'maestro', 'stop', 'start', 'maestro', 'stop'])
       const doc = JSON.parse(r.stdout)
       expect(doc.stages.map((s: { recording: string }) => s.recording)).toEqual([
-        'rec/qa.webm',
-        'rec/qa-2.webm',
+        'rec/qa.mp4',
+        'rec/qa-2.mp4',
       ])
-      expect(existsSync(join(f.dir, 'rec/qa.webm'))).toBe(true)
-      expect(r.stderr).toContain('recording rec/qa.webm')
-      expect(r.stderr).toContain('recording rec/qa-2.webm')
+      expect(existsSync(join(f.dir, 'rec/qa.mp4'))).toBe(true)
+      expect(r.stderr).toContain('recording rec/qa.mp4')
+      expect(r.stderr).toContain('recording rec/qa-2.mp4')
       expect(acts().find((l) => l.includes('screenrecord start'))).toContain('--time-limit 180')
     })
 
@@ -118,7 +118,7 @@ exit 0`
         env: { ...env(), KIT_FAIL_TAGS: 'smoke' },
       })
       expect(r.code).toBe(1)
-      expect(r.stderr).toContain('recording rec/qa.webm')
+      expect(r.stderr).toContain('recording rec/qa.mp4')
       expect(log().filter((l) => l.includes('screenrecord start'))).toHaveLength(1)
       expect(log().filter((l) => l.includes('screenrecord stop'))).toHaveLength(1)
     })

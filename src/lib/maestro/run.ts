@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, join, relative, resolve } from 'node:path'
 import { runApp } from '../app/install'
 import {
   adb,
@@ -274,17 +274,17 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
       env: flowEnv,
       junit: reports?.[i],
     })
-    const recording = o.record ? recordingPath(o.record, suite.name, recordingExt(target), i) : undefined
-    if (recording) plan.push(recordCommand(env, target, device, resolve(env.root, recording)))
+    const planned = o.record ? recordingPath(o.record, suite.name, recordingExt(target), i) : undefined
+    if (planned) plan.push(recordCommand(env, target, device, resolve(env.root, planned)))
     plan.push(cmd)
     if (dry) continue
     env.log.step(`maestro ${tags.join(',')}`)
     const before = listRunDirs(absOut)
     const started = performance.now()
     let recorder: Awaited<ReturnType<typeof startScreenRecording>> | undefined
-    if (recording) {
+    if (planned) {
       mkdirSync(resolve(env.root, o.record!), { recursive: true })
-      recorder = await startScreenRecording(env, target, device, resolve(env.root, recording))
+      recorder = await startScreenRecording(env, target, device, resolve(env.root, planned))
     }
     let code: number
     let stopError: string | undefined
@@ -300,6 +300,8 @@ export async function runSuite(env: DeviceEnv, target: DeviceTarget, o: RunSuite
     } catch (e) {
       stopError = e instanceof Error ? e.message : String(e)
     }
+    // The path the recorder used: an older emulator falls back to `.webm`.
+    const recording = recorder ? relative(env.root, recorder.file) : undefined
     const stage: StageResult = {
       tags: [...tags],
       ok: code === 0,

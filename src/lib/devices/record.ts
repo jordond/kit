@@ -7,7 +7,8 @@ import { adb, type DeviceEnv, type DeviceTarget, platformOf, quietCapture } from
 export { recordingExt } from './recording-ext'
 
 export interface ScreenRecording {
-  file: string
+  /** The path actually recorded to: an older emulator falls back from `.mp4` to `.webm`. */
+  readonly file: string
   /** Stop recording and wait until the file is complete. */
   stop(): Promise<void>
   /** Best effort, never throws: end the recording without waiting for the file. */
@@ -94,6 +95,8 @@ export function requireRecordable(target: DeviceTarget, device: string): void {
 }
 
 interface Handle {
+  /** Where it records; `begin()` may change it. */
+  readonly file: string
   /** Start recording. Safe to `cancel()` while it runs. */
   begin(): Promise<void>
   /** Ask the recorder to finish; throws when it cannot. */
@@ -120,8 +123,8 @@ export async function startScreenRecording(
   mkdirSync(dirname(file), { recursive: true })
   const handle =
     platformOf(target) === 'android'
-      ? androidHandle(env, device, file, recordCommand(env, target, device, file))
-      : iosHandle(recordCommand(env, target, device, file))
+      ? androidHandle(env, device, file)
+      : iosHandle(file, recordCommand(env, target, device, file))
   // Registered before anything starts: Ctrl-C during the start waits still ends the recorder.
   let finished = false
   const unregister = onCleanup(async () => {
@@ -139,11 +142,13 @@ export async function startScreenRecording(
     throw e
   }
   return {
-    file,
+    get file() {
+      return handle.file
+    },
     async stop() {
       try {
         await handle.end()
-        note(env, `recording finished: ${await waitForFinishedFile(file)}`)
+        note(env, `recording finished: ${await waitForFinishedFile(handle.file)}`)
       } catch (e) {
         await cancel()
         throw e
@@ -155,16 +160,40 @@ export async function startScreenRecording(
   }
 }
 
-function androidHandle(env: DeviceEnv, device: string, file: string, start: string[]): Handle {
+/** The emulator's reply: its first non-empty line (adb adds a bare `OK` of its own after it). */
+const firstLine = (stdout: string): string =>
+  stdout
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean) ?? ''
+
+function androidHandle(env: DeviceEnv, device: string, wanted: string): Handle {
   const stopCmd = [adb(env), '-s', device, 'emu', 'screenrecord', 'stop']
+  let file = wanted
+  const reply = async (cmd: string[]): Promise<string> => {
+    const { code, stdout } = await quietCapture(cmd)
+    return firstLine(stdout) || (code === 0 ? '' : `adb exit ${code}`)
+  }
+  const startAt = async (path: string): Promise<string> => {
+    // A stale file would pass both waits at once.
+    rmSync(path, { force: true })
+    return await reply(recordCommand(env, 'android', device, path))
+  }
   return {
+    get file() {
+      return file
+    },
     async begin() {
-      // A stale file would pass both waits at once.
-      rmSync(file, { force: true })
-      const { code, stdout } = await quietCapture(start)
-      if (code !== 0 || !/\bOK\b/.test(stdout)) {
+      let got = await startAt(file)
+      // Older emulators take only `.webm`, and say so with a KO about the extension.
+      if (got.startsWith('KO') && /extension/i.test(got) && file.endsWith('.mp4')) {
+        note(env, `${device} refused .mp4 (${got}); trying .webm`)
+        file = `${file.slice(0, -'.mp4'.length)}.webm`
+        got = await startAt(file)
+      }
+      if (!got.startsWith('OK')) {
         throw new KitError(
-          `${device} did not start recording: ${stdout.trim() || `adb exit ${code}`}`,
+          `${device} did not start recording: ${got || 'no reply'}`,
           'Does this emulator build support `adb emu screenrecord`?',
           ExitCode.precondition,
         )
@@ -174,10 +203,11 @@ function androidHandle(env: DeviceEnv, device: string, file: string, start: stri
       }
     },
     async end() {
-      const { code, stdout } = await quietCapture(stopCmd)
-      if (code !== 0 || !/\bOK\b/.test(stdout)) {
+      const got = await reply(stopCmd)
+      // "OK: recording is already stopped." means nothing was recording.
+      if (got !== 'OK') {
         throw new KitError(
-          `${device} did not stop recording: ${stdout.trim() || `adb exit ${code}`}`,
+          `${device} did not stop a recording: ${got || 'no reply'}`,
           undefined,
           ExitCode.failed,
         )
@@ -191,7 +221,7 @@ function androidHandle(env: DeviceEnv, device: string, file: string, start: stri
   }
 }
 
-function iosHandle(start: string[]): Handle {
+function iosHandle(file: string, start: string[]): Handle {
   let proc: Bun.Subprocess<'ignore', 'ignore', 'pipe'> | undefined
   let exited = false
   let err = ''
@@ -214,6 +244,7 @@ function iosHandle(start: string[]): Handle {
     return killed
   }
   return {
+    file,
     async begin() {
       proc = Bun.spawn(start, { env: process.env, stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
       const p = proc
