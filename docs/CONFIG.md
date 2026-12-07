@@ -916,13 +916,13 @@ release: {
 },
 ```
 
-| Field             | Type               | Default                                               | Meaning                                                   |
-| ----------------- | ------------------ | ----------------------------------------------------- | --------------------------------------------------------- |
-| `branches`        | `string[]` (globs) | `['main', 'release/*']`                               | Branches a release may run from                           |
-| `fastlaneDir`     | `string`           | `gradle.root` or `toolchain.root`, then the repo root | Dir holding the app's one-line `fastlane/Fastfile`        |
-| `notes.maxLength` | positive integer   | `500`                                                 | Length Play release notes are clamped to                  |
-| `preflight`       | `string[]`         |                                                       | `definePreflight` modules run before every mobile release |
-| `before`          | `string[]`         |                                                       | kit commands run before a mobile release builds           |
+| Field             | Type               | Default                                               | Meaning                                                                                               |
+| ----------------- | ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `branches`        | `string[]` (globs) | `['main', 'release/*']`                               | Branches a release may run from                                                                       |
+| `fastlaneDir`     | `string`           | `gradle.root` or `toolchain.root`, then the repo root | Dir holding the app's one-line `fastlane/Fastfile`                                                    |
+| `notes.maxLength` | positive integer   | `500`                                                 | Length Play release notes are clamped to                                                              |
+| `preflight`       | `string[]`         |                                                       | `definePreflight` modules run before every mobile release                                             |
+| `before`          | `string[]`         |                                                       | kit commands run before a mobile release builds, without the `kit` prefix, split on spaces, no quotes |
 
 ### `release.ios`
 

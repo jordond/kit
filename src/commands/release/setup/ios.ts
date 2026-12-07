@@ -215,6 +215,7 @@ export default defineCommand({
       if (verified.match === 'ok') ctx.log.success('match repo is readable')
       if (write.length) ctx.log.success(`wrote ${write.join(', ')} to .env`)
       else ctx.log.info('.env already holds every value; nothing written')
+      if (github) for (const l of setup.skippedLines(config, names)) ctx.log.warn(l)
       if (push.pushed.length) ctx.log.success(`set GitHub Actions secrets: ${push.pushed.join(', ')}`)
       if (generated) {
         process.stderr.write(
@@ -228,7 +229,7 @@ export default defineCommand({
         )
       }
       warnings()
-      if (!github) ctx.log.dim(setup.githubSkipped(decision))
+      if (!github) ctx.log.dim(setup.githubSkippedLine(decision))
       ctx.log.dim('next: `kit release certs --add` creates the certificates and profiles this app is missing')
     }
     setup.assertPushed(push)

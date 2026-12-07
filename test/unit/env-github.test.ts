@@ -24,7 +24,13 @@ import { type Destination, executePush, githubScopeDestination, planPush } from 
 import { destinationsFor, pushSelections } from '../../src/lib/env/rotate'
 import { assertSelection, pushCommand } from '../../src/lib/env/push-run'
 import { implicitSchema } from '../../src/lib/env/schema'
-import { githubTargets } from '../../src/lib/release/setup'
+import {
+  decideGithub,
+  githubDropped,
+  githubSkippedLine,
+  githubTargets,
+  skippedLines,
+} from '../../src/lib/release/setup'
 import { resetSecrets } from '../../src/lib/secrets'
 
 afterEach(() => resetSecrets())
@@ -634,6 +640,25 @@ describe('githubTargets: a key another secret takes its place for', () => {
     expect(githubTargets(c, ['MATCH_GIT_URL_CI'])).toEqual([
       { key: 'MATCH_GIT_URL_CI', name: 'MATCH_GIT_URL' },
     ])
+  })
+
+  test('a dropped key is reported by name, and an all-dropped run is not "already set"', async () => {
+    const c = ios(['@release', { name: 'MATCH_GIT_URL', from: 'MATCH_GIT_URL_CI' }])
+    expect(githubDropped(c, ['MATCH_GIT_URL', 'OTHER'])).toEqual([
+      { key: 'MATCH_GIT_URL', source: 'MATCH_GIT_URL_CI' },
+    ])
+    expect(skippedLines(c, ['MATCH_GIT_URL'])[0]).toBe(
+      'GitHub: MATCH_GIT_URL not sent; the secret MATCH_GIT_URL takes its value from MATCH_GIT_URL_CI',
+    )
+    const flags = { yes: true, interactive: false, dryRun: false } as never
+    const d = await decideGithub(flags, undefined, 'x', {
+      root: '/nonexistent',
+      config: c,
+      names: ['MATCH_GIT_URL'],
+      changed: false,
+    })
+    expect(d).toEqual({ github: false, present: false, none: true })
+    expect(githubSkippedLine(d)).not.toContain('already set')
   })
 
   test('unchanged without it', () => {

@@ -511,6 +511,26 @@ describe('properties outputs', () => {
     expect(render(p, values)).toBe(`${GENERATED_BANNER}A=plain\n# B=\n`)
   })
 
+  test('an invalid name fails even while its value is blank', () => {
+    const c = configSchema.parse({
+      name: 'T',
+      env: { outputs: { 'a.properties': { rename: { 'BAD NAME': 'A' } } } },
+    })
+    const o = outputs(c, implicitSchema(c))[0]!
+    for (const values of [{}, { A: '' }])
+      expect(() => render(o, values)).toThrow(expect.objectContaining({ exitCode: 3 }))
+  })
+
+  test('release.before entries: no quotes, no `kit` prefix', () => {
+    const parse = (before: string[]) => configSchema.safeParse({ name: 'T', release: { before } })
+    expect(parse(['env sync a.properties']).success).toBe(true)
+    for (const bad of ['env sync "a b"', "env sync 'x'", 'kit env sync']) {
+      const r = parse([bad])
+      expect(r.success).toBe(false)
+      expect(JSON.stringify(r.error?.issues)).toContain('without the `kit` prefix')
+    }
+  })
+
   test('an invalid name is exit 3 naming the output, not the value', () => {
     const c = configSchema.parse({
       name: 'T',

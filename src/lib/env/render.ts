@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import type { KitConfig } from '../../config/schema'
 import { type DotenvFormat, dotenvLine, dotenvValue } from '../dotenv'
 import { ExitCode, KitError } from '../errors'
-import { parseProperties, propertiesLine } from './properties'
+import { assertPropertiesName, parseProperties, propertiesLine } from './properties'
 import type { EnvSchema, EnvValues } from './schema'
 
 /**
@@ -73,6 +73,8 @@ function line(
   path: string,
   literal = false,
 ): string {
+  // The name is checked before the blank shortcut, so a bad name fails locally and not only once CI sets it.
+  if (format === 'properties') assertPropertiesName(name, path)
   if (!literal && (value === undefined || value === '')) return `# ${name}=\n`
   value ??= ''
   return `${format === 'properties' ? propertiesLine(name, value, path) : dotenvLine(name, value, 'vars')}\n`

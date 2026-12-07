@@ -653,7 +653,14 @@ export const configSchema = z
         notes: z.object({ maxLength: z.number().int().positive().optional() }).strict().optional(),
         preflight: z.array(z.string()).optional(),
         /** kit commands (`env sync app-env.properties`) run before a mobile release builds; their files must be gitignored. */
-        before: z.array(z.string()).optional(),
+        before: z
+          .array(
+            z.string().refine((e) => !/["'`]/.test(e) && !/^\s*kit\s/.test(e), {
+              message:
+                'release.before entries are kit commands without the `kit` prefix, split on spaces: no quotes (`env sync app-env.properties`)',
+            }),
+          )
+          .optional(),
         ios: z
           .object({
             bundleIds: z.array(z.string()).min(1),

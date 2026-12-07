@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
 
@@ -193,5 +193,69 @@ describe('env sync [paths]', () => {
     const bad = await fx.kit(['env', 'sync', 'nope.json'])
     expect(bad.code).toBe(2)
     expect(bad.stderr).toContain('apps/edge/.dev.vars')
+  })
+})
+
+describe('empty or option-like --worker-env', () => {
+  test.each([[[]], [['--dry-run']]])('push --worker-env "" exits 2 and plans nothing %p', async (extra) => {
+    for (const value of ['', '  ', '-x']) {
+      const r = await fx.kit(['env', 'push', '--worker-env', value, '--yes', ...extra])
+      expect(r.code).toBe(2)
+    }
+    expect(wranglerCalls()).toEqual([])
+    expect(fx.calls().some((c) => c.bin === 'gh')).toBe(false)
+  })
+
+  test('check --worker-env "" exits 2 without running wrangler', async () => {
+    const r = await fx.kit(['env', 'check', '--workers', '--worker-env', ''])
+    expect(r.code).toBe(2)
+    expect(wranglerCalls()).toEqual([])
+  })
+})
+
+describe('env sync: object-level schema issues', () => {
+  test('a (root) issue still fails a narrowed sync', async () => {
+    writeFileSync(
+      join(fx.dir, '.kit/env.ts'),
+      `import { z } from 'zod'
+export default z
+  .object({ API_SECRET: z.string(), PUBLIC_URL: z.string().optional() })
+  .refine(() => false, 'whole env is invalid')
+`,
+    )
+    const r = await fx.kit(['env', 'sync', 'apps/admin/.dev.vars'])
+    expect(r.code).toBe(3)
+    expect(r.stderr).toContain('whole env is invalid')
+  })
+})
+
+describe('base64 output through the CLI', () => {
+  const FILE = 'apps/edge/key.bin'
+  const bytes = Buffer.from([0, 1, 2, 250, 255])
+  const withOutput = () => {
+    const config = join(fx.dir, 'kit.config.ts')
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8').replace(
+        'outputs: {',
+        `outputs: {\n      '${FILE}': { base64: 'KEY_B64' },`,
+      ),
+    )
+  }
+  const env = () => ({ KEY_B64: bytes.toString('base64') })
+
+  test('sync writes the bytes at 0600; check exits 3 when the file is stale', async () => {
+    withOutput()
+    const r = await fx.kit(['env', 'sync', FILE], { env: env() })
+    expect(r.code).toBe(0)
+    expect(statSync(join(fx.dir, FILE)).mode & 0o777).toBe(0o600)
+    expect(new Uint8Array(readFileSync(join(fx.dir, FILE)))).toEqual(new Uint8Array(bytes))
+    expect(r.stdout + r.stderr).not.toContain(bytes.toString('base64'))
+    expect((await fx.kit(['env', 'check'], { env: env() })).code).toBe(0)
+    writeFileSync(join(fx.dir, FILE), Buffer.from([9, 9]))
+    const stale = await fx.kit(['env', 'check'], { env: env() })
+    expect(stale.code).toBe(3)
+    expect(stale.stderr).toContain(`${FILE} stale`)
+    expect(stale.stderr).not.toContain(bytes.toString('base64'))
   })
 })

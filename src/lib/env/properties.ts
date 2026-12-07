@@ -30,8 +30,8 @@ export function propertiesValue(value: string): string {
   return out
 }
 
-/** `NAME=value` (no line ending). Throws exit 3 naming `path` (never the value) for an invalid name. */
-export function propertiesLine(name: string, value: string, path = 'a properties output'): string {
+/** Throws exit 3 naming `path` (never a value) for a name a properties file cannot hold. */
+export function assertPropertiesName(name: string, path = 'a properties output'): void {
   if (!isPropertiesName(name)) {
     throw new KitError(
       `Invalid properties name "${name}" in ${path}`,
@@ -39,6 +39,11 @@ export function propertiesLine(name: string, value: string, path = 'a properties
       ExitCode.config,
     )
   }
+}
+
+/** `NAME=value` (no line ending). Throws exit 3 naming `path` (never the value) for an invalid name. */
+export function propertiesLine(name: string, value: string, path = 'a properties output'): string {
+  assertPropertiesName(name, path)
   return `${name}=${propertiesValue(value)}`
 }
 

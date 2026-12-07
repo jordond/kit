@@ -28,6 +28,34 @@ export interface GithubTarget {
   environment?: string
 }
 
+/** The secret names (any scope) called `key` that the config feeds from another `.env` key. */
+function replacedBy(scopes: ReturnType<typeof githubSecretsModel>['scopes'], key: string): string[] {
+  return scopes.flatMap((s) =>
+    s.secrets.filter((x) => x.name === key && x.from && x.from !== key).map((x) => x.from!),
+  )
+}
+
+/**
+ * Keys `githubTargets` leaves out: no secret takes its value from the key, and a secret of that name
+ * takes its value from `source`. Names only.
+ */
+export function githubDropped(
+  config: KitConfig | undefined,
+  keys: string[],
+): { key: string; source: string }[] {
+  const { scopes } = githubSecretsModel(config)
+  const sent = new Set(githubTargets(config, keys).map((t) => t.key))
+  return keys.flatMap((key) =>
+    sent.has(key) ? [] : [{ key, source: [...new Set(replacedBy(scopes, key))].join(', ') }],
+  )
+}
+
+/** `MATCH_GIT_URL: GitHub's MATCH_GIT_URL takes MATCH_GIT_URL_CI, not sent` for each key left out. */
+export const skippedLines = (config: KitConfig | undefined, keys: string[]): string[] =>
+  githubDropped(config, keys).map(
+    (s) => `GitHub: ${s.key} not sent; the secret ${s.key} takes its value from ${s.source}`,
+  )
+
 export function githubTargets(config: KitConfig | undefined, keys: string[]): GithubTarget[] {
   const { scopes } = githubSecretsModel(config)
   return keys.flatMap((key) => {
@@ -106,6 +134,8 @@ export interface GithubDecision {
   github: boolean | undefined
   /** Not asked: GitHub already has every secret and this run changes none. */
   present: boolean
+  /** Not asked: the config feeds every one of these secrets from another key, so there is nothing to send. */
+  none?: boolean
 }
 
 /** The secrets a run leaves in `.env`, and whether it writes a new value for any of them. */
@@ -130,6 +160,9 @@ export async function decideGithub(
   state: SecretState,
 ): Promise<GithubDecision> {
   let github = arg
+  if (github === undefined && !flags.dryRun && state.names.length) {
+    if (!githubTargets(state.config, state.names).length) return { github: false, present: false, none: true }
+  }
   if (github === undefined && !flags.dryRun) {
     if (!flags.interactive && !flags.yes) github = false
     else if (await githubHasAll(state)) return { github: false, present: true }
@@ -159,10 +192,12 @@ async function githubHasAll(state: SecretState): Promise<boolean> {
 }
 
 /** The closing line about GitHub when a run set no secrets there. */
-export const githubSkipped = (d: GithubDecision): string =>
-  d.present
-    ? 'GitHub Actions secrets already set (--github sets them again)'
-    : 'GitHub Actions secrets not set (--github sets them)'
+export const githubSkippedLine = (d: GithubDecision): string =>
+  d.none
+    ? 'GitHub Actions secrets not set: the config feeds each of them from another key, so there is nothing to send'
+    : d.present
+      ? 'GitHub Actions secrets already set (--github sets them again)'
+      : 'GitHub Actions secrets not set (--github sets them)'
 
 export interface GithubPush {
   /** What was set: `NAME`, or `environment/NAME`. */

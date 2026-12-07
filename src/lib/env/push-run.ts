@@ -93,12 +93,31 @@ function remotes(plans: PlannedDestination[]): string {
     .join(', ')
 }
 
+/** Usage error (exit 2) for a wrangler environment name that is empty (an unset shell variable) or an option. */
+export function assertWorkerEnvName(name: string, flag = '--worker-env'): void {
+  if (!name.trim()) {
+    throw new KitError(
+      `${flag} needs a name, got an empty value`,
+      'An unset shell variable expands to nothing: kit env push --target <t> --worker-env staging',
+      ExitCode.usage,
+    )
+  }
+  if (name.trim().startsWith('-')) {
+    throw new KitError(
+      `${flag} name "${name}" starts with "-"`,
+      'Give the wrangler environment name',
+      ExitCode.usage,
+    )
+  }
+}
+
 /** Usage error (exit 2) for flags that contradict each other. */
 export function assertSelection(sel: PushSelection): void {
   const clash = (a: string, b: string, hint: string): never => {
     throw new KitError(`--${a} and --${b} are exclusive`, hint, ExitCode.usage)
   }
-  if (sel.workerEnv) {
+  if (sel.workerEnv !== undefined) {
+    assertWorkerEnvName(sel.workerEnv)
     if (sel.github) clash('worker-env', 'github', 'GitHub has no wrangler environments')
     if (sel.environments?.length) clash('worker-env', 'env', '--env is the GitHub environment')
     if (sel.all) clash('worker-env', 'all', 'kit env push --target <t> --worker-env <name>')
@@ -121,7 +140,7 @@ export function pushCommand(sel: PushSelection): string {
   if (sel.workers) parts.push('--workers')
   if (sel.github) parts.push('--github')
   for (const e of sel.environments ?? []) parts.push('--env', e)
-  if (sel.workerEnv) parts.push('--worker-env', sel.workerEnv)
+  if (sel.workerEnv !== undefined) parts.push('--worker-env', sel.workerEnv)
   return parts.join(' ')
 }
 
@@ -151,13 +170,13 @@ export async function preflightPush(
   const only = sel.environments ?? []
   const workerEnv = sel.workerEnv
   const github = sel.github || only.length > 0
-  const everything = !workerEnv && (sel.all || (!sel.target && !github && !sel.workers))
+  const everything = workerEnv === undefined && (sel.all || (!sel.target && !github && !sel.workers))
   let workerNames = sel.target
     ? [sel.target]
-    : everything || sel.workers || workerEnv
+    : everything || sel.workers || workerEnv !== undefined
       ? Object.keys(config.env?.workerSecrets ?? {})
       : []
-  if (workerEnv) {
+  if (workerEnv !== undefined) {
     // Never fall through to a Worker's default environment: a target without the env is not pushed.
     const has = (t: string) => config.targets[t]?.envs?.includes(workerEnv) ?? false
     const lacking = workerNames.filter((t) => !has(t))

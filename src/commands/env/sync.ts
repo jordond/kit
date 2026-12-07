@@ -30,7 +30,8 @@ export default defineCommand({
       list = list.filter((o) => named.includes(o.path))
       // Only the keys these outputs read must be valid: another output's secret may be absent (CI).
       const keys = new Set(list.flatMap(outputKeys))
-      const issues = state.issues.filter((i) => keys.has(i.key))
+      // `(root)` issues (an object-level refine) concern the whole `.env`: always kept.
+      const issues = state.issues.filter((i) => keys.has(i.key) || i.key === '(root)')
       if (issues.length) {
         throw new KitError(formatIssues(issues), 'Fix .env, or run `kit env init`', ExitCode.config)
       }

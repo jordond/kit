@@ -1,4 +1,5 @@
 import { defineCommand } from '../../cli/command'
+import { workerEnvArg } from '../../lib/env/worker-env-arg'
 
 export default defineCommand({
   description: 'Validate .env, check outputs for drift, and check GitHub has every CI secret',
@@ -38,7 +39,11 @@ export default defineCommand({
         '--schema-only stays offline',
         ExitCode.usage,
       )
-    const given = [ctx.args.env, ctx.args['worker-env']].filter((v): v is string => !!v)
+    const { assertWorkerEnvName } = await import('../../lib/env/push-run')
+    const workerEnvGiven = workerEnvArg(ctx.args['worker-env'])
+    if (workerEnvGiven !== undefined) assertWorkerEnvName(workerEnvGiven)
+    if (ctx.args.env !== undefined && ctx.args.workers) assertWorkerEnvName(ctx.args.env, '--env')
+    const given = [ctx.args.env, workerEnvGiven].filter((v): v is string => v !== undefined)
     if (new Set(given).size > 1)
       throw new KitError(
         '--env and --worker-env differ',

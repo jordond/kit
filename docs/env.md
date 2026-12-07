@@ -39,8 +39,8 @@ printf 'GOOGLE_SERVICES_B64=%s\n' "$(base64 < google-services.json | tr -d '\n')
 A `.properties` output (or `format: 'properties'`) is written as `java.util.Properties`, which has no quotes: `\` is
 `\\`, newline, carriage return, tab and form feed are `\n \r \t \f`, a leading space is `\ `, and anything outside
 printable ASCII is `\uXXXX`. `=`, `:`, `#` and `!` in a value are written as they are. Names are letters, digits,
-`_`, `.` and `-`. An existing `.properties` output written as dotenv shows as stale in `kit env check` until
-`kit env sync`.
+`_`, `.` and `-`. An existing `*.properties` output is re-rendered on upgrade: `kit env check` fails until `kit env sync` is run.
+`format: 'dotenv'` keeps the old bytes.
 
 - `kit env rotate --push` covers the default wrangler environment only. A different value for one
   environment: set the key in the shell for that run (`API_SECRET=… kit env push --target edge --worker-env staging`).

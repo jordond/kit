@@ -387,7 +387,7 @@ describe.if(process.platform === 'darwin')('kit release ios', () => {
   })
 })
 
-// release.before: kit commands that run ahead of every check, from a clean tree.
+// release.before: kit commands that run first among the preflight steps, from a clean tree.
 describe('release.before', () => {
   const OUT = 'app-env.properties'
   const names = () => lanes().map((c) => c.argv.slice(2).join(' '))
@@ -408,12 +408,70 @@ describe('release.before', () => {
     sh(['git', 'push', '-q', 'origin', 'main'])
   }
 
-  test('env sync renders the output before the build lane', async () => {
+  test('env sync renders the output before the build lane (after the tree checks)', async () => {
     withBefore(['env sync'])
     const r = await run(['release', 'android', '--track', 'internal', '--json'])
     expect(r.code).toBe(0)
     expect(readFileSync(join(f.dir, OUT), 'utf8')).toContain('MODE=ci')
     expect(names()[0]).toBe('android next_code')
+  })
+
+  test('runs ahead of a custom preflight, which runs ahead of the lanes', async () => {
+    mkdirSync(join(f.dir, '.kit/preflight'), { recursive: true })
+    writeFileSync(
+      join(f.dir, '.kit/preflight/order.ts'),
+      `import { appendFileSync, existsSync } from 'node:fs'
+export default {
+  title: 'order check',
+  check() {
+    appendFileSync('.order.log', existsSync('${OUT}') ? 'saw before-output\\n' : 'saw nothing\\n')
+  },
+}
+`,
+    )
+    writeFileSync(join(f.dir, '.gitignore'), '.order.log\n', { flag: 'a' })
+    withBefore(['env sync'])
+    const config = join(f.dir, 'kit.config.ts')
+    writeFileSync(
+      config,
+      readFileSync(config, 'utf8').replace(
+        "preflight: ['.kit/preflight/check.ts']",
+        "preflight: ['.kit/preflight/check.ts', '.kit/preflight/order.ts']",
+      ),
+    )
+    sh(['git', 'add', '-A'])
+    sh(['git', 'commit', '-qm', 'chore: order'])
+    const r = await run(['release', 'android', '--track', 'internal', '--json'])
+    expect(r.code).toBe(0)
+    expect(readFileSync(join(f.dir, '.order.log'), 'utf8')).toBe('saw before-output\n')
+    expect(names()[0]).toBe('android next_code')
+  })
+
+  test('--json and --dry-run keep stdout one JSON document', async () => {
+    withBefore(['env sync'])
+    const json = await run(['release', 'android', '--track', 'internal', '--json'])
+    expect(json.code).toBe(0)
+    expect(JSON.parse(json.stdout)).toMatchObject({ platform: 'android' })
+    const dry = await run(['release', 'android', '--track', 'internal', '--dry-run', '--json'])
+    expect(dry.code).toBe(0)
+    expect(JSON.parse(dry.stdout)).toMatchObject({ platform: 'android', dryRun: true })
+  })
+
+  test('a failing step names the command, not the store lookup', async () => {
+    withBefore(['env sync no-such-output'])
+    const r = await run(['release', 'android', '--track', 'internal'])
+    expect(r.code).toBe(4)
+    expect(r.stderr).toContain('release.before runs `kit env sync no-such-output`')
+    expect(r.stderr).not.toContain('store lookup')
+  })
+
+  test('config rejects a quoted entry and a `kit ` prefix', async () => {
+    for (const bad of ['env sync "a b"', 'kit env sync']) {
+      withBefore([bad])
+      const r = await run(['release', 'android', '--track', 'internal'])
+      expect(r.code).toBe(3)
+      expect(r.stderr).toContain('without the `kit` prefix')
+    }
   })
 
   test('a failing step exits 4 and no lane runs', async () => {
@@ -427,7 +485,7 @@ describe('release.before', () => {
     withBefore(['env sync'], false)
     const r = await run(['release', 'android', '--track', 'internal'])
     expect(r.code).toBe(4)
-    expect(r.stderr).toContain('A release.before step left uncommitted files: gitignore what it writes')
+    expect(r.stderr).toContain('A release.before step or a preflight left uncommitted files')
     expect(r.stderr).toContain(OUT)
     // Only the build-number lookup ran: nothing was built.
     expect(names()).toEqual(['android next_code'])
