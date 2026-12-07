@@ -158,7 +158,7 @@ without the properties file is unaffected, and `kit release android` points sign
 built from the secrets, for the build. A Gradle app module must apply
 `dev.jordond.kit.release`, which reads these variables: the command adds it to the `plugins { }`
 block of the module's `build.gradle(.kts)` when it is missing, and says so when it cannot (no such block,
-or a settings file without kit's `pluginManagement`).
+or a settings file without kit's `pluginManagement`). The plugins are documented in [Gradle plugins](gradle.md).
 
 ### iOS
 

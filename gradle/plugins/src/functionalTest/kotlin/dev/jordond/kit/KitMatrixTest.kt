@@ -103,8 +103,26 @@ class KitMatrixTest {
         assertTrue(result.output.contains("Baseline profile missing or empty"), result.output.takeLast(4000))
         val tasks = fixture.build(":android:baseline:tasks", "--all").output
         assertTrue(tasks.contains("pixel6Api34"), "managed device not registered")
-        val run = fixture.build(":server:run").output
+        val run = fixture.build(":server:run", "-Pkit.versionName=9.9.9").output
         assertTrue(run.contains("kit-server 21"), "jvm.app did not run on the catalog's JVM 21 toolchain")
+        assertTrue(run.contains("7.8.9") && !run.contains("9.9.9"), "versionKey did not win over -Pkit.versionName: $run")
+        val generated = "server/build/generated/kit/buildinfo/main/kotlin/dev/kit/fixture/server/Version.kt"
+        assertTrue(fixture.file(generated).isFile, "missing $generated")
+        listOf(":android", ":android:baseline").forEach {
+            val out = fixture.build("$it:printCompileSdk").output
+            assertTrue(out.contains("kit-compileSdkMinor=1"), "$it compileSdk minor: ${out.takeLast(2000)}")
+        }
+        val js = fixture.build(":jslib:tasks", "--all").output
+        assertTrue(js.contains("jsNodeTest") && js.contains("jsBrowserTest"), "js(nodejs = true) did not add both: ${js.takeLast(2000)}")
+        val server = fixture.file("server/build.gradle.kts")
+        val original = server.readText()
+        try {
+            server.writeText(original.replace("api-server-version", "nope"))
+            val missing = fixture.fail(":server:help")
+            assertTrue(missing.output.contains("has no version 'nope'"), missing.output.takeLast(4000))
+        } finally {
+            server.writeText(original)
+        }
     }
 
     private fun buildInfo(fixture: Fixture): File =

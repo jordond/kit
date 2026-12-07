@@ -23,7 +23,7 @@ class KitAndroidApplicationPlugin : Plugin<Project> {
         val android = project.extensions.getByType(ApplicationExtension::class.java)
 
         val java = JavaVersion.toVersion(catalog.require(KitCatalog.JVM_TARGET, "Java/Kotlin bytecode target"))
-        android.compileSdk = catalog.requireInt(KitCatalog.SDK_COMPILE, "Android compileSdk")
+        kitCompileSdk(catalog, { android.compileSdk = it }, { android.compileSdk(it) })
         android.defaultConfig.minSdk = catalog.requireInt(KitCatalog.SDK_MIN, "Android minSdk")
         android.defaultConfig.targetSdk = catalog.requireInt(KitCatalog.SDK_TARGET, "Android targetSdk")
         android.compileOptions.sourceCompatibility = java

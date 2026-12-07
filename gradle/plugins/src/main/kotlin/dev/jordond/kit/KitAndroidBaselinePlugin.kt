@@ -78,7 +78,7 @@ class KitAndroidBaselinePlugin : Plugin<Project> {
         val catalog = KitCatalog(project, PLUGIN)
         val android = project.extensions.getByType(TestExtension::class.java)
         val java = JavaVersion.toVersion(catalog.require(KitCatalog.JVM_TARGET, "Java/Kotlin bytecode target"))
-        android.compileSdk = catalog.requireInt(KitCatalog.SDK_COMPILE, "Android compileSdk")
+        kitCompileSdk(catalog, { android.compileSdk = it }, { android.compileSdk(it) })
         android.defaultConfig.minSdk = catalog.requireInt(KitCatalog.SDK_MIN, "Android minSdk")
         android.defaultConfig.targetSdk = catalog.requireInt(KitCatalog.SDK_TARGET, "Android targetSdk")
         android.defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

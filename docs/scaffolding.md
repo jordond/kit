@@ -64,6 +64,7 @@ kit add maestro                                  # starter flows, settle subflow
   maps to directories. The Kotlin toolchain names a module after its directory, so names do not nest there.
 - A file that already exists is never overwritten: the command lists them and exits 2. `--force` overwrites.
   A module that is already included or listed is left as it is.
+- The plugins these modules use, and their `kit { }` options, are in [Gradle plugins](gradle.md).
 - Every edit keeps the file's line endings and is read back before it is written. A `settings.gradle` gets
   Groovy syntax (`include ':core'`). A settings file or `project.yaml` kit cannot edit safely is left
   untouched: the line to add goes to stdout and the exit code is 1.
