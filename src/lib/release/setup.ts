@@ -36,7 +36,11 @@ export function githubTargets(config: KitConfig | undefined, keys: string[]): Gi
         .filter((x) => x.from === key)
         .map((x) => ({ key, name: x.name, ...(s.environment ? { environment: s.environment } : {}) })),
     )
-    return placed.length ? placed : [{ key, name: key }]
+    if (placed.length) return placed
+    // The config gives a secret of this name another source (`{ name: 'K', from: 'K_CI' }`): pushing the
+    // key under its own name would overwrite the value CI uses.
+    if (scopes.some((s) => s.secrets.some((x) => x.name === key))) return []
+    return [{ key, name: key }]
   })
 }
 

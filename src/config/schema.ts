@@ -261,8 +261,16 @@ export const configSchema = z
                 rename: z.record(z.string(), z.string()).optional(),
                 /** Static local-only lines (`ENVIRONMENT: 'dev'`); never pushed. */
                 vars: z.record(z.string(), z.string()).optional(),
+                /** Write the base64-decoded value of this `.env` key as the file (a binary or JSON secret file). */
+                base64: z.string().min(1).optional(),
+                /** `properties` (java.util.Properties escapes) or `dotenv`; default by extension (`.properties`). */
+                format: z.enum(['dotenv', 'properties']).optional(),
               })
-              .strict(),
+              .strict()
+              .superRefine((o, ctx) => {
+                if (o.base64 && (o.pick || o.rename || o.vars || o.format))
+                  ctx.addIssue({ code: 'custom', message: '`base64` takes no pick, rename, vars or format' })
+              }),
           )
           .optional(),
         /** Per Worker target: secret names, or `{ name, optional: true }` for one whose absence is only a warning. */
@@ -644,6 +652,8 @@ export const configSchema = z
         fastlaneDir: z.string().optional(),
         notes: z.object({ maxLength: z.number().int().positive().optional() }).strict().optional(),
         preflight: z.array(z.string()).optional(),
+        /** kit commands (`env sync app-env.properties`) run before a mobile release builds; their files must be gitignored. */
+        before: z.array(z.string()).optional(),
         ios: z
           .object({
             bundleIds: z.array(z.string()).min(1),

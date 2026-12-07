@@ -14,6 +14,7 @@ export default defineCommand({
         'Also check each deployed Worker has every env.workerSecrets name (wrangler secret list); name targets after it, else all',
     },
     env: { type: 'string', description: 'With --workers: the wrangler environment (--env)' },
+    'worker-env': { type: 'string', description: 'With --workers: alias of --env' },
   },
   remote: (ctx) => !!ctx.args.workers,
   examples:
@@ -37,7 +38,15 @@ export default defineCommand({
         '--schema-only stays offline',
         ExitCode.usage,
       )
-    if (!ctx.args.workers && (ctx.args.env || ctx.positionals.length))
+    const given = [ctx.args.env, ctx.args['worker-env']].filter((v): v is string => !!v)
+    if (new Set(given).size > 1)
+      throw new KitError(
+        '--env and --worker-env differ',
+        '--worker-env is an alias of --env: give one',
+        ExitCode.usage,
+      )
+    const wranglerEnv = given[0]
+    if (!ctx.args.workers && (wranglerEnv || ctx.positionals.length))
       throw new KitError(
         'Worker targets and --env need --workers',
         'kit env check --workers [targets…]',
@@ -57,7 +66,7 @@ export default defineCommand({
     const workers = ctx.args.workers
       ? await (
           await import('../../lib/env/workers-check')
-        ).checkWorkerSecrets(ctx, root, config, workerTargets, ctx.args.env)
+        ).checkWorkerSecrets(ctx, root, config, workerTargets, wranglerEnv)
       : undefined
     const workersOk = !workers || Object.values(workers).every((w) => w.status === 'ok')
     const ok =
@@ -88,7 +97,7 @@ export default defineCommand({
         if (w.status === 'missing')
           ctx.log.error(
             `Worker secrets missing on ${target}: ${w.missing.join(', ')}`,
-            `kit env push --target ${target}`,
+            `kit env push --target ${target}${wranglerEnv ? ` --worker-env ${wranglerEnv}` : ''}`,
           )
         else if (w.status === 'error')
           ctx.log.error(

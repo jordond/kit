@@ -19,7 +19,7 @@ import { appFastlaneDir, runLane } from '../fastlane'
 import { currentBranch, dirtyFiles, push, tag } from '../git'
 import { emitJson, withStdoutOnStderr } from '../log'
 import { moduleKind, moduleYaml, releaseAndroidModule, requireModule } from '../module'
-import { ProcError, runLines } from '../proc'
+import { kitArgv, ProcError, runLines } from '../proc'
 import { confirm, text } from '../prompt'
 import { secretFile } from '../secrets'
 import { commandStep, runSteps, type Step, type StepResult, stepTimings, summarize } from '../steps'
@@ -65,6 +65,8 @@ export interface MobileOptions {
   listing?: boolean
   /** `--skip` values: preflight skipFlags. */
   skip: string[]
+  /** Run `release.before`; `releaseBoth` turns it off for the second platform. Default true. */
+  before?: boolean
 }
 
 export interface MobileResult {
@@ -271,7 +273,7 @@ export async function releaseBoth(
       platform,
       build: platform === 'android' ? code : build,
       // Android-only flags: the iOS half ignores them.
-      ...(platform === 'ios' ? { rollout: undefined, draft: undefined } : {}),
+      ...(platform === 'ios' ? { rollout: undefined, draft: undefined, before: false } : {}),
     })
     if (!prepared.ok) {
       releases.push(prepared.doc)
@@ -407,6 +409,15 @@ async function prepareMobile(
     (p) => !p.platforms || p.platforms.includes(platform),
   )
   const pre: Step[] = []
+  // `release.before`: kit commands (`env sync …`) that make the files the build reads, ahead of every check.
+  const before = opts.before === false ? [] : (config.release?.before ?? [])
+  for (const entry of before) {
+    const argv = entry.trim().split(/\s+/).filter(Boolean)
+    if (!argv.length) continue
+    pre.push(
+      commandStep(`kit ${argv.join(' ')}`, kitArgv(...argv, ...(flags.yes ? ['--yes'] : [])), { cwd: root }),
+    )
+  }
   for (const p of preflights) {
     if (p.skipFlag && opts.skip.includes(p.skipFlag)) {
       ctx.log.warn(`skipped preflight: ${p.title} (--skip ${p.skipFlag})`)
@@ -456,6 +467,19 @@ async function prepareMobile(
       const code = summarize('preflight', results, started, `Pass --build/--code to skip the store lookup`)
       process.exitCode = code === 130 ? 130 : ExitCode.precondition
       return { ok: false, doc: { platform, track, ok: false, stage: 'preflight', results, ms: elapsed() } }
+    }
+  }
+  if (before.length) {
+    try {
+      await checkClean(root)
+    } catch (e) {
+      if (e instanceof KitError)
+        throw new KitError(
+          e.message,
+          'A release.before step left uncommitted files: gitignore what it writes',
+          ExitCode.precondition,
+        )
+      throw e
     }
   }
   if (build === undefined) throw new KitError('No build number resolved')
