@@ -307,7 +307,7 @@ export async function resolveDevice(env: DeviceEnv, target: DeviceTarget, flag?:
 /** `--device` as an id (verbatim) or as the name of a simulator or AVD (through `bootDevice`). */
 async function resolveNamed(env: DeviceEnv, target: DeviceTarget, flag: string): Promise<string> {
   if (target === 'android') {
-    if ((await listAndroidDevices(env)).some((d) => d.id === flag)) return flag
+    // An AVD name is told from a serial by the AVD list alone: no `adb devices` round trip.
     const configured = env.config.devices?.android?.avds?.[flag] !== undefined
     const avds = configured ? [] : await listAvds(env).catch((): string[] => [])
     return configured || avds.includes(flag) ? await bootDevice(env, target, flag) : flag
