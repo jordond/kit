@@ -310,7 +310,10 @@ async function resolveNamed(env: DeviceEnv, target: DeviceTarget, flag: string):
     // An AVD name is told from a serial by the AVD list alone: no `adb devices` round trip.
     const configured = env.config.devices?.android?.avds?.[flag] !== undefined
     const avds = configured ? [] : await listAvds(env).catch((): string[] => [])
-    return configured || avds.includes(flag) ? await bootDevice(env, target, flag) : flag
+    if (!configured && !avds.includes(flag)) return flag
+    const serial = await bootDevice(env, target, flag)
+    // A dry run names no serial for an emulator it would boot or create; the placeholder stands in.
+    return env.flags.dryRun && serial === flag ? DEVICE_PLACEHOLDER : serial
   }
   // simctl exists on a Mac only; elsewhere the value can only be a physical device id.
   if (process.platform !== 'darwin') return flag

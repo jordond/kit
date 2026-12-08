@@ -448,6 +448,13 @@ describe('kit device statusbar (android)', () => {
     expect(argv().some((l) => l.startsWith('adb -s emulator-5554 shell'))).toBe(true)
   })
 
+  test('--device <AVD name> under --dry-run asks once and drives no adb serial named after the AVD', async () => {
+    const r = await run(['device', 'statusbar', 'android', '--device', 'Pixel_Test', '--yes', '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(r.stderr + r.stdout).not.toContain('-s Pixel_Test')
+    expect(argv().some((l) => l.startsWith('emulator -avd'))).toBe(false)
+  })
+
   test('--device <adb serial> is used as given without booting', async () => {
     writeFileSync(join(f.dir, '.up'), '')
     expect((await run(['device', 'statusbar', 'android', '--device', 'emulator-5554'])).code).toBe(0)

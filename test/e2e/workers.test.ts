@@ -1081,12 +1081,13 @@ ${body}
     fx.fail(
       'wrangler',
       1,
-      ' ⛅️ wrangler 4.0.0\n\n✘ [ERROR] no such table: no_such_table: SQLITE_ERROR\n\n🪵  Logs were written to "/x/wrangler.log"\n\n',
+      ' ⛅️ wrangler 4.0.0\n🌀 Executing on local database infra-db:\n🌀 To execute on your remote database, add a --remote flag.\n\x1b[31m✘ \x1b[41;31m[\x1b[41;97mERROR\x1b[41;31m]\x1b[0m \x1b[1mno such table: no_such_table: SQLITE_ERROR\x1b[0m\n\n🪵  Logs were written to "/x/wrangler.log"\n\n',
     )
     const r = await fx.kit(['bad'])
     expect(r.code).toBe(1)
     expect(r.stderr).toContain('wrangler d1 execute on infra-db failed (exit 1)')
     expect(r.stderr).toContain('› ✘ [ERROR] no such table: no_such_table: SQLITE_ERROR')
+    expect(r.stderr).not.toContain('› 🌀')
     command('kvbad', `    await kvDelete(ctx, 'k', ${KV})`)
     fx.fail(
       'wrangler',

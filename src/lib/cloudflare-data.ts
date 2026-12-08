@@ -44,7 +44,8 @@ function parseObject(text: string): Record<string, unknown> | undefined {
 
 /** The lines of wrangler's error output worth showing: its `[ERROR]` blocks, else the last three lines. */
 function tailLines(text: string): string {
-  const lines = text
+  // Wrangler colours `[ERROR]` piece by piece, so the codes go before anything is matched.
+  const lines = Bun.stripANSI(text)
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
     .filter((l) => !l.includes('Logs were written to'))
