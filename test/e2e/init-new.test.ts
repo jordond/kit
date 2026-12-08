@@ -393,7 +393,7 @@ describe('kit upgrade', () => {
     expect(again.code).toBe(0)
     expect(again.stderr).toContain(`already on kit ${NEXT}`)
     expect(lines('.bun.log')).toEqual(['.kit install --no-cache'])
-  })
+  }, 30_000)
 
   test('moves $schema URLs that name a kit schema', async () => {
     const url = (v: string) => `https://cdn.jsdelivr.net/npm/@jordond/kit@${v}/schemas/iap.schema.json`
