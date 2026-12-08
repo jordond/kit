@@ -367,6 +367,19 @@ describe('kit shots beside kit shots export', () => {
     expect(maestroCalls()).toEqual([])
   })
 
+  test('`kit shots ios --device <simulator name> --dry-run` plans on that simulator, not a physical device', async () => {
+    setup(['xcrun'])
+    f.script('xcrun', `case "$*" in "simctl list devices -j") echo '${SIMS}' ;; esac`)
+    const r = await f.kit(['shots', 'ios', '--device', 'iPhone 17', '--no-fixture', '--dry-run', '--json'], {
+      env: env(),
+    })
+    if (process.platform !== 'darwin') return
+    expect(r.stderr).not.toContain('physical device')
+    expect(r.code).toBe(0)
+    const doc = JSON.parse(r.stdout)
+    expect(doc.plan.some((c: string[]) => c.join(' ').includes('--device UDID-PHONE'))).toBe(true)
+  })
+
   test('`kit shots android --dry-run` plans the suite, and a bad target is still the shots usage error', async () => {
     setup()
     const ok = await f.kit(['shots', 'android', '--no-fixture', '--dry-run', '--json'], { env: env() })

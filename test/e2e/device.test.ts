@@ -441,6 +441,19 @@ describe('kit device statusbar (android)', () => {
     expect(argv().some((l) => l.includes('am broadcast'))).toBe(false)
   })
 
+  test('--device <AVD name> boots it and drives its serial', async () => {
+    const r = await run(['device', 'statusbar', 'android', '--device', 'Pixel_Test', '--yes'])
+    expect(r.code).toBe(0)
+    expect(argv().some((l) => l.startsWith('emulator -avd Pixel_Test'))).toBe(true)
+    expect(argv().some((l) => l.startsWith('adb -s emulator-5554 shell'))).toBe(true)
+  })
+
+  test('--device <adb serial> is used as given without booting', async () => {
+    writeFileSync(join(f.dir, '.up'), '')
+    expect((await run(['device', 'statusbar', 'android', '--device', 'emulator-5554'])).code).toBe(0)
+    expect(argv().some((l) => l.startsWith('emulator -avd'))).toBe(false)
+  })
+
   test('with no device running it fails with exit 4 and points at boot', async () => {
     const r = await run(['device', 'statusbar', 'android'])
     expect(r.code).toBe(4)
@@ -541,6 +554,44 @@ exit 0`,
     expect(JSON.parse(r.stdout)).toEqual({ target: 'ios', id: 'UDID-PHONE', booted: true })
     expect(argv()).toContain('xcrun simctl boot UDID-PHONE')
     expect(argv()).toContain('xcrun simctl bootstatus UDID-PHONE -b')
+  })
+
+  test('statusbar ios --device <simulator name> boots it and pins its UDID', async () => {
+    expect((await run(['device', 'statusbar', 'ios', '--device', 'iPhone 17 Pro', '--yes'])).code).toBe(0)
+    expect(argv()).toContain('xcrun simctl boot UDID-PHONE')
+    expect(argv().some((l) => l.startsWith('xcrun simctl status_bar UDID-PHONE override'))).toBe(true)
+  })
+
+  test('--device <name in devices.ios.simulators> that is missing plans a create of its type', async () => {
+    writeFileSync(
+      join(f.dir, 'kit.config.ts'),
+      `export default { name: 'Devices', gradle: { root: '.' }, devices: { ios: { simulators: { 'pvcr-iphone': 'iPhone 17 Pro Max' } } } }\n`,
+    )
+    writeFileSync(
+      join(f.dir, '.runtimes.json'),
+      JSON.stringify({
+        runtimes: [
+          {
+            identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-1',
+            version: '26.1',
+            platform: 'iOS',
+            isAvailable: true,
+            supportedDeviceTypes: [{ identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max' }],
+          },
+        ],
+      }),
+    )
+    const r = await run(['device', 'statusbar', 'ios', '--device', 'pvcr-iphone', '--yes', '--dry-run'])
+    expect(r.stderr + r.stdout).toContain('Create "pvcr-iphone" as iPhone 17 Pro Max')
+    expect(r.stderr).not.toContain('physical')
+    expect(argv().some((l) => l.includes('simctl create'))).toBe(false)
+  })
+
+  test('statusbar ios --device <UDID> is used as given without booting', async () => {
+    writeFileSync(join(f.dir, '.up'), '')
+    expect((await run(['device', 'statusbar', 'ios', '--device', 'UDID-PHONE'])).code).toBe(0)
+    expect(argv().some((l) => l.startsWith('xcrun simctl boot'))).toBe(false)
+    expect(argv().some((l) => l.startsWith('xcrun simctl status_bar UDID-PHONE override'))).toBe(true)
   })
 
   test('statusbar ios pins and clears on the booted simulator', async () => {

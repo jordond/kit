@@ -171,7 +171,7 @@ export interface SuiteRun {
 }
 
 /**
- * The device every step lands on: `--device`, a running one, else the one `maestro.devices.<target>`
+ * The device every step lands on: `--device` (a simulator or AVD name boots, an id is used as given), a running one, else the one `maestro.devices.<target>`
  * names (booted), else kit's pick. A dry run boots nothing and shows a placeholder.
  */
 async function suiteDevice(
@@ -180,7 +180,7 @@ async function suiteDevice(
   flag: string | undefined,
   suite: Suite,
 ): Promise<string> {
-  if (flag) return flag
+  if (flag) return await resolveDevice(env, target, flag)
   // The suite's own device is the one it needs (a foldable), running or not.
   if (suite.device) return env.flags.dryRun ? suite.device : await bootDevice(env, target, suite.device)
   const named = env.config.maestro?.devices?.[target]

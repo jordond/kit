@@ -282,19 +282,45 @@ export async function listAllDevices(
 
 // ---- resolve ----------------------------------------------------------------------------------
 
+/** Stands in for the device in a dry-run plan when none is running (a dry run boots nothing). */
+export const DEVICE_PLACEHOLDER = '<device>'
+
 /**
- * The device to drive: `--device` verbatim, a lone running one silently, a picker when several are
+ * The device to drive: `--device`, a lone running one silently, a picker when several are
  * up, and when none is, an offer to boot (or first create) the newest, largest phone or iPad.
  * `--yes` answers every question the way an unattended run needs: the preferred one of several,
  * and boot without asking. Under `--dry-run` nothing boots; the id names what would.
+ *
+ * `--device` is a simulator UDID, an adb serial or a physical device id, used as given, or the name
+ * of an existing simulator or AVD, or one named in `devices.ios.simulators` / `devices.android.avds`
+ * (created first when missing), which boots (when it is not up) and resolves to its UDID or serial.
  */
 export async function resolveDevice(env: DeviceEnv, target: DeviceTarget, flag?: string): Promise<string> {
-  if (flag !== undefined && flag !== '') return flag
+  if (flag !== undefined && flag !== '') return await resolveNamed(env, target, flag)
   const devices = await listDevices(env, target)
   if (devices.length === 0) return await bootDevice(env, target)
   const id = await runningDevice(env, target, devices)
   if (id.startsWith('emulator-')) noteEmulatorArgsNotApplied(env)
   return id
+}
+
+/** `--device` as an id (verbatim) or as the name of a simulator or AVD (through `bootDevice`). */
+async function resolveNamed(env: DeviceEnv, target: DeviceTarget, flag: string): Promise<string> {
+  if (target === 'android') {
+    if ((await listAndroidDevices(env)).some((d) => d.id === flag)) return flag
+    const configured = env.config.devices?.android?.avds?.[flag] !== undefined
+    const avds = configured ? [] : await listAvds(env).catch((): string[] => [])
+    return configured || avds.includes(flag) ? await bootDevice(env, target, flag) : flag
+  }
+  // simctl exists on a Mac only; elsewhere the value can only be a physical device id.
+  if (process.platform !== 'darwin') return flag
+  const sims = await listSimulators()
+  if (sims.some((sim) => sim.udid === flag)) return flag
+  const configured = env.config.devices?.ios?.simulators?.[flag] !== undefined
+  if (!configured && !sims.some((sim) => sim.name === flag)) return flag
+  const id = await bootDevice(env, target, flag)
+  // A dry run names no UDID for a simulator it would create; the placeholder still reads as a simulator.
+  return env.flags.dryRun && !sims.some((sim) => sim.udid === id) ? DEVICE_PLACEHOLDER : id
 }
 
 async function runningDevice(env: DeviceEnv, target: DeviceTarget, devices: DeviceOption[]): Promise<string> {

@@ -20,7 +20,7 @@ kit app clear android           # wipe the app's data, keep it installed
 `kit app` and `kit device` take a platform: `ios`, `android`, and for devices `ipad` (the iOS app on an
 iPad simulator). kit owns the device lifecycle with `simctl`, `adb`, `emulator` and `avdmanager`.
 
-**Which device.** `--device <id>` is used as given (a simulator UDID or an adb serial). Without it: the
+**Which device.** `--device <id>` is used as given (a simulator UDID, an adb serial or a physical device's id). `--device <name>` for an existing simulator or AVD, or one named in `devices.ios.simulators` / `devices.android.avds` (created first when missing), boots it when it is not up (after the usual confirm, `--yes` or `--dry-run`) and drives its UDID or serial, in `kit shots`, `kit qa`, `kit app` and `kit fixture` as in `kit device boot`. Without it: the
 one running device; with several up, a picker (`--yes` takes the newest, largest iPhone or iPad, and an
 emulator over a cabled phone); with none, kit offers to boot one, creating it first when needed. Without
 a terminal that question needs `--yes`. `uninstall`, `clear` and `statusbar` never boot a device.
