@@ -17,14 +17,20 @@ export const log = {
 
 export type Logger = typeof log
 
-/** Write exactly one JSON document to stdout. */
-let emitted = false
+/**
+ * Whether a document was written lives on `globalThis`, not in a module variable: the CLI and a repo
+ * command's `import '@jordond/kit'` can load this file as two copies (the built package bundles
+ * cli.js and index.js as separate entries), and both must see one flag.
+ */
+const EMITTED = Symbol.for('kit.jsonEmitted')
+const slot = globalThis as { [EMITTED]?: boolean }
 
 /** Whether a JSON document was already written this run. */
-export const jsonEmitted = (): boolean => emitted
+export const jsonEmitted = (): boolean => slot[EMITTED] === true
 
+/** Write exactly one JSON document to stdout. */
 export function emitJson(value: unknown): void {
-  emitted = true
+  slot[EMITTED] = true
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
 }
 

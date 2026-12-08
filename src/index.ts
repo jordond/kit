@@ -7,6 +7,7 @@ import type { DeviceTarget } from './lib/devices'
 import type { ScreenRecording } from './lib/devices/record'
 import type { WorkerCheck } from './lib/env/workers-check'
 import type { AppFileChanges } from './lib/fixtures/files'
+import { emitJson as logEmitJson, jsonEmitted, log } from './lib/log'
 
 export type { BuiltinOptions, Flags, Group, KitCommand, KitContext, RemoteCheck } from './cli/command'
 export { defineCommand, requireProject } from './cli/command'
@@ -40,6 +41,20 @@ export { readWranglerConfig } from './lib/worker'
 export type { DeviceTarget, KvOptions }
 
 /**
+ * Write the one JSON document of a `--json` run to stdout. A run has exactly one: call this once.
+ * To fail, call it, then throw a `KitError` (or set `process.exitCode`): kit sees the document is
+ * written and adds none of its own `{ ok: false, ... }`. A second call in the same run writes
+ * nothing and warns on stderr.
+ */
+export function emitJson(value: unknown): void {
+  if (jsonEmitted()) {
+    log.warn('emitJson called twice in one run: the second document was not written')
+    return
+  }
+  logEmitJson(value)
+}
+
+/**
  * Pin the Cloudflare account (`cloudflare.accountId`) for every child kit starts afterwards and
  * return its id; undefined when none is configured (or `'from-env'` names none). A command marked
  * `remote` is pinned already; call this from a command that is not, before it runs wrangler or
@@ -64,6 +79,34 @@ export async function d1Query<T = Record<string, unknown>>(
   opts: D1QueryOptions = {},
 ): Promise<T[]> {
   return (await import('./lib/cloudflare-data')).d1Query<T>(ctx, sql, opts)
+}
+
+/** Every key of a KV namespace (or those under `prefix`), with expiration and metadata. Never prompts. */
+export async function kvList(
+  ctx: StoreCtx,
+  opts: KvOptions & { prefix?: string },
+): Promise<{ name: string; expiration?: number; metadata?: unknown }[]> {
+  return (await import('./lib/cloudflare-data')).kvList(ctx, opts)
+}
+
+/**
+ * Delete a KV key; a key that is not there is not an error. Never prompts; under `--dry-run` it logs
+ * the key and the target and deletes nothing.
+ */
+export async function kvDelete(ctx: StoreCtx, key: string, opts: KvOptions): Promise<void> {
+  return (await import('./lib/cloudflare-data')).kvDelete(ctx, key, opts)
+}
+
+/**
+ * Run a SQL file (from the repo root) on a `cloudflare.d1` database. Always a write: confirm a
+ * remote run first; under `--dry-run` it logs the database and file and runs nothing. A missing file exits 2.
+ */
+export async function d1Execute(
+  ctx: StoreCtx,
+  file: string,
+  opts: { db?: string; remote?: boolean; env?: string } = {},
+): Promise<void> {
+  return (await import('./lib/cloudflare-data')).d1Execute(ctx, file, opts)
 }
 
 /** The value of a KV key on a worker target's binding, or undefined when it is not there. Never prompts. */

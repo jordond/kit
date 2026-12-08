@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
 import type { KitContext } from '../cli/command'
 import { requireProject } from '../cli/command'
 import type { KitConfig } from '../config/schema'
@@ -219,17 +221,93 @@ export async function kvGet(
   opts: KvOptions,
 ): Promise<{ value: string; metadata?: unknown } | undefined> {
   requireKey(key)
-  const listed = await kv(ctx, opts, 'list', [], [`--prefix=${key}`])
+  const entry = (await kvList(ctx, { ...opts, prefix: key })).find((e) => e.name === key)
+  if (!entry) return undefined
+  const got = await kv(ctx, opts, 'get', [key])
+  return { value: got.stdout, ...(entry.metadata === undefined ? {} : { metadata: entry.metadata }) }
+}
+
+/** One key of a `kvList`. */
+export interface KvKey {
+  name: string
+  /** Unix seconds, when the key expires. */
+  expiration?: number
+  metadata?: unknown
+}
+
+/**
+ * Every key of the namespace, or of those that start with `prefix`. Wrangler follows the list's
+ * cursor to the end (local and remote alike) and prints the whole of it: there is no limit and no
+ * page to ask for, so a large namespace is slow and held in memory. Pass a `prefix` to bound it.
+ */
+export async function kvList(ctx: StoreCtx, opts: KvOptions & { prefix?: string }): Promise<KvKey[]> {
+  const listed = await kv(ctx, opts, 'list', [], opts.prefix ? [`--prefix=${opts.prefix}`] : [])
   const entries = parseArray(listed.stdout)
   if (!entries) {
     throw new KitError(`wrangler kv key list on ${opts.binding} printed no JSON`, undefined, ExitCode.failed)
   }
-  const entry = entries.find((e) => (e as { name?: unknown } | null)?.name === key) as
-    | { metadata?: unknown }
-    | undefined
-  if (!entry) return undefined
-  const got = await kv(ctx, opts, 'get', [key])
-  return { value: got.stdout, ...(entry.metadata === undefined ? {} : { metadata: entry.metadata }) }
+  return entries.filter((e): e is KvKey => typeof (e as { name?: unknown } | null)?.name === 'string')
+}
+
+/**
+ * Delete `key`. Wrangler asks nothing, and a key that is not there is not an error (local prints the
+ * same lines and exits 0; the deployed API's delete is idempotent), so this resolves either way: a
+ * caller that must tell the two apart checks `kvGet` first. Under `--dry-run` it logs the key and
+ * the target and deletes nothing.
+ */
+export async function kvDelete(ctx: StoreCtx, key: string, opts: KvOptions): Promise<void> {
+  requireKey(key)
+  if (ctx.flags.dryRun) {
+    ctx.log.step(
+      `dry run: would delete KV key ${JSON.stringify(key)} on ${opts.target}/${opts.binding} (${opts.remote ? 'remote' : 'local'})`,
+    )
+    return
+  }
+  await kv(ctx, opts, 'delete', [key])
+}
+
+/**
+ * Run the SQL in `file` (a path from the repo root, or absolute) on a `cloudflare.d1` database. It
+ * is always a write: under `--dry-run` it logs the database and the file and runs nothing. A missing
+ * file exits 2. A deployed run passes `--yes`, so wrangler never stops to ask "Ok to proceed?".
+ * The caller confirms a remote run first (`confirmTyped`).
+ */
+export async function d1Execute(
+  ctx: StoreCtx,
+  file: string,
+  opts: { db?: string; remote?: boolean; env?: string } = {},
+): Promise<void> {
+  const { root, config } = requireProject(ctx)
+  const db = resolveD1(config, opts.db)
+  const remote = opts.remote ?? false
+  const path = resolve(root, file)
+  if (!existsSync(path)) {
+    throw new KitError(`SQL file not found: ${relative(root, path) || path}`, undefined, ExitCode.usage)
+  }
+  if (ctx.flags.dryRun) {
+    ctx.log.step(
+      `dry run: would run ${relative(root, path) || path} on ${db.name} (${remote ? 'remote' : 'local'})`,
+    )
+    return
+  }
+  await ensureWrangler(ctx, root, config, [db.target])
+  pin(root, config, remote, 'd1Execute')
+  const w = wrangler(
+    root,
+    config,
+    db.target,
+    ...d1Args(db, { kind: 'exec', remote, file: path }),
+    ...(remote ? ['--yes'] : []),
+    ...(opts.env ? [`--env=${opts.env}`] : []),
+  )
+  const r = await runPiped(w.cmd, { cwd: w.cwd })
+  if (r.code !== 0) {
+    throw new KitError(
+      `wrangler d1 execute on ${db.name} failed (exit ${r.code})`,
+      failure(r.stderr, r.stdout) || undefined,
+      ExitCode.failed,
+    )
+  }
 }
 
 /**

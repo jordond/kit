@@ -112,7 +112,9 @@ An override that handles only some invocations runs the built-in for the rest: a
 | `pinCloudflareAccount(ctx)`                                | Pins `cloudflare.accountId` for every child kit starts afterwards and returns the id (undefined when none)                                                                       |
 | `childEnv(env?)`                                           | The environment a child gets: `process.env`, the pinned account, `kit` on `PATH`, then `env`. Pass it to a raw `Bun.spawn`                                                       |
 | `d1Query(ctx, sql, { db, remote, statement, env, write })` | The rows of one statement on a `cloudflare.d1` database; see [D1 and KV](#d1-and-kv)                                                                                             |
-| `kvGet`, `kvPut`                                           | Read or write one key of a worker target's KV binding; see [D1 and KV](#d1-and-kv)                                                                                               |
+| `kvGet`, `kvPut`, `kvDelete`, `kvList`                     | Read, write, delete or list keys of a worker target's KV binding; see [D1 and KV](#d1-and-kv)                                                                                    |
+| `d1Execute(ctx, file, { db, remote, env })`                | Runs a SQL file on a `cloudflare.d1` database; always a write; see [D1 and KV](#d1-and-kv)                                                                                       |
+| `emitJson(value)`                                          | Writes the one `--json` document of a repo command; see [Your own `--json` document](#your-own---json-document)                                                                  |
 | `startScreenRecording(ctx, target, device, file)`          | Records an emulator or simulator at native size into `file`; `{ file, stop(), cancel() }`. `recordingExt(target)` is `mp4` or `mov`; `file` may end `.webm` on an older emulator |
 | `run`, `runQuiet`, `runLines`, `runSteps`…                 | Children with inherited, merged or line-by-line output; step trees                                                                                                               |
 
@@ -146,6 +148,23 @@ await runOrThrow(kitArgv('shots', 'pages', page, '--out', tmp, '--quiet'), { cwd
 
 Run it from the repo root. The child loads `.env` and the config itself. With `--json`, stdout is exactly
 one document, so `JSON.parse(stdout)` the whole of it.
+
+### Your own `--json` document
+
+Under `--json` a repo command that throws gets kit's `{ "ok": false, "error": … }` document, unless a
+document was already written. A command with its own result (a findings array) writes it with
+`emitJson(value)` and fails by throwing a `KitError` (or setting `process.exitCode`) after it; kit then
+adds nothing, so stdout stays one document and the exit code is the error's.
+
+```ts
+import { emitJson, ExitCode, KitError } from '@jordond/kit'
+
+emitJson({ findings })
+if (findings.length) throw new KitError(`${findings.length} findings`, undefined, ExitCode.failed)
+```
+
+A run has one document. A second `emitJson` call writes nothing and prints a warning on stderr. A
+document written with `console.log` is not known to kit, so use `emitJson` for it.
 
 ### Confirming a production write
 
@@ -199,7 +218,7 @@ first. A CI step that runs a `remote` kit command no longer needs its own hardco
 
 ## D1 and KV
 
-`d1Query`, `kvGet` and `kvPut` run wrangler from the owning worker target's directory with the account
+`d1Query`, `d1Execute`, `kvGet`, `kvPut`, `kvDelete` and `kvList` run wrangler from the owning worker target's directory with the account
 pinned (`kit` installs a missing wrangler first). They never prompt: a command that writes to a deployed
 store confirms first (`confirmTyped`). Pass `remote: true` for the deployed store; the default is the
 local one. `env` is a wrangler environment (`--env`), for a binding declared only under `env.<name>`.
@@ -209,7 +228,8 @@ its output), redacted; a value passed to `kvPut` is registered for redaction fir
 - **Account.** With `remote: true` the call takes the strict pin a `remote` command gets, whether or not
   the calling command is marked `remote`: with `cloudflare.accountId: 'from-env'` it exits 3 unless
   `CLOUDFLARE_ACCOUNT_ID` names one account, so the shell's ambient account never reaches wrangler.
-- **`--dry-run`.** `kvPut` logs the key and the target (never the value) and writes nothing. `d1Query`
+- **`--dry-run`.** `kvPut` and `kvDelete` log the key and the target (never the value) and change
+  nothing; `d1Execute` is always a write, so it logs the database and the file and runs nothing. `d1Query`
   runs as a read unless you pass `write: true`; with `write: true` it logs the database (the SQL only
   with `--verbose`), returns `[]` and runs nothing. A write that omits `write: true` is not dry-run safe.
 - **Leading dashes.** SQL goes as `--command=<sql>` and the prefix as `--prefix=<key>`, so SQL like
@@ -218,6 +238,15 @@ its output), redacted; a value passed to `kvPut` is registered for redaction fir
 - **Cost.** `kvGet` lists `--prefix=<key>` to tell a missing key from a present one: a local `get`
   prints `Value not found` and exits 0, and a remote one fails with a 404 that a missing namespace shares.
   The listing walks every key that starts with `key`, so keep keys specific.
+- **`kvList` has no limit.** Wrangler follows the list cursor to the end, local and remote, and prints
+  every matching key as one array (1000 keys per request, but all requests). A large namespace is slow
+  and held in memory: pass `prefix`.
+- **`kvDelete` and an absent key.** Wrangler's delete asks nothing and does not tell a present key from
+  an absent one: local prints the same lines and exits 0, and the deployed API's delete is idempotent.
+  So deleting an absent key resolves. Check with `kvGet` first when the difference matters.
+- **`d1Execute`.** `file` is resolved against the repo root and must exist (exit 2 otherwise). Wrangler
+  asks "Ok to proceed?" before a deployed file run; `remote: true` passes `--yes` so it never stops.
+  Confirm a remote run with `confirmTyped` first. No retry: a failure throws a `KitError` (exit 1).
 
 ```ts
 import { confirmTyped, d1Query, defineCommand, kvGet, kvPut } from '@jordond/kit'
@@ -253,6 +282,9 @@ export default defineCommand({
 | `d1Query(ctx, sql, { db, remote, statement, env, write })` | The rows of statement `statement` (default the first). Several statements in `sql` give several results |
 | `kvGet(ctx, key, { target, binding, remote })`             | `{ value, metadata? }`, or undefined when the key is absent. `value` is exactly what wrangler prints    |
 | `kvPut(ctx, key, value, { …, metadata })`                  | Nothing. `metadata` is JSON-encoded                                                                     |
+| `kvDelete(ctx, key, { … })`                                | Nothing, whether or not the key was there                                                               |
+| `kvList(ctx, { …, prefix })`                               | `{ name, expiration?, metadata? }[]`, every key (see the limit above)                                   |
+| `d1Execute(ctx, file, { db, remote, env })`                | Nothing. Runs the SQL file; always a write                                                              |
 
 A value travels as one argv element, so keep it small; for a large one run `wrangler kv key put --path`
 yourself. `readWranglerConfig(dir)` reads a worker's bindings (`kv_namespaces`, `d1_databases`)

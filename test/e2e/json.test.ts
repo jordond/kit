@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Fixture, fixture } from '../helpers/fixture'
 
@@ -93,5 +93,55 @@ describe('setup commands', () => {
     for (const cmd of ['gradle', 'wrangler']) {
       expect((await fx.kit([cmd, '--help'])).stdout).toContain('no --json')
     }
+  })
+})
+
+describe('a repo command that writes its own document', () => {
+  const put = (name: string, body: string) => {
+    mkdirSync(join(fx.dir, '.kit/commands'), { recursive: true })
+    writeFileSync(
+      join(fx.dir, `.kit/commands/${name}.ts`),
+      `import { defineCommand, emitJson, KitError } from '@jordond/kit'
+export default defineCommand({
+  description: 'Own document',
+  run() {
+${body}
+  },
+})
+`,
+    )
+  }
+  const start = () => {
+    fx = fixture('bun-workers', [])
+    symlinkSync(join(import.meta.dir, '../../node_modules/zod'), join(fx.dir, 'node_modules/zod'))
+  }
+
+  test('emitJson then a KitError: one document, the error exit code, no kit { ok: false }', async () => {
+    start()
+    put(
+      'audit',
+      "    emitJson({ findings: [{ id: 'a' }] })\n    throw new KitError('1 finding', undefined, 3)",
+    )
+    const r = await fx.kit(['audit', '--json'])
+    expect(r.code).toBe(3)
+    expect(one(r.stdout)).toEqual({ findings: [{ id: 'a' }] })
+    expect(r.stderr).toContain('1 finding')
+  })
+
+  test('without emitJson kit still adds its { ok: false } document', async () => {
+    start()
+    put('audit', "    throw new KitError('1 finding', undefined, 3)")
+    const r = await fx.kit(['audit', '--json'])
+    expect(r.code).toBe(3)
+    expect(one(r.stdout)).toMatchObject({ ok: false })
+  })
+
+  test('a second emitJson writes nothing and warns on stderr', async () => {
+    start()
+    put('twice', '    emitJson({ n: 1 })\n    emitJson({ n: 2 })')
+    const r = await fx.kit(['twice', '--json'])
+    expect(r.code).toBe(0)
+    expect(one(r.stdout)).toEqual({ n: 1 })
+    expect(r.stderr).toContain('emitJson called twice')
   })
 })

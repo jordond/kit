@@ -76,6 +76,7 @@ case "$*" in
   "versions list"*) cat "${fx.dir}/.versions.json" 2>/dev/null || echo '[]'; exit 0 ;;
   *"SELECT 1 AS n"*) echo ' wrangler banner'; echo '[{"results":[{"n":1}],"success":true},{"results":[{"n":2}],"success":true}]'; exit 0 ;;
   "kv key list --binding KV --prefix=a --local") echo '[{"name":"a","metadata":{"v":1}},{"name":"ab"}]'; exit 0 ;;
+  "kv key list --binding KV --local") echo '[{"name":"a","expiration":1900000000},{"name":"b","metadata":{"v":2}}]'; exit 0 ;;
   "kv key list"*) echo '[{"name":"zzz"}]'; exit 0 ;;
   "kv key get a --binding KV --local") printf 'value-a'; exit 0 ;;
   *sqlite_master*) cat "${fx.dir}/.tables.json" 2>/dev/null || echo '[{"results":[],"success":true}]'; exit 0 ;;
@@ -940,7 +941,7 @@ describe('d1Query, kvGet and kvPut from a repo command', () => {
     mkdirSync(join(fx.dir, '.kit/commands'), { recursive: true })
     writeFileSync(
       join(fx.dir, `.kit/commands/${name}.ts`),
-      `import { d1Query, defineCommand, kvGet, kvPut } from '@jordond/kit'
+      `import { d1Execute, d1Query, defineCommand, kvDelete, kvGet, kvList, kvPut } from '@jordond/kit'
 export default defineCommand({
   description: 'Stores',
   async run(ctx) {
@@ -997,6 +998,67 @@ ${body}
     expect(put).toStartWith('./apps/edge wrangler kv key put k --binding KV --path=')
     expect(put).not.toContain('--flag value')
     expect(summary()).toHaveLength(2)
+  })
+
+  test('kvList, kvDelete and d1Execute run wrangler from the target with the account pinned', async () => {
+    command(
+      'more',
+      `    const all = await kvList(ctx, ${KV})
+    const some = await kvList(ctx, { ...${KV}, remote: true, prefix: 'p' })
+    await kvDelete(ctx, 'a', ${KV})
+    await kvDelete(ctx, 'gone', { ...${KV}, remote: true })
+    await d1Execute(ctx, 'apps/edge/seed.sql', { db: 'db' })
+    await d1Execute(ctx, 'apps/edge/seed.sql', { db: 'db', remote: true, env: 'staging' })
+    console.log(JSON.stringify({ all, some }))`,
+    )
+    const r = await fx.kit(['more'], { env: AMBIENT })
+    expect(r.stderr).toBe('')
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.stdout)).toEqual({
+      all: [
+        { name: 'a', expiration: 1900000000 },
+        { name: 'b', metadata: { v: 2 } },
+      ],
+      some: [{ name: 'zzz' }],
+    })
+    expect(summary()).toEqual([
+      './apps/edge wrangler kv key list --binding KV --local',
+      './apps/edge wrangler kv key list --binding KV --prefix=p --remote',
+      './apps/edge wrangler kv key delete a --binding KV --local',
+      './apps/edge wrangler kv key delete gone --binding KV --remote',
+      './apps/edge wrangler d1 execute infra-db --local --file <root>/apps/edge/seed.sql',
+      './apps/edge wrangler d1 execute infra-db --remote --file <root>/apps/edge/seed.sql --yes --env=staging',
+    ])
+    expect(accounts()).toEqual(Array(6).fill(EDGE_ID))
+  })
+
+  test('--dry-run: kvDelete and d1Execute log and run nothing; a missing SQL file exits 2', async () => {
+    command(
+      'dry2',
+      `    await kvDelete(ctx, 'a', { ...${KV}, remote: true })
+    await d1Execute(ctx, 'apps/edge/seed.sql', { db: 'db', remote: true })`,
+    )
+    const r = await fx.kit(['dry2', '--dry-run'], { env: AMBIENT })
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('would delete KV key "a" on edge/KV (remote)')
+    expect(r.stderr).toContain('would run apps/edge/seed.sql on infra-db (remote)')
+    expect(fx.calls()).toEqual([])
+    command('nofile', "    await d1Execute(ctx, 'nope.sql', { db: 'db' })")
+    const missing = await fx.kit(['nofile', '--dry-run'])
+    expect(missing.code).toBe(2)
+    expect(missing.stderr).toContain('SQL file not found: nope.sql')
+    expect(fx.calls()).toEqual([])
+  })
+
+  test('a key that starts with a dash is refused by kvDelete; a failing delete is a KitError', async () => {
+    command('baddel', `    await kvDelete(ctx, '-x', ${KV})`)
+    expect((await fx.kit(['baddel'])).code).toBe(2)
+    command('del', `    await kvDelete(ctx, 'k', ${KV})`)
+    fx.fail('wrangler', 1, '{ "error": { "text": "namespace not found" } }')
+    const r = await fx.kit(['del'])
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('wrangler kv key delete on KV failed (exit 1)')
+    expect(r.stderr).toContain('namespace not found')
   })
 
   test('--env reaches wrangler for D1 and KV', async () => {
