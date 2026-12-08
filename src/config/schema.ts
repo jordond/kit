@@ -356,8 +356,24 @@ export const configSchema = z
     /** The devices kit boots: `kit device boot`, and every command that boots through it. */
     devices: z
       .object({
+        ios: z
+          .object({
+            /**
+             * Simulator name to device type, used when kit creates a missing simulator of that name:
+             * `{ 'shots-iphone': 'iPhone 17 Pro Max' }`. The type is a `simctl list devicetypes` name
+             * or identifier. A simulator that already exists is used as it is.
+             */
+            simulators: z.record(z.string(), z.string().min(1)).optional(),
+          })
+          .strict()
+          .optional(),
         android: z
           .object({
+            /**
+             * AVD name to avdmanager device id (`pixel_9_pro_xl`), used when kit creates a missing AVD
+             * of that name. The system image stays the preferred Play image.
+             */
+            avds: z.record(z.string(), z.string().min(1)).optional(),
             /** Extra arguments for `emulator -avd <avd>` (`['-feature', '-HardwareDecoder']`); `KIT_EMULATOR_ARGS` adds this machine's. */
             emulatorArgs: z.array(z.string().min(1)).optional(),
           })

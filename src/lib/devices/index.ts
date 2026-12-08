@@ -9,7 +9,9 @@ import { exitOf, runPiped, spawnDetached } from '../proc'
 import { confirm, select } from '../prompt'
 import { EMULATOR_ARGS_SOURCES, emulatorArgs } from './emulator-args'
 import {
+  closeNames,
   type DeviceOption,
+  findDeviceType,
   isIpadName,
   latestLargestIpad,
   latestLargestIphone,
@@ -17,6 +19,7 @@ import {
   latestVersion,
   preferredAmong,
   preferredSystemImage,
+  runtimeSupporting,
   type SimFamily,
   type SystemImage,
   systemImagePackage,
@@ -475,9 +478,32 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
   let label: string
   let create: { device: string; image: SystemImage } | undefined
 
-  const pixelDevice = async (): Promise<string> => {
+  const deviceIds = async (): Promise<string[]> => {
     const { stdout } = await quietCapture([avdmanagerBin(env), 'list', 'device', '-c'])
-    const device = latestLargestPixel(stdout.split('\n').map((line) => line.trim()))
+    return stdout
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+  }
+  /** The `devices.android.avds` entry for a name: its device id, checked against avdmanager's list. */
+  const configuredDevice = async (avdName: string): Promise<string | undefined> => {
+    const want = env.config.devices?.android?.avds?.[avdName]
+    if (want === undefined) return undefined
+    const ids = await deviceIds()
+    if (!ids.includes(want)) {
+      const close = closeNames(want, ids)
+      throw new KitError(
+        `devices.android.avds["${avdName}"]: avdmanager has no device "${want}"`,
+        close.length
+          ? `Close device ids: ${close.join(', ')} (\`avdmanager list device -c\` lists all)`
+          : '`avdmanager list device -c` lists them',
+        ExitCode.config,
+      )
+    }
+    return want
+  }
+  const pixelDevice = async (): Promise<string> => {
+    const device = latestLargestPixel(await deviceIds())
     if (device === undefined) {
       throw new KitError(
         'avdmanager lists no Pixel device definition',
@@ -516,6 +542,13 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
         noteEmulatorArgsNotApplied(env)
         return serial
       }
+      const want = env.config.devices?.android?.avds?.[name]
+      const made = avdDeviceName(name)
+      if (want !== undefined && made !== undefined && made !== want) {
+        env.log.warn(
+          `AVD "${name}" is a ${made}, devices.android.avds asks for ${want}; using it as it is. To recreate it: avdmanager delete avd -n ${name}`,
+        )
+      }
       await confirmBoot(env, `Boot the ${label} emulator?`)
     } else {
       if (looksLikeDeviceId(name)) {
@@ -525,7 +558,7 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
           ExitCode.usage,
         )
       }
-      const device = await pixelDevice()
+      const device = (await configuredDevice(name)) ?? (await pixelDevice())
       const image = playImage()
       create = { device, image }
       await confirmBoot(
@@ -608,6 +641,7 @@ async function bootEmulator(env: DeviceEnv, name?: string): Promise<string> {
 
 interface SimctlRuntime {
   readonly identifier: string
+  readonly supportedDeviceTypes?: readonly { readonly identifier: string }[]
   readonly version: string
   readonly platform?: string
   readonly isAvailable: boolean
@@ -631,19 +665,80 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
   let label: string
   let create: { name: string; type: string; runtime: string } | undefined
 
-  const choice = async (): Promise<{ type: SimctlDeviceType; runtime: SimctlRuntime }> => {
+  const kind = family === 'ipad' ? 'iPad' : 'iPhone'
+  const iosRuntimes = async (): Promise<SimctlRuntime[]> => {
     const { runtimes } = await simctlJson<{ runtimes: SimctlRuntime[] }>('runtimes')
-    const runtime = latestVersion(
-      runtimes.filter((r) => r.isAvailable && (r.platform ?? 'iOS') === 'iOS' && /iOS/.test(r.identifier)),
+    return runtimes.filter(
+      (r) => r.isAvailable && (r.platform ?? 'iOS') === 'iOS' && /iOS/.test(r.identifier),
     )
+  }
+  const noRuntime = (): KitError =>
+    new KitError(
+      'No iOS simulator runtime installed',
+      'Xcode ▸ Settings ▸ Components, or `xcodebuild -downloadPlatform iOS`',
+      ExitCode.precondition,
+    )
+  const allTypes = async (): Promise<SimctlDeviceType[]> =>
+    (await simctlJson<{ devicetypes: SimctlDeviceType[] }>('devicetypes')).devicetypes
+
+  /**
+   * The type a missing simulator of this name is created as, on the newest runtime that supports it:
+   * its `devices.ios.simulators` entry, else (zero config) the name itself when it is a device type of
+   * this family. `undefined` when neither applies: the newest, largest default.
+   */
+  const namedChoice = async (
+    simName: string,
+  ): Promise<{ type: SimctlDeviceType; runtime: SimctlRuntime } | undefined> => {
+    const want = env.config.devices?.ios?.simulators?.[simName]
+    const types = await allTypes()
+    const inFamily = (t: SimctlDeviceType): boolean => t.productFamily === kind
+    let type: SimctlDeviceType | undefined
+    if (want !== undefined) {
+      type = findDeviceType(want, types)
+      if (type === undefined) {
+        const close = closeNames(
+          want,
+          types.filter(inFamily).map((t) => t.name),
+        )
+        throw new KitError(
+          `devices.ios.simulators["${simName}"]: no simulator device type "${want}"`,
+          close.length
+            ? `Close device types: ${close.join(', ')} (\`xcrun simctl list devicetypes\` lists all)`
+            : '`xcrun simctl list devicetypes` lists them',
+          ExitCode.config,
+        )
+      }
+      if (!inFamily(type)) {
+        throw new KitError(
+          `devices.ios.simulators["${simName}"]: ${type.name} is an ${type.productFamily}, but this boot is for an ${kind}`,
+          `Use the ${family === 'ipad' ? 'ios' : 'ipad'} target, or name an ${kind} device type`,
+          ExitCode.config,
+        )
+      }
+    } else {
+      const exact = types.find((t) => t.name === simName)
+      if (exact === undefined || !inFamily(exact)) return undefined
+      type = exact
+    }
+    const runtimes = await iosRuntimes()
+    if (runtimes.length === 0) throw noRuntime()
+    const runtime = runtimeSupporting(type, runtimes)
     if (runtime === undefined) {
       throw new KitError(
-        'No iOS simulator runtime installed',
-        'Xcode ▸ Settings ▸ Components, or `xcodebuild -downloadPlatform iOS`',
+        `No installed iOS runtime supports ${type.name}`,
+        'Install a newer runtime in Xcode ▸ Settings ▸ Components, or pick another device type',
         ExitCode.precondition,
       )
     }
-    const { devicetypes } = await simctlJson<{ devicetypes: SimctlDeviceType[] }>('devicetypes')
+    return { type, runtime }
+  }
+
+  const choice = async (): Promise<{ type: SimctlDeviceType; runtime: SimctlRuntime }> => {
+    const runtime = latestVersion(await iosRuntimes())
+    if (runtime === undefined) {
+      throw noRuntime()
+    }
+    const devicetypes = await allTypes()
     const type =
       family === 'ipad'
         ? latestLargestIpad(devicetypes.filter((t) => t.productFamily === 'iPad'))
@@ -657,7 +752,23 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
     }
     return { type, runtime }
   }
-  const kind = family === 'ipad' ? 'iPad' : 'iPhone'
+
+  /** An existing simulator is used as it is; say so once when its type is not the configured one. */
+  const warnTypeDiffers = async (
+    simName: string,
+    sim: { readonly name: string; readonly deviceTypeIdentifier?: string },
+  ): Promise<void> => {
+    const want = env.config.devices?.ios?.simulators?.[simName]
+    if (want === undefined || sim.deviceTypeIdentifier === undefined) return
+    const types = await allTypes()
+    const wanted = findDeviceType(want, types)
+    if (wanted === undefined || wanted.identifier === sim.deviceTypeIdentifier) return
+    const have =
+      types.find((t) => t.identifier === sim.deviceTypeIdentifier)?.name ?? sim.deviceTypeIdentifier
+    env.log.warn(
+      `Simulator "${sim.name}" is an ${have}, devices.ios.simulators asks for ${wanted.name}; using it as it is. To recreate it: xcrun simctl delete ${sim.name}`,
+    )
+  }
 
   if (name !== undefined) {
     const matches = sims.filter((s) => s.isAvailable && (s.udid === name || s.name === name))
@@ -678,13 +789,15 @@ async function bootSimulator(env: DeviceEnv, family: SimFamily, name?: string): 
           ExitCode.usage,
         )
       }
-      // Not there: create it under that name, from the same choice the unnamed boot makes.
-      const { type, runtime } = await choice()
+      // Not there: create it under that name, as its configured type, else the type it is named
+      // after, else from the same choice the unnamed boot makes.
+      const { type, runtime } = (await namedChoice(name)) ?? (await choice())
       label = `${type.name} on iOS ${runtime.version}`
       create = { name, type: type.identifier, runtime: runtime.identifier }
       await confirmBoot(env, `No simulator named "${name}". Create "${name}" as ${label} and boot it?`)
     } else {
       udid = sim.udid
+      await warnTypeDiffers(name, sim)
       label = `${sim.name}${runtimeVersion(sim.runtime) ? ` on iOS ${runtimeVersion(sim.runtime)}` : ''}`
       if (sim.state === 'Booted') {
         env.log.step(`using ${label} (${udid})`)

@@ -189,3 +189,54 @@ export function preferredAmong(
   const pick = family === 'ipad' ? latestLargestIpad(named) : latestLargestIphone(named)
   return pick?.device ?? first
 }
+
+// ---- Named devices: which type a created simulator or AVD gets -----------------------------------
+
+const TYPE_PREFIX = 'com.apple.CoreSimulator.SimDeviceType.'
+
+/**
+ * The simctl device type a setting names: by name (case-insensitive), by identifier, or by the
+ * identifier's suffix (`iPhone-17-Pro-Max`, also case-insensitive).
+ */
+export function findDeviceType<T extends { readonly name: string; readonly identifier: string }>(
+  want: string,
+  types: readonly T[],
+): T | undefined {
+  const key = want.trim().toLowerCase()
+  const suffix = (type: T): string => type.identifier.replace(TYPE_PREFIX, '').toLowerCase()
+  return (
+    types.find((type) => type.name.toLowerCase() === key) ??
+    types.find((type) => type.identifier.toLowerCase() === key || suffix(type) === key)
+  )
+}
+
+const looseKey = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** A few names close to what was asked for, for a hint: those that contain it or share its first word. */
+export function closeNames(want: string, names: readonly string[], limit = 5): string[] {
+  const key = looseKey(want)
+  const head = looseKey(want.trim().split(/[\s_-]+/)[0] ?? '')
+  const score = (name: string): number => {
+    const loose = looseKey(name)
+    if (key !== '' && (loose.includes(key) || key.includes(loose))) return 2
+    return head !== '' && loose.startsWith(head) ? 1 : 0
+  }
+  return names
+    .map((name) => ({ name, score: score(name) }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.name)
+}
+
+/** The newest runtime whose supported device types include the type. */
+export function runtimeSupporting<
+  R extends {
+    readonly version: string
+    readonly supportedDeviceTypes?: readonly { readonly identifier: string }[]
+  },
+>(type: { readonly identifier: string }, runtimes: readonly R[]): R | undefined {
+  return latestVersion(
+    runtimes.filter((r) => r.supportedDeviceTypes?.some((t) => t.identifier === type.identifier)),
+  )
+}

@@ -542,12 +542,25 @@ the `-m` name and the config key, and lists the modules in `project.yaml`.
 ## `devices`
 
 ```ts
-devices: { android: { emulatorArgs: ['-feature', '-HardwareDecoder'] } },
+devices: {
+  ios: { simulators: { 'shots-iphone': 'iPhone 17 Pro Max' } },
+  android: { emulatorArgs: ['-feature', '-HardwareDecoder'], avds: { shots_pixel: 'pixel_9_pro_xl' } },
+},
 ```
 
-| Field                  | Type                          | Meaning                                                                                |
-| ---------------------- | ----------------------------- | -------------------------------------------------------------------------------------- |
-| `android.emulatorArgs` | `string[]` (no empty strings) | Extra arguments after `emulator -avd <avd>`, for every command that boots the emulator |
+| Field                  | Type                          | Meaning                                                                                                                                                                            |
+| ---------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ios.simulators`       | `Record<string, string>`      | Simulator name to device type, used when kit creates a missing simulator of that name. The type is a `simctl list devicetypes` name (any case) or identifier (`iPhone-17-Pro-Max`) |
+| `android.avds`         | `Record<string, string>`      | AVD name to avdmanager device id (`pixel_9_pro_xl`), used when kit creates a missing AVD of that name; the system image is still the Play image                                    |
+| `android.emulatorArgs` | `string[]` (no empty strings) | Extra arguments after `emulator -avd <avd>`, for every command that boots the emulator                                                                                             |
+
+A simulator that does not exist is created as its `ios.simulators` type on the newest installed iOS runtime
+that supports it; an unknown type (exit 3), a type of the wrong family for the target (`ipad` needs an iPad
+type, exit 3) or no runtime that supports it (exit 4) fails before anything is created. Without an entry, a
+missing simulator whose name is itself a device type name (`--device "iPhone 17 Pro Max"`) is created as that
+type; any other name gets the newest, largest iPhone or iPad. A simulator or AVD that already exists is used
+as it is, whatever its type; when its type differs from the configured one kit warns and names the fix
+(`xcrun simctl delete <name>`, `avdmanager delete avd -n <name>`), and never deletes it.
 
 Commit what every machine needs here; `KIT_EMULATOR_ARGS` adds this machine's, after these. kit picks
 the AVD, so `-avd` and `@name` are refused.

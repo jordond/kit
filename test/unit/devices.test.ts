@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { parseTarget, setIniKeys } from '../../src/lib/devices'
 import {
+  closeNames,
+  findDeviceType,
   latestLargestIpad,
   latestLargestIphone,
   latestLargestPixel,
   latestVersion,
   preferredAmong,
   preferredSystemImage,
+  runtimeSupporting,
   systemImagePackage,
 } from '../../src/lib/devices/pick'
 import { androidStatusBarCommands, iosStatusBarCommands } from '../../src/lib/devices/statusbar'
@@ -275,5 +278,45 @@ describe('status bar commands', () => {
         'exit',
       ],
     ])
+  })
+})
+
+describe('findDeviceType', () => {
+  const types = [
+    { name: 'iPhone 17 Pro Max', identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max' },
+    { name: 'iPhone 17 Pro', identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro' },
+  ]
+  test('matches by name, case-insensitively', () => {
+    expect(findDeviceType('iphone 17 pro max', types)).toBe(types[0])
+  })
+  test('matches by identifier suffix and full identifier', () => {
+    expect(findDeviceType('iPhone-17-Pro', types)).toBe(types[1])
+    expect(findDeviceType(types[0]!.identifier, types)).toBe(types[0])
+  })
+  test('is undefined for an unknown type', () => {
+    expect(findDeviceType('iPhone 99', types)).toBeUndefined()
+  })
+})
+
+describe('closeNames', () => {
+  test('lists names containing the ask, then names sharing its first word', () => {
+    const names = ['iPhone 17', 'iPhone 17 Pro Max', 'iPad Pro 13-inch (M5)', 'iPhone 16']
+    expect(closeNames('iPhone 17 Pro', names)).toEqual(['iPhone 17 Pro Max', 'iPhone 17', 'iPhone 16'])
+    expect(closeNames('Pixel', names)).toEqual([])
+  })
+})
+
+describe('runtimeSupporting', () => {
+  const type = { identifier: 'T1' }
+  const runtimes = [
+    { version: '26.0', supportedDeviceTypes: [{ identifier: 'T1' }] },
+    { version: '27.2', supportedDeviceTypes: [{ identifier: 'T2' }] },
+    { version: '26.5', supportedDeviceTypes: [{ identifier: 'T1' }] },
+  ]
+  test('takes the newest runtime that supports the type', () => {
+    expect(runtimeSupporting(type, runtimes)?.version).toBe('26.5')
+  })
+  test('is undefined when none supports it', () => {
+    expect(runtimeSupporting({ identifier: 'T9' }, runtimes)).toBeUndefined()
   })
 })
