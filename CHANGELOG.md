@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0 (2026-12-08)
+
+### Bug Fixes
+
+- **devices:** `--device <name>` takes the name of an existing simulator or AVD in `kit shots`, `kit qa`, `kit app install|run|uninstall|clear`, `kit fixture load|dump`, `kit device statusbar` and the exported `resolveDevice`, as `kit device boot` does. A name that is not up boots (after the usual confirm, `--yes` or `--dry-run`) and its UDID or serial is driven; a simulator UDID, an adb serial and a physical device's id are used as given. A simulator's name used to be taken for a physical device ("kit builds a simulator app, which a physical device cannot run"). See [Devices](docs/devices.md).
+
 ## 0.26.1 (2026-12-07)
 
 ### Features

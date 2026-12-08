@@ -10,6 +10,7 @@ import {
   listSimulators,
   platformOf,
   quietCapture,
+  DEVICE_PLACEHOLDER,
   resolveDevice,
 } from '../devices'
 import { ExitCode, KitError } from '../errors'
@@ -25,8 +26,7 @@ import { androidApp, iosApp } from './config'
 type Env = Pick<DeviceEnv, 'root' | 'config' | 'log'>
 type Kind = 'simulator' | 'physical' | 'android'
 
-/** Stands in for the device in a dry-run plan when none is running (a dry run boots nothing). */
-export const DEVICE_PLACEHOLDER = '<device>'
+export { DEVICE_PLACEHOLDER }
 
 /** An iOS id that is not a known simulator UDID is a physical iPhone or iPad. */
 export async function deviceKind(target: DeviceTarget, device: string): Promise<Kind> {
