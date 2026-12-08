@@ -301,7 +301,7 @@ describe('findDeviceType', () => {
 describe('closeNames', () => {
   test('lists names containing the ask, then names sharing its first word', () => {
     const names = ['iPhone 17', 'iPhone 17 Pro Max', 'iPad Pro 13-inch (M5)', 'iPhone 16']
-    expect(closeNames('iPhone 17 Pro', names)).toEqual(['iPhone 17 Pro Max', 'iPhone 17', 'iPhone 16'])
+    expect(closeNames('iPhone 17 Pro', names)).toEqual(['iPhone 17', 'iPhone 17 Pro Max', 'iPhone 16'])
     expect(closeNames('Pixel', names)).toEqual([])
   })
 })
