@@ -1015,7 +1015,10 @@ ${body}
     expect(r.stderr).toBe('')
     expect(r.code).toBe(0)
     expect(JSON.parse(r.stdout)).toEqual({
-      all: [{ name: 'a', expiration: 1900000000 }, { name: 'b', metadata: { v: 2 } }],
+      all: [
+        { name: 'a', expiration: 1900000000 },
+        { name: 'b', metadata: { v: 2 } },
+      ],
       some: [{ name: 'zzz' }],
     })
     expect(summary()).toEqual([

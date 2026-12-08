@@ -118,7 +118,10 @@ ${body}
 
   test('emitJson then a KitError: one document, the error exit code, no kit { ok: false }', async () => {
     start()
-    put('audit', "    emitJson({ findings: [{ id: 'a' }] })\n    throw new KitError('1 finding', undefined, 3)")
+    put(
+      'audit',
+      "    emitJson({ findings: [{ id: 'a' }] })\n    throw new KitError('1 finding', undefined, 3)",
+    )
     const r = await fx.kit(['audit', '--json'])
     expect(r.code).toBe(3)
     expect(one(r.stdout)).toEqual({ findings: [{ id: 'a' }] })
