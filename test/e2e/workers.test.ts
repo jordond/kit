@@ -1012,7 +1012,7 @@ ${body}
     console.log(JSON.stringify({ all, some }))`,
     )
     const r = await fx.kit(['more'], { env: AMBIENT })
-    expect(r.stderr).toBe('')
+    expect(r.stderr).toBe('wrangler ok\nwrangler ok\n')
     expect(r.code).toBe(0)
     expect(JSON.parse(r.stdout)).toEqual({
       all: [
@@ -1059,6 +1059,43 @@ ${body}
     expect(r.code).toBe(1)
     expect(r.stderr).toContain('wrangler kv key delete on KV failed (exit 1)')
     expect(r.stderr).toContain('namespace not found')
+  })
+
+  test('d1Execute streams wrangler output to stderr, calls onLine per line, and keeps stdout for the document', async () => {
+    command(
+      'stream',
+      `    const seen: string[] = []
+    await d1Execute(ctx, 'apps/edge/seed.sql', { db: 'db', onLine: (l) => seen.push(l) })
+    process.stdout.write(JSON.stringify({ seen }))`,
+    )
+    fx.script('wrangler', 'echo "step one"; echo "D1_RESET_DO" >&2; echo "step three"')
+    const r = await fx.kit(['stream', '--json'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('step one')
+    expect(r.stderr).toContain('D1_RESET_DO')
+    expect(JSON.parse(r.stdout).seen.sort()).toEqual(['D1_RESET_DO', 'step one', 'step three'])
+  })
+
+  test("d1Execute's failure shows wrangler's [ERROR] line, not the trailing log line", async () => {
+    command('bad', "    await d1Execute(ctx, 'apps/edge/seed.sql', { db: 'db' })")
+    fx.fail(
+      'wrangler',
+      1,
+      ' ⛅️ wrangler 4.0.0\n\n✘ [ERROR] no such table: no_such_table: SQLITE_ERROR\n\n🪵  Logs were written to "/x/wrangler.log"\n\n',
+    )
+    const r = await fx.kit(['bad'])
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('wrangler d1 execute on infra-db failed (exit 1)')
+    expect(r.stderr).toContain('› ✘ [ERROR] no such table: no_such_table: SQLITE_ERROR')
+    command('kvbad', `    await kvDelete(ctx, 'k', ${KV})`)
+    fx.fail(
+      'wrangler',
+      1,
+      'first\n\nsecond\n\n✘ [ERROR] boom\n  more detail\n\n🪵  Logs were written to "/x.log"\n\n',
+    )
+    const k = await fx.kit(['kvbad'])
+    expect(k.stderr).toContain('› ✘ [ERROR] boom\n  more detail')
+    expect(k.stderr).not.toContain('› second')
   })
 
   test('--env reaches wrangler for D1 and KV', async () => {

@@ -100,11 +100,14 @@ export async function kvDelete(ctx: StoreCtx, key: string, opts: KvOptions): Pro
 /**
  * Run a SQL file (from the repo root) on a `cloudflare.d1` database. Always a write: confirm a
  * remote run first; under `--dry-run` it logs the database and file and runs nothing. A missing file exits 2.
+ * Wrangler's output streams live to stderr (stdout stays free for `--json`); `onLine` is called with
+ * each output line (redacted), for a caller that watches for a marker. A failure reports wrangler's
+ * `[ERROR]` lines.
  */
 export async function d1Execute(
   ctx: StoreCtx,
   file: string,
-  opts: { db?: string; remote?: boolean; env?: string } = {},
+  opts: { db?: string; remote?: boolean; env?: string; onLine?: (line: string) => void } = {},
 ): Promise<void> {
   return (await import('./lib/cloudflare-data')).d1Execute(ctx, file, opts)
 }

@@ -14,7 +14,7 @@ import {
   wrangler,
 } from './cloudflare'
 import { ExitCode, KitError } from './errors'
-import { addChildEnv, runPiped } from './proc'
+import { addChildEnv, runLines, runPiped } from './proc'
 import { redact, registerSecret, secretFile } from './secrets'
 
 /**
@@ -42,10 +42,31 @@ function parseObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
+/** The lines of wrangler's error output worth showing: its `[ERROR]` blocks, else the last three lines. */
+function tailLines(text: string): string {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => !l.includes('Logs were written to'))
+  const picked: string[] = []
+  let inError = false
+  for (const l of lines) {
+    if (!l.trim()) inError = false
+    else {
+      if (l.includes('[ERROR]')) inError = true
+      if (inError) picked.push(l)
+    }
+  }
+  const kept = lines.filter((l) => l.trim())
+  return (picked.length ? picked : kept.slice(-3)).join('\n')
+}
+
 /**
  * Why wrangler failed, redacted: the `error.text` (or `message`) of the JSON error it prints under
- * `--json`, else the last three lines of stderr (stdout when stderr is empty). `hide` are strings
- * (SQL) wrangler may echo that the redaction registry does not hold.
+ * `--json`, else the `[ERROR]` lines wrangler prints (and their continuation lines), else the last
+ * three lines of stderr (stdout when stderr is empty), without blank lines or the "Logs were written"
+ * line wrangler ends with. `hide` are strings (SQL) wrangler may echo that the redaction registry
+ * does not hold.
  */
 function failure(stderr: string, stdout: string, hide: string[] = []): string {
   let message: string | undefined
@@ -57,7 +78,7 @@ function failure(stderr: string, stdout: string, hide: string[] = []): string {
       break
     }
   }
-  let out = redact(message ?? (stderr.trim() || stdout.trim()).split('\n').slice(-3).join('\n'))
+  let out = redact(message ?? tailLines(stderr.trim() || stdout.trim()))
   for (const h of hide) if (h) out = out.split(h).join('***')
   return out
 }
@@ -270,12 +291,14 @@ export async function kvDelete(ctx: StoreCtx, key: string, opts: KvOptions): Pro
  * Run the SQL in `file` (a path from the repo root, or absolute) on a `cloudflare.d1` database. It
  * is always a write: under `--dry-run` it logs the database and the file and runs nothing. A missing
  * file exits 2. A deployed run passes `--yes`, so wrangler never stops to ask "Ok to proceed?".
- * The caller confirms a remote run first (`confirmTyped`).
+ * The caller confirms a remote run first (`confirmTyped`). Wrangler's output streams live to stderr
+ * (never stdout, so `--json` stays one document), redacted, one line at a time; `onLine` gets each
+ * of those lines too, so a caller can watch for a marker. A failure reports wrangler's `[ERROR]` lines.
  */
 export async function d1Execute(
   ctx: StoreCtx,
   file: string,
-  opts: { db?: string; remote?: boolean; env?: string } = {},
+  opts: { db?: string; remote?: boolean; env?: string; onLine?: (line: string) => void } = {},
 ): Promise<void> {
   const { root, config } = requireProject(ctx)
   const db = resolveD1(config, opts.db)
@@ -300,11 +323,18 @@ export async function d1Execute(
     ...(remote ? ['--yes'] : []),
     ...(opts.env ? [`--env=${opts.env}`] : []),
   )
-  const r = await runPiped(w.cmd, { cwd: w.cwd })
+  const r = await runLines(w.cmd, {
+    cwd: w.cwd,
+    onLine: (raw) => {
+      const line = redact(raw)
+      ctx.log.info(line)
+      opts.onLine?.(line)
+    },
+  })
   if (r.code !== 0) {
     throw new KitError(
       `wrangler d1 execute on ${db.name} failed (exit ${r.code})`,
-      failure(r.stderr, r.stdout) || undefined,
+      failure(r.output, '') || undefined,
       ExitCode.failed,
     )
   }
