@@ -544,6 +544,7 @@ export const groupDescriptions: Record<string, string> = {
   version: 'Version names in the catalog TOML',
   env: 'Fill .env from .env.example; render, check and push env from .env',
   db: 'Cloudflare D1 migrations, queries, backup, restore, seed and reset',
+  accept: 'Commit a CI artifact to a pull request branch when its tick-box is ticked',
   add: 'Scaffold a module, a target or the Maestro flows into this repo',
   agents: 'Point coding agents at kit: the AGENTS.md guide, the Claude Code hook, a migration prompt',
   app: 'Build, install and launch the debug app on a device',

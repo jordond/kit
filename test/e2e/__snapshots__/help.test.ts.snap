@@ -30,7 +30,7 @@ Quality
   affected    Print the targets a change affects (runs nothing)
   codegen     Run code generation; --check fails on uncommitted output
   test        Run the test suites
-  accept       …
+  accept      Commit a CI artifact to a pull request branch when its tick-box is ticked …
   qa          Run the Maestro flows on a device: build, install, fixture, flows
   shots       Capture screenshots with the Maestro flows: 9:41 status bar, fixture, PNGs …
 
@@ -60,7 +60,9 @@ Setup
 `;
 
 exports[`help kit accept --help 1`] = `
-"Usage
+"Commit a CI artifact to a pull request branch when its tick-box is ticked
+
+Usage
   kit accept <command> [options]
 
 Commands
