@@ -5,6 +5,19 @@ const GROUP_ORDER = ['Develop', 'Quality', 'Release', 'Infra', 'Setup']
 
 type AnyCommand = Command & { group?: string; passthrough?: boolean }
 
+type Positional = { required?: boolean; multiple?: boolean; default?: unknown }
+
+/**
+ * `<name>` when required, `[name]` when not, `…` after a `multiple` one. gunshi's rule: a single
+ * positional is required unless `required: false` or it has a default; a `multiple` one only when
+ * `required: true`.
+ */
+export function positionalLabel(name: string, a: Positional): string {
+  const required = a.multiple ? a.required === true : a.required !== false && a.default === undefined
+  const inner = `${name}${a.multiple ? '…' : ''}`
+  return required ? `<${inner}>` : `[${inner}]`
+}
+
 /** The command at `ctx.commandPath` (undefined at the root) and its children. */
 function lookup(ctx: Readonly<CommandContext>): { cmd?: AnyCommand; children: Map<string, AnyCommand> } {
   let level = ctx.env.subCommands as Map<string, AnyCommand> | undefined
@@ -31,7 +44,7 @@ export async function renderUsage(ctx: Readonly<CommandContext>): Promise<string
   const hasRun = typeof (ctx as unknown as { env: unknown }) === 'object' && ctx.commandPath.length > 0
   const positionals = Object.entries(ctx.args ?? {})
     .filter(([, a]) => a.type === 'positional')
-    .map(([name]) => ` <${name}>`)
+    .map(([name, a]) => ` ${positionalLabel(name, a)}`)
     .join('')
   const tail = self?.passthrough ? ' [args…]' : `${children.size ? ' <command>' : ''}${positionals} [options]`
   lines.push(pc.bold('Usage'), `  ${pc.cyan(path)}${tail}`, '')
@@ -80,7 +93,8 @@ export async function renderUsage(ctx: Readonly<CommandContext>): Promise<string
     const rows = args.map(([name, a]) => {
       // A flag that is on by default is only ever typed as its negation, so help shows that it has one.
       const long = a.type === 'boolean' && a.negatable && a.default === true ? `--[no-]${name}` : `--${name}`
-      const flag = a.type === 'positional' ? `<${name}>` : `${a.short ? `-${a.short}, ` : '    '}${long}`
+      const flag =
+        a.type === 'positional' ? positionalLabel(name, a) : `${a.short ? `-${a.short}, ` : '    '}${long}`
       const value = a.type === 'string' || a.type === 'number' || a.type === 'enum' ? ` <${a.type}>` : ''
       return [`${flag}${value}`, a.description ?? ''] as const
     })

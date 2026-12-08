@@ -13,6 +13,17 @@ negation. A boolean without a default takes `--no-<flag>` only when it sets `neg
 args: { build: { type: 'boolean', default: true, description: 'Build the app first' } },   // --no-build
 ```
 
+An undeclared flag is a usage error (exit 2) that names the flag and suggests a declared one within two
+edits (`Unknown flag --remot. Did you mean --remote?`). Tokens after `--` are never checked and reach
+`ctx.rest`. A command that declares one or more `type: 'positional'` args and none with `multiple: true`
+also rejects extra positional tokens (exit 2); a command that declares no positional keeps free-form
+`ctx.positionals`. Help prints an optional positional as `[name]` and a `multiple` one as `<name…>` or `[name…]`.
+
+A negative number (a token starting with `-` and a digit or `.`, like `-33.8,151`) is a value, not flags:
+as a positional, and after a long option that takes a value (`--lat -33.8`; `--lat=-33.8` works too). It
+stays flags if the command declares a digit as a short flag. Anything else that starts with `-` must be
+passed as `--flag=value`. Tokens after `--` go to `ctx.rest` and never fill positionals.
+
 ### Reserved flags
 
 kit parses these for every command, so a repo command cannot declare them as `args`. The command fails

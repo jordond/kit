@@ -1,5 +1,6 @@
 import type { Args, ArgValues, Command } from 'gunshi'
 import type { KitConfig } from '../config/schema'
+import { restoreNegatives } from './negative'
 import { ExitCode, KitError } from '../lib/errors'
 import { type Logger, log } from '../lib/log'
 
@@ -230,6 +231,21 @@ export function negatableDefaults(args: Args | undefined): Args {
 /** A gunshi command plus what kit's usage renderer reads. */
 export type KitGunshiCommand = Command & { group?: string; passthrough?: boolean }
 
+/** A positional with its own `parse` sees the value without NEGATIVE_MARK. */
+function restoringParse(args: Args): Args {
+  return Object.fromEntries(
+    Object.entries(args).map(([name, arg]) => {
+      const parse = (arg as { parse?: (v: string) => unknown }).parse
+      return [
+        name,
+        arg.type === 'positional' && parse
+          ? { ...arg, parse: (v: string) => parse(restoreNegatives(v)) }
+          : arg,
+      ]
+    }),
+  )
+}
+
 /** Adapt a kit command to a gunshi command. */
 export function toGunshi(name: string, cmd: KitCommand<Args>, rt: Runtime): KitGunshiCommand {
   return {
@@ -237,10 +253,19 @@ export function toGunshi(name: string, cmd: KitCommand<Args>, rt: Runtime): KitG
     description: cmd.description,
     examples: cmd.examples,
     // A passthrough parses no flags of its own; gunshi only sees it for `kit <path> --help`.
-    args: cmd.passthrough ? {} : { ...globalArgs, ...negatableDefaults(cmd.args) },
+    args: cmd.passthrough ? {} : { ...globalArgs, ...restoringParse(negatableDefaults(cmd.args)) },
     group: cmd.group,
     passthrough: cmd.passthrough,
     run: async (ctx) => {
+      const positionals = stripPath(ctx.positionals, ctx.commandPath).map(restoreNegatives)
+      const declared = Object.values(cmd.args ?? {}).filter((a) => a.type === 'positional')
+      if (declared.length && !declared.some((a) => a.multiple) && positionals.length > declared.length) {
+        throw new KitError(
+          `Unexpected argument "${positionals[declared.length]}"`,
+          `Run \`kit ${(ctx.commandPath?.length ? ctx.commandPath : [name]).join(' ')} --help\``,
+          ExitCode.usage,
+        )
+      }
       const missing = (cmd.requiresEnv ?? []).filter((k) => !process.env[k])
       if (missing.length) {
         throw new KitError(
@@ -252,8 +277,10 @@ export function toGunshi(name: string, cmd: KitCommand<Args>, rt: Runtime): KitG
       const kitCtx = withBuiltin({
         root: rt.root,
         config: rt.config,
-        args: ctx.values as ArgValues<Args>,
-        positionals: stripPath(ctx.positionals, ctx.commandPath),
+        args: Object.fromEntries(
+          Object.entries(ctx.values).map(([k, v]) => [k, restoreNegatives(v)]),
+        ) as ArgValues<Args>,
+        positionals,
         rest: ctx.rest,
         flags: computeFlags(ctx.values),
         log,
