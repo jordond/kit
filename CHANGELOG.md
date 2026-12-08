@@ -42,6 +42,7 @@
 
 ### Fixes
 
+- **commands:** a failed `d1Execute`, `d1Query` or KV helper reports wrangler's `[ERROR]` lines, not the blank lines and `Logs were written to` line it ends with. `d1Execute` streams wrangler's output to stderr as it runs (stdout stays free for `--json`) and takes `onLine?: (line) => void`, called for each line, so a command can watch for a marker. See [Repo commands](docs/commands.md).
 - **release:** `kit release setup` no longer pushes a key to GitHub under its own name when the config feeds that secret from another key (`{ name: 'MATCH_GIT_URL', from: 'MATCH_GIT_URL_CI' }`), which overwrote the value CI uses. It names each key it skipped and why, and does not ask about GitHub when every secret is fed that way.
 - **help:** an optional positional prints as `[region]` and a `multiple` one as `<targets…>` or `[targets…]`, in the Usage line and the Options table.
 - **help:** a `.kit/commands/<dir>/` directory with no `<dir>.ts` shows its subcommand names (`get, history, set`) as its description in `kit --help`, and `kit accept` has a description.
