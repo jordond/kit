@@ -8,9 +8,19 @@ import { installSignalHandlers, interrupted, runCleanup } from '../lib/cleanup'
 import { ExitCode, KitError } from '../lib/errors'
 import { emitJson, jsonEmitted, log } from '../lib/log'
 import { builtins, groupDescriptions } from './builtins'
-import { computeFlags, runCommand, type KitCommand, type Runtime, toGunshi, withBuiltin } from './command'
+import {
+  computeFlags,
+  globalArgs,
+  runCommand,
+  type KitCommand,
+  type Runtime,
+  toGunshi,
+  withBuiltin,
+} from './command'
 import { importRepoCommand, listRepoCommands } from './discover'
+import { rewriteNegatives } from './negative'
 import { ensureCopy } from './repo-copy'
+import { suggest } from './suggest'
 import { kitGlobals, SHOW_USAGE } from './plugin'
 import { renderUsage } from './usage'
 
@@ -73,6 +83,19 @@ async function collectLeaves(root: string | undefined, config: KitConfig | undef
   return leaves
 }
 
+/** A group with no description of its own: its subcommand names, sorted, cut at about 60 characters. */
+function childNames(children: Leaf[], depth: number): string {
+  const names = [...new Set(children.map((l) => l.path[depth] as string))].sort()
+  const out: string[] = []
+  let len = 0
+  for (const n of names) {
+    len += n.length + (out.length ? 2 : 0)
+    if (len > 60) return `${out.join(', ')} …`
+    out.push(n)
+  }
+  return out.join(', ')
+}
+
 /** Build a gunshi subcommand tree. Loaded leaves are real commands; the rest are help-only stubs. */
 function buildTree(
   leaves: Leaf[],
@@ -96,7 +119,7 @@ function buildTree(
           name,
           description: leaf
             ? leaf.description || loaded.get(leaf)?.description
-            : (groupDescriptions[name] ?? ''),
+            : (groupDescriptions[name] ?? childNames(children, depth + 1)),
           group: leaf?.group ?? here[0]?.group,
           // Group node (e.g. `kit release`): show its usage. Unloaded leaves never run.
           run: () => {
@@ -107,23 +130,6 @@ function buildTree(
     tree[name] = base
   }
   return tree
-}
-
-function suggest(token: string, candidates: string[]): string | undefined {
-  const dist = (a: string, b: string) => {
-    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
-    for (let j = 1; j <= b.length; j++) (d[0] as number[])[j] = j
-    for (let i = 1; i <= a.length; i++)
-      for (let j = 1; j <= b.length; j++)
-        (d[i] as number[])[j] = Math.min(
-          (d[i - 1] as number[])[j]! + 1,
-          (d[i] as number[])[j - 1]! + 1,
-          (d[i - 1] as number[])[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
-        )
-    return (d[a.length] as number[])[b.length]!
-  }
-  const best = candidates.map((c) => [c, dist(token, c)] as const).sort((x, y) => x[1] - y[1])[0]
-  return best && best[1] <= 2 ? best[0] : undefined
 }
 
 async function ensureRepoCopy(root: string, argv: string[]): Promise<number | undefined> {
@@ -288,10 +294,13 @@ async function main(argv: string[]): Promise<number> {
     description: config ? `kit · ${config.name}` : 'kit',
     run: () => {},
   }
-  await cli(argv, entry, {
+  // A negative number (`-33.8`) before `--` is a value; gunshi would read it as short flags.
+  const runArgv = picked ? rewriteNegatives(argv, { ...globalArgs, ...picked.args }) : argv
+  await cli(runArgv, entry, {
     name: 'kit',
     version: pkg.version,
     description: 'One dev toolkit for every app',
+    strict: true,
     subCommands,
     renderUsage: null,
     renderHeader: null,
