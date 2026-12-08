@@ -91,3 +91,15 @@ the repo has evidence the reason no longer holds.
   in `shots.pages[]`, rendered at `width: 2048, height: 2048, downscale: 2` (laid out at 1024 CSS px
   by the default `scale: 2`) for 1024, or at `width: 2048, height: 2048, downscale: 4, scale: 4`
   (laid out at 512 CSS px, above Chrome's 500 minimum) for 512.
+- **Reading app files through `adb root`** (`readAppFile` on a build that is not debuggable). `adb root`
+  restarts adbd, can change an emulator's serial under the caller, and does not exist on a Play
+  image, which is what kit creates. `readAppFile` reads through `run-as`: seed and read back on a
+  debug build (`kit app install android`), or keep a raw `adb root` and `adb shell cat` in the repo
+  command for an emulator the repo knows is rooted.
+- **A `d1 info` helper.** `wrangler d1 info <name> --json` prints one JSON object, so there is nothing
+  for kit to parse around. Run it with `runCapture` in a command marked `remote`, which carries the
+  pinned account, from the target's dir, with the name from `ctx.config.cloudflare.d1`.
+- **`KIT_DEV` for a repo's own type check of `.kit/`.** A root `tsc`, `vp check` or `workspace.lint`
+  that includes `.kit/` resolves `@jordond/kit` to the installed release, so a command that uses an
+  unreleased export fails there (TS2305). Only the built-in `kit` target (`kit check kit`) follows
+  `KIT_DEV`: leave `.kit/` out of the root check and name `kit` in CI (`kit check api web kit`).

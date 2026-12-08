@@ -302,7 +302,9 @@ jobs:
 `paths` are pathspecs to commit, one per line; one that matches nothing fails the run. The branch
 (`branch`, default `chore/baseline-profile`) is force-pushed each run and its pull request is reused while
 open. No change means no pull request. The repo setting "Allow GitHub Actions to create pull requests"
-must be on. A pull request opened with `github.token` does not start CI, so pass `PR_TOKEN` (a token with
+must be on. `body` replaces the pull request's default body, and `labels` (comma- or newline-separated)
+are added to it, to a reused pull request too; a label the repository does not have is a warning. A pull
+request opened with `github.token` does not start CI, so pass `PR_TOKEN` (a token with
 contents and pull-requests write access) when the profile PR needs checks.
 
 The workflow is two jobs so the write token never meets the repo's build. `regenerate` has read-only
