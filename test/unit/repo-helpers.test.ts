@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +14,7 @@ import {
 import { configSchema } from '../../src/config/schema'
 import { dotenvAccountId, envAccount, requireEnvAccount } from '../../src/lib/cloudflare'
 import { ExitCode, KitError } from '../../src/lib/errors'
-import { log } from '../../src/lib/log'
+import { jsonEmitted, log } from '../../src/lib/log'
 import { addChildEnv, childEnv, kitArgv, ProcError, runCapture, runOrThrow } from '../../src/lib/proc'
 import { confirmTyped } from '../../src/lib/prompt'
 import { requireTools } from '../../src/lib/tools'
@@ -57,12 +57,38 @@ describe('package entry', () => {
       'd1Query',
       'kvGet',
       'kvPut',
+      'kvList',
+      'kvDelete',
+      'd1Execute',
+      'emitJson',
       'resolveDevice',
       'launchApp',
       'pushAppFiles',
       'readAppFile',
     ])
       expect(typeof (kit as Record<string, unknown>)[name]).toBe('function')
+  })
+
+  test('emitJson marks the one document through a slot on globalThis, so two copies of log agree', () => {
+    const slot = globalThis as { [k: symbol]: unknown }
+    const key = Symbol.for('kit.jsonEmitted')
+    const out = spyOn(process.stdout, 'write').mockImplementation(() => true)
+    const err = spyOn(process.stderr, 'write').mockImplementation(() => true)
+    try {
+      slot[key] = undefined
+      expect(jsonEmitted()).toBe(false)
+      kit.emitJson({ a: 1 })
+      expect(slot[key]).toBe(true)
+      expect(jsonEmitted()).toBe(true)
+      kit.emitJson({ a: 2 })
+      expect(out).toHaveBeenCalledTimes(1)
+      expect(String(out.mock.calls[0]![0])).toBe('{\n  "a": 1\n}\n')
+      expect(String(err.mock.calls.at(-1)![0])).toContain('emitJson called twice')
+    } finally {
+      slot[key] = undefined
+      out.mockRestore()
+      err.mockRestore()
+    }
   })
 
   test('checkWorkerSecrets refuses a target without env.workerSecrets before reaching wrangler', async () => {
