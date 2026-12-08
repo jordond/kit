@@ -134,7 +134,7 @@ runs:
         distribution: temurin
 
     - if: steps.versions.outputs.java != ''
-      uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
     # kit's fastlane bundle (D7): the Gemfile ships in the kit package, gems live outside node_modules.
     - if: steps.versions.outputs.ruby != ''
       name: Locate kit's fastlane Gemfile
