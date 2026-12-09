@@ -111,7 +111,8 @@ export function findSdkTool(
   bin: string,
   ...sdkPath: string[]
 ): string | undefined {
-  if (Bun.which(bin)) return bin
+  // Bun.which reads the PATH it started with unless told: a PATH changed at runtime must count.
+  if (Bun.which(bin, { PATH: process.env.PATH ?? '' })) return bin
   const path = join(androidSdkDir(env.root, env.config), ...sdkPath)
   return existsSync(path) ? path : undefined
 }

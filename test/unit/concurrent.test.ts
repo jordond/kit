@@ -20,13 +20,26 @@ const sh = (cwd: string, script: string, mute?: RegExp) => ({
   cwd,
   mute,
 })
+/** Running: signal 0 reaches it and, on Linux, it is not a zombie waiting for a reaper. */
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0)
-    return true
   } catch {
     return false
   }
+  if (!existsSync(`/proc/${pid}/stat`)) return true
+  try {
+    // The state follows the parenthesised command name.
+    return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0] !== 'Z'
+  } catch {
+    return false
+  }
+}
+/** Gone within a second: a SIGTERM to the group is sent, not yet acted on. */
+const gone = async (pid: number): Promise<boolean> => {
+  const end = Date.now() + 1000
+  while (alive(pid) && Date.now() < end) await Bun.sleep(25)
+  return !alive(pid)
 }
 const pidOf = (dir: string, name: string) => Number(readFileSync(join(dir, name), 'utf8').trim())
 const run = async (lane: Lane) => {
@@ -84,7 +97,7 @@ describe('runConcurrent with watchers', () => {
     })
     expect(r.code).toBe(0)
     expect(Date.now() - started).toBeLessThan(12_000)
-    expect(alive(pidOf(d, 'pid'))).toBe(false)
+    expect(await gone(pidOf(d, 'pid'))).toBe(true)
   }, 20_000)
 
   test('a watcher with a background child is fully gone after the main command ends', async () => {
@@ -95,8 +108,8 @@ describe('runConcurrent with watchers', () => {
       commands: [sh(d, 'sleep 1')],
     })
     expect(r.code).toBe(0)
-    expect(alive(pidOf(d, 'pid'))).toBe(false)
-    expect(alive(pidOf(d, 'child'))).toBe(false)
+    expect(await gone(pidOf(d, 'pid'))).toBe(true)
+    expect(await gone(pidOf(d, 'child'))).toBe(true)
   })
 
   test('a main command that cannot be spawned stops the watchers', async () => {
@@ -108,7 +121,7 @@ describe('runConcurrent with watchers', () => {
       commands: [{ title: 'x', cmd: ['/nonexistent/kit-test-bin'], cwd: d }],
     })
     expect(r.code).toBe(1)
-    expect(alive(pidOf(d, 'pid'))).toBe(false)
+    expect(await gone(pidOf(d, 'pid'))).toBe(true)
   })
 
   test('a timeout stops a watcher that ignores TERM too', async () => {
@@ -121,7 +134,7 @@ describe('runConcurrent with watchers', () => {
     })
     expect(r.code).toBe(1)
     expect(r.out).toContain('watch not ready after 1s')
-    expect(alive(pidOf(d, 'pid'))).toBe(false)
+    expect(await gone(pidOf(d, 'pid'))).toBe(true)
     expect(existsSync(join(d, 'ran'))).toBe(false)
   }, 20_000)
 })
