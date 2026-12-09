@@ -23,8 +23,10 @@ import { iosApp } from './config'
 export interface BuildOptions {
   /** Release variant instead of debug. */
   release?: boolean
-  /** Simulator UDID the iOS build targets; absent means any simulator. */
+  /** Simulator UDID (or, with `physical`, device UDID) the iOS build targets; absent means any. */
   device?: string
+  /** iOS: build a signed app for a physical iPhone or iPad (`iphoneos`) instead of the simulator. */
+  physical?: boolean
 }
 
 export interface BuildPlan {
@@ -74,17 +76,21 @@ export function buildPlan(
   }
 
   const app = iosApp(config)
+  const sdk = opts.physical ? 'iphoneos' : 'iphonesimulator'
   if (config.toolchain) {
     const cwd = resolve(root, config.toolchain.root)
     const module = appIosModule(root, config, app.project)
+    // The toolchain signs a device build with the team in the module's `settings.ios.teamId`.
+    const target = opts.physical ? 'iosArm64' : 'iosSimulatorArm64'
+    const task = opts.physical ? 'IosArm64' : 'IosSimulatorArm64'
     return {
       platform,
-      cmd: [WRAPPER, 'build', '-m', module.name, '-p', 'iosSimulatorArm64', '-v', variant.toLowerCase()],
+      cmd: [WRAPPER, 'build', '-m', module.name, '-p', target, '-v', variant.toLowerCase()],
       cwd,
       artifactDir: join(
-        toolchainTaskDir(cwd, module, `buildIosAppIosSimulatorArm64${variant}`),
+        toolchainTaskDir(cwd, module, `buildIosApp${task}${variant}`),
         'bin',
-        `${variant}-iphonesimulator`,
+        `${variant}-${sdk}`,
       ),
       ext: '.app',
       module,
@@ -102,15 +108,24 @@ export function buildPlan(
       '-configuration',
       variant,
       '-destination',
-      opts.device ? `platform=iOS Simulator,id=${opts.device}` : 'generic/platform=iOS Simulator',
+      destination(opts),
       '-derivedDataPath',
       derived,
+      // A device build signs automatically: Xcode makes or renews the development profile and
+      // registers the device in the team, which needs an Apple account signed in to Xcode.
+      ...(opts.physical ? ['-allowProvisioningUpdates'] : []),
+      ...(opts.physical && app.teamId ? [`DEVELOPMENT_TEAM=${app.teamId}`] : []),
       'build',
     ],
     cwd: root,
-    artifactDir: join(derived, 'Build', 'Products', `${variant}-iphonesimulator`),
+    artifactDir: join(derived, 'Build', 'Products', `${variant}-${sdk}`),
     ext: '.app',
   }
+}
+
+function destination(opts: BuildOptions): string {
+  if (opts.physical) return opts.device ? `platform=iOS,id=${opts.device}` : 'generic/platform=iOS'
+  return opts.device ? `platform=iOS Simulator,id=${opts.device}` : 'generic/platform=iOS Simulator'
 }
 
 /** The newest entry of `dir` ending in `ext` (`.app` is a directory, `.apk` a file), or undefined. */

@@ -570,14 +570,15 @@ app: {
 },
 ```
 
-| Field                 | Falls back to                 | Meaning                                                             |
-| --------------------- | ----------------------------- | ------------------------------------------------------------------- |
-| `ios.bundleId`        | `release.ios.bundleIds[0]`    | Bundle id to install and launch                                     |
-| `ios.project`         | `release.ios.project`         | `.xcodeproj` or `.xcworkspace`                                      |
-| `ios.scheme`          | `release.ios.scheme`          | Xcode scheme                                                        |
-| `ios.module`          | the dir holding `project`     | Kotlin toolchain only: the iOS app [module](#modules)               |
-| `android.packageName` | `release.android.packageName` | Application id                                                      |
-| `android.module`      | `release.android.module`      | The app [module](#modules): its directory, or a Gradle project path |
+| Field                 | Falls back to                 | Meaning                                                                                                           |
+| --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ios.bundleId`        | `release.ios.bundleIds[0]`    | Bundle id to install and launch                                                                                   |
+| `ios.project`         | `release.ios.project`         | `.xcodeproj` or `.xcworkspace`                                                                                    |
+| `ios.scheme`          | `release.ios.scheme`          | Xcode scheme                                                                                                      |
+| `ios.module`          | the dir holding `project`     | Kotlin toolchain only: the iOS app [module](#modules)                                                             |
+| `ios.teamId`          | `release.ios.teamId`          | Apple team that signs a build for a physical iPhone or iPad; unset keeps the project's own team (xcodebuild only) |
+| `android.packageName` | `release.android.packageName` | Application id                                                                                                    |
+| `android.module`      | `release.android.module`      | The app [module](#modules): its directory, or a Gradle project path                                               |
 
 A field set in neither place is a config error (exit 3) when a command needs it.
 

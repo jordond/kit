@@ -427,6 +427,8 @@ export const configSchema = z
             bundleId: z.string().optional(),
             project: z.string().optional(),
             scheme: z.string().optional(),
+            /** Apple team that signs a build for a physical iPhone or iPad; default `release.ios.teamId`. */
+            teamId: z.string().optional(),
             /** Kotlin toolchain only: the iOS app module (see `moduleRef`); default the dir holding `project`. */
             module: moduleRef.optional(),
           })

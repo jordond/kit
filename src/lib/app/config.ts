@@ -13,6 +13,8 @@ export interface IosApp {
   /** Repo-relative `.xcodeproj` or `.xcworkspace`. */
   project: string
   scheme: string
+  /** Signs a build for a physical device; absent leaves the project's own team. */
+  teamId?: string
 }
 
 export interface AndroidApp {
@@ -38,6 +40,7 @@ export function iosApp(config: KitConfig): IosApp {
     bundleId: need(app?.bundleId ?? release?.bundleIds[0], 'app.ios.bundleId', 'release.ios.bundleIds'),
     project,
     scheme: need(app?.scheme ?? release?.scheme, 'app.ios.scheme', 'release.ios.scheme'),
+    teamId: (app?.teamId ?? release?.teamId) || undefined,
   }
 }
 

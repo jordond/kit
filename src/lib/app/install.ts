@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import { onCleanup } from '../cleanup'
@@ -14,7 +14,7 @@ import {
   resolveDevice,
 } from '../devices'
 import { ExitCode, KitError } from '../errors'
-import { buildApp, buildPlan, findArtifact, requireMac, runChecked } from './build'
+import { buildApp, type BuildOptions, buildPlan, findArtifact, requireMac, runChecked } from './build'
 import { androidApp, iosApp } from './config'
 
 /**
@@ -34,6 +34,43 @@ export async function deviceKind(target: DeviceTarget, device: string): Promise<
   if (device === DEVICE_PLACEHOLDER) return 'simulator'
   requireMac('iOS devices')
   return (await listSimulators()).some((sim) => sim.udid === device) ? 'simulator' : 'physical'
+}
+
+/**
+ * The hardware UDID of a physical iPhone or iPad given by UDID, CoreDevice identifier, serial or
+ * name, which `devicectl` all take and `xcodebuild -destination id=` does not. One devicectl does
+ * not list (or no devicectl) is used as given.
+ */
+export async function physicalUdid(device: string): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'kit-devicectl-'))
+  try {
+    const out = join(dir, 'devices.json')
+    await quietCapture(['xcrun', 'devicectl', 'list', 'devices', '--quiet', '--json-output', out])
+    if (!existsSync(out)) return device
+    const devices = (JSON.parse(readFileSync(out, 'utf8')) as DevicectlList).result?.devices ?? []
+    const found = devices.find(
+      (d) =>
+        d.hardwareProperties?.reality === 'physical' &&
+        [d.identifier, d.hardwareProperties.udid, d.hardwareProperties.serialNumber, d.deviceProperties?.name]
+          .filter(Boolean)
+          .some((v) => v!.toLowerCase() === device.toLowerCase()),
+    )
+    return found?.hardwareProperties?.udid ?? device
+  } catch {
+    return device
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+interface DevicectlList {
+  result?: {
+    devices?: {
+      identifier?: string
+      deviceProperties?: { name?: string }
+      hardwareProperties?: { udid?: string; serialNumber?: string; reality?: string }
+    }[]
+  }
 }
 
 /** `.apk`, `.aab`, `.app` or `.ipa`, or a usage error. */
@@ -166,6 +203,13 @@ export interface RunAppResult {
   launched: boolean
 }
 
+/** What the build targets for `device`: that simulator, that iPhone or iPad (signed), or any emulator. */
+export async function buildTarget(kind: Kind, device: string): Promise<BuildOptions> {
+  if (kind === 'simulator') return { device }
+  if (kind === 'physical') return { device: await physicalUdid(device), physical: true }
+  return {}
+}
+
 /** Install (and optionally launch) the app: resolve the device, then build unless told otherwise. */
 export async function runApp(
   env: DeviceEnv,
@@ -181,8 +225,13 @@ export async function runApp(
     }
     if (artifactExt(opts.file, target) === '.aab') bundletool()
   } else if (opts.noBuild) {
+    // The device, so whether a simulator or a device build is wanted, is not known yet: either will do here.
     const pre = buildPlan(env.root, env.config, platform, {})
-    if (findArtifact(pre.artifactDir, pre.ext) === undefined) {
+    const any = [
+      pre,
+      ...(platform === 'ios' ? [buildPlan(env.root, env.config, platform, { physical: true })] : []),
+    ]
+    if (any.every((p) => findArtifact(p.artifactDir, p.ext) === undefined)) {
       throw new KitError(
         `No ${pre.ext} to install in ${pre.artifactDir}`,
         `Run \`kit app build ${platform}\` first, or drop --no-build`,
@@ -195,18 +244,9 @@ export async function runApp(
   else device = await resolveDevice(env, target, opts.device)
   const kind = await deviceKind(target, device)
 
-  if (kind === 'physical' && !opts.file) {
-    throw new KitError(
-      'kit builds a simulator app, which a physical device cannot run',
-      'Pass --file <path to a device .app or .ipa>',
-      ExitCode.usage,
-    )
-  }
-
+  const buildOpts = await buildTarget(kind, device)
   const plan: string[][] = []
-  const build = buildPlan(env.root, env.config, platform, {
-    device: kind === 'simulator' ? device : undefined,
-  })
+  const build = buildPlan(env.root, env.config, platform, buildOpts)
   let artifact: string | undefined
   if (opts.file) {
     artifact = resolve(env.root, opts.file)
@@ -223,7 +263,7 @@ export async function runApp(
   } else if (dry) {
     plan.push(build.cmd)
   } else {
-    const built = await buildApp(env, platform, { device: kind === 'simulator' ? device : undefined })
+    const built = await buildApp(env, platform, buildOpts)
     artifact = built.artifact
     plan.push(built.cmd)
   }

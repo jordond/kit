@@ -88,6 +88,31 @@ describe('buildPlan', () => {
     expect(any.cmd).toContain('generic/platform=iOS Simulator')
   })
 
+  test('gradle ios physical: iphoneos destination, automatic signing, the team from config', () => {
+    const plan = buildPlan('/r', gradle, 'ios', { device: '00008130-AAA', physical: true })
+    expect(plan.cmd).toContain('platform=iOS,id=00008130-AAA')
+    expect(plan.cmd).toContain('-allowProvisioningUpdates')
+    expect(plan.cmd.at(-1)).toBe('build')
+    expect(plan.cmd.some((a) => a.startsWith('DEVELOPMENT_TEAM='))).toBe(false)
+    expect(plan.artifactDir).toBe('/r/client/ios/build/kit/Build/Products/Debug-iphoneos')
+    const teamed = cfg({ gradle: { root: 'client' }, app: { ios: { ...ios, teamId: 'TEAM123' } } })
+    const any = buildPlan('/r', teamed, 'ios', { physical: true })
+    expect(any.cmd).toContain('generic/platform=iOS')
+    expect(any.cmd).toContain('DEVELOPMENT_TEAM=TEAM123')
+    const fromRelease = cfg({
+      gradle: { root: 'client' },
+      app: { ios },
+      release: { ios: { bundleIds: ['b'], project: 'p', scheme: 's', output: 'o', teamId: 'REL1' } },
+    })
+    expect(buildPlan('/r', fromRelease, 'ios', { physical: true }).cmd).toContain('DEVELOPMENT_TEAM=REL1')
+  })
+
+  test('toolchain ios physical builds iosArm64', () => {
+    const i = buildPlan('/r', toolchain, 'ios', { physical: true })
+    expect(i.cmd).toEqual(['./kotlin', 'build', '-m', 'iosApp', '-p', 'iosArm64', '-v', 'debug'])
+    expect(i.artifactDir).toBe('/r/tk/build/tasks/_iosApp_buildIosAppIosArm64Debug/bin/Debug-iphoneos')
+  })
+
   test('toolchain android and ios', () => {
     const a = buildPlan('/r', toolchain, 'android')
     expect(a.cmd).toEqual(['./kotlin', 'build', '-m', 'androidApp', '-p', 'android', '-v', 'debug'])

@@ -44,7 +44,10 @@ exit 0`,
   f.script(
     'xcodebuild',
     `echo "xcodebuild $*" >> "$KIT_TEST_LOG"
-mkdir -p client/ios/build/kit/Build/Products/Debug-iphonesimulator/iosApp.app`,
+case "$*" in
+  *"generic/platform=iOS "*|*"platform=iOS,"*) mkdir -p client/ios/build/kit/Build/Products/Debug-iphoneos/iosApp.app ;;
+  *) mkdir -p client/ios/build/kit/Build/Products/Debug-iphonesimulator/iosApp.app ;;
+esac`,
   )
 }
 
@@ -233,11 +236,24 @@ describe.if(process.platform === 'darwin')('kit app ios (simulator)', () => {
     expect(acts()[2]).toBe(`xcrun simctl launch ${SIM} app.example`)
   })
 
-  test('physical device without --file is a usage error', async () => {
+  test('physical device without --file builds for iphoneos, signed, and installs with devicectl', async () => {
     setup('app-gradle')
     const r = await f.kit(['app', 'install', 'ios', '--device', 'PHYS-1'], { env: env() })
-    expect(r.code).toBe(2)
-    expect(r.stderr).toContain('--file')
+    expect(r.code).toBe(0)
+    const build = acts().find((l) => l.startsWith('xcodebuild'))
+    expect(build).toContain('-destination platform=iOS,id=PHYS-1')
+    expect(build).toContain('-allowProvisioningUpdates')
+    expect(acts().at(-1)).toMatch(
+      /^xcrun devicectl device install app --device PHYS-1 .*Debug-iphoneos\/iosApp\.app$/,
+    )
+  })
+
+  test('kit app build ios --physical builds for any device', async () => {
+    setup('app-gradle')
+    const r = await f.kit(['app', 'build', 'ios', '--physical'], { env: env() })
+    expect(r.code).toBe(0)
+    expect(r.stdout.trim()).toMatch(/Debug-iphoneos\/iosApp\.app$/)
+    expect(log().find((l) => l.startsWith('xcodebuild'))).toContain('-destination generic/platform=iOS ')
   })
 
   test('physical device with --file uses devicectl', async () => {

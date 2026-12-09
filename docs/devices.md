@@ -61,8 +61,17 @@ and prints the artifact path on stdout:
 `kit build <target> --release` (AAB) and `--apk` are the signed builds; `kit app build` is for a device.
 
 **Installing.** `kit app install` builds first; `--no-build` installs the newest artifact already there,
-and `--file` installs a given `.apk`, `.app` or `.aab` (an AAB goes through `bundletool`). A physical
-iPhone takes `--device <id> --file <path>` and installs with `devicectl`.
+and `--file` installs a given `.apk`, `.app` or `.aab` (an AAB goes through `bundletool`).
+
+**A physical iPhone or iPad.** `kit app install ios --device <udid|id|name>` (and `kit app run`) builds
+for the device and installs with `devicectl`; the id or name is any `xcrun devicectl list devices` shows.
+The build is `xcodebuild -destination platform=iOS,id=<udid> -allowProvisioningUpdates`, so Xcode signs
+automatically: an Apple account must be signed in to Xcode (Settings > Accounts), and the device is
+registered to the team on the first build. The team is `app.ios.teamId` (falling back to
+`release.ios.teamId`) as `DEVELOPMENT_TEAM`, or the project's own when neither is set. With the Kotlin
+toolchain it is `./kotlin build -p iosArm64`, signed with the module's `settings.ios.teamId`.
+`kit app build ios --physical` builds for any device without one connected, and `--file` installs a
+given device `.app` or `.ipa`. QA, shots, fixtures and `kit app clear` still need a simulator.
 
 The app comes from `release.*` in kit.config.ts. Set `app` only when it differs, or when the repo has no
 release block:

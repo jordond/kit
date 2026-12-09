@@ -629,6 +629,7 @@ Examples
   kit app build android
   APK=$(kit app build android)
   kit app build ios --device <udid>
+  kit app build ios --physical
   kit app build android --release
   kit app build android --dry-run --json
 
@@ -642,7 +643,8 @@ Options
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
       --release          Build the release variant instead of debug
-      --device <string>  Simulator UDID the iOS build targets
+      --device <string>  Simulator UDID, or physical iPhone or iPad (UDID, id or name), the iOS build targets
+      --physical         iOS: a signed build for any physical iPhone or iPad
 
 "
 `;
