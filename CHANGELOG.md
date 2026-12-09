@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.27.1 (2026-12-09)
 
 ### Features
 
 - **app:** `kit app install|run ios --device <physical iPhone or iPad>` builds a signed device app and installs it with `devicectl`, where it used to need `--file`. The device is a UDID, CoreDevice id, serial or name as `xcrun devicectl list devices` shows it. xcodebuild builds for `platform=iOS,id=<udid>` with `-allowProvisioningUpdates` (an Apple account signed in to Xcode), and with `DEVELOPMENT_TEAM` from the new `app.ios.teamId`, falling back to `release.ios.teamId`; the Kotlin toolchain builds `-p iosArm64`. `kit app build ios --physical` builds for any device. See [Devices](docs/devices.md).
+
+### Fixes
+
+- **devices:** adb, emulator and other SDK tools are looked up on the PATH as it is when kit runs them, not as it was when kit started, so a PATH changed in-process finds its own copy before the SDK's.
 
 ## 0.27.0 (2026-12-08)
 
