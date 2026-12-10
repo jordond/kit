@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ExitCode, KitError } from '../errors'
 import { type AppleAction, type AppleIap, type AppleObserved, DRAFT, diffApple } from './apple-diff'
+import { LOCKED, READY_FOR_REVIEW, reviewPlacements, type StagedPayload, withUnstaged } from './apple-review'
 import { replaceReviewScreenshot, uploadReviewScreenshot } from './apple-screenshot'
 import type { Client } from './http'
 import { type AppleDesired, samePrice } from './model'
@@ -17,7 +18,8 @@ export * from './apple-diff'
 /**
  * App Store Connect, one-time in-app purchases (plan-4 §5 Apple). Localizations live on an IAP
  * **version** (API 4.4.1+): kit edits the PREPARE_FOR_SUBMISSION version and creates one when
- * there is none. Prices are a schedule kit always sends whole (current + dated changes).
+ * there is none. A version staged in the app's draft review submission is taken out for the edit
+ * and put back (apple-review.ts). Prices are a schedule kit always sends whole (current + dated changes).
  * Never deletes anything but a review screenshot under `--replace-screenshots`; without the flag
  * one that differs is reported for a manual replace.
  */
@@ -177,6 +179,13 @@ export function appleAdapter(
     ).flatMap((p) => p.data)
     const draft = versions.find((v) => v.attributes.state === DRAFT)
     if (draft) return draft.id
+    // Apple refuses a new version while one is in flight (409 STATE_ERROR.ALREADY_EXISTS).
+    const inFlight = versions.find((v) => v.attributes.state && LOCKED.has(v.attributes.state))
+    if (inFlight) {
+      throw new Error(
+        `the in-app purchase version is ${inFlight.attributes.state}: App Store Connect allows no edit or new version until it leaves review`,
+      )
+    }
     const res = await client.request('POST', 'v1/inAppPurchaseVersions', {
       body: {
         data: {
@@ -187,6 +196,50 @@ export function appleAdapter(
       schema: created,
     })
     return res.data.id
+  }
+
+  async function editLocalizations(
+    id: string,
+    locales: Record<string, { name: string; description: string }>,
+  ): Promise<void> {
+    const version = await draftVersion(id)
+    const have = (
+      await pages(`v1/inAppPurchaseVersions/${version}/localizations`, { limit: 200 }, localizationsResponse)
+    ).flatMap((x) => x.data)
+    for (const [locale, l] of Object.entries(locales)) {
+      const existing = have.find((x) => x.attributes.locale === locale)
+      if (!existing) {
+        await client.request('POST', 'v2/inAppPurchaseLocalizations', {
+          body: {
+            data: {
+              type: 'inAppPurchaseLocalizations',
+              attributes: { locale, name: l.name, description: l.description },
+              relationships: { version: { data: { type: 'inAppPurchaseVersions', id: version } } },
+            },
+          },
+          schema: created,
+        })
+      } else if (existing.attributes.name !== l.name || existing.attributes.description !== l.description) {
+        await client.request('PATCH', `v2/inAppPurchaseLocalizations/${existing.id}`, {
+          body: {
+            data: {
+              type: 'inAppPurchaseLocalizations',
+              id: existing.id,
+              attributes: { name: l.name, description: l.description },
+            },
+          },
+          schema: anyJson,
+        })
+      }
+    }
+  }
+
+  const stagedOpts = () => ({ sleep, pollMs: opts.pollMs, pollLimitMs: opts.pollLimitMs })
+  /** Run `edit` with the product out of its draft review submission when the action says it is staged. */
+  const unstaged = (action: AppleAction, id: string, edit: () => Promise<void>): Promise<void> => {
+    const stagedAt = (action.payload as { staged?: StagedPayload } | undefined)?.staged
+    if (!stagedAt) return edit()
+    return withUnstaged(client, { productId: action.id, iapId: id, staged: stagedAt }, edit, stagedOpts())
   }
 
   const uploadScreenshot = (id: string, shot: NonNullable<AppleDesired['screenshot']>) =>
@@ -259,6 +312,14 @@ export function appleAdapter(
                 }
               : undefined,
           })
+        }
+      }
+      // Only an app with a version READY_FOR_REVIEW has a submission worth reading.
+      if (iaps.some((i) => wanted.has(i.productId) && i.version?.state === READY_FOR_REVIEW)) {
+        const placed = await reviewPlacements(client, app.id)
+        for (const iap of iaps) {
+          const at = iap.version && placed.get(iap.version.id)
+          if (at) iap.review = at
         }
       }
       for (const iap of iaps) {
@@ -388,45 +449,12 @@ export function appleAdapter(
         }
         case 'localizations': {
           const id = ascId(action.id)
-          const version = await draftVersion(id)
-          const have = (
-            await pages(
-              `v1/inAppPurchaseVersions/${version}/localizations`,
-              { limit: 200 },
-              localizationsResponse,
-            )
-          ).flatMap((x) => x.data)
-          for (const [locale, l] of Object.entries(
-            (p as { locales: Record<string, { name: string; description: string }> }).locales,
-          )) {
-            const existing = have.find((x) => x.attributes.locale === locale)
-            if (!existing) {
-              await client.request('POST', 'v2/inAppPurchaseLocalizations', {
-                body: {
-                  data: {
-                    type: 'inAppPurchaseLocalizations',
-                    attributes: { locale, name: l.name, description: l.description },
-                    relationships: { version: { data: { type: 'inAppPurchaseVersions', id: version } } },
-                  },
-                },
-                schema: created,
-              })
-            } else if (
-              existing.attributes.name !== l.name ||
-              existing.attributes.description !== l.description
-            ) {
-              await client.request('PATCH', `v2/inAppPurchaseLocalizations/${existing.id}`, {
-                body: {
-                  data: {
-                    type: 'inAppPurchaseLocalizations',
-                    id: existing.id,
-                    attributes: { name: l.name, description: l.description },
-                  },
-                },
-                schema: anyJson,
-              })
-            }
-          }
+          await unstaged(action, id, () =>
+            editLocalizations(
+              id,
+              (p as { locales: Record<string, { name: string; description: string }> }).locales,
+            ),
+          )
           return
         }
         case 'price': {
@@ -492,13 +520,16 @@ export function appleAdapter(
           return
         case REPLACE_SCREENSHOT_KIND: {
           const { productId, screenshotId, screenshot } = p as unknown as ReplaceScreenshotPayload
-          await replaceReviewScreenshot(
-            client,
-            'inAppPurchase',
-            ascId(action.id),
-            { productId, screenshotId },
-            screenshot,
-            { sleep, pollMs: opts.pollMs, pollLimitMs: opts.pollLimitMs },
+          const id = ascId(action.id)
+          await unstaged(action, id, () =>
+            replaceReviewScreenshot(
+              client,
+              'inAppPurchase',
+              id,
+              { productId, screenshotId },
+              screenshot,
+              stagedOpts(),
+            ),
           )
           return
         }

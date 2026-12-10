@@ -1,3 +1,12 @@
+import {
+  DRAFT,
+  LOCKED,
+  lockReason,
+  READY_FOR_REVIEW,
+  type ReviewPlacement,
+  STAGED_SUFFIX,
+  type StagedPayload,
+} from './apple-review'
 import { replaceBlocked, reviewScreenshotProblem as screenshotProblem } from './apple-screenshot'
 import { type AppleDesired, samePrice } from './model'
 import {
@@ -25,6 +34,8 @@ export interface AppleIap {
   /** The version kit reads localizations from: the draft, else the latest. */
   version?: { id: string; state?: string }
   hasDraft: boolean
+  /** Where `version` sits in an open review submission, when it is in one kit can read. */
+  review?: ReviewPlacement
   localizations: { id: string; locale: string; name: string; description: string }[]
   scheduleId?: string
   /** USA manual prices. */
@@ -46,7 +57,19 @@ const TYPE_WORD: Record<string, string> = {
   NON_RENEWING_SUBSCRIPTION: 'non-renewing subscription',
 }
 
-export const DRAFT = 'PREPARE_FOR_SUBMISSION'
+export { DRAFT }
+
+/**
+ * The version's place in the app's draft review submission when it is staged there (selected on
+ * the version page, not yet sent to Apple), else undefined.
+ */
+export function staged(o: AppleIap): StagedPayload | undefined {
+  if (!o.version || o.version.state !== READY_FOR_REVIEW || !o.review || o.review.submitted) return undefined
+  if (o.state && LOCKED.has(o.state)) return undefined
+  return { submissionId: o.review.submissionId, itemId: o.review.itemId, versionId: o.version.id }
+}
+
+const STAGED_WORDS = 'staged for review with the next app version'
 
 /** Price in effect `today` and the dated ones after it, from the USA manual prices. */
 
@@ -80,10 +103,10 @@ export function observedPrices(
 export type AppleAction =
   | Action<{ message: string }>
   | Action<{ attributes: Record<string, unknown> }>
-  | Action<{ locales: Record<string, { name: string; description: string }> }>
+  | Action<{ locales: Record<string, { name: string; description: string }>; staged?: StagedPayload }>
   | Action<{ price: string; scheduled: { from: string; price: string }[]; points?: Record<string, string> }>
   | Action<{ screenshot: NonNullable<AppleDesired['screenshot']> }>
-  | Action<ReplaceScreenshotPayload>
+  | Action<ReplaceScreenshotPayload & { staged?: StagedPayload }>
   | Action
 
 export interface AppleDiffOptions {
@@ -110,6 +133,7 @@ export function diffApple(
 
   for (const d of desired) {
     const o = byId.get(d.productId)
+    const stagedAt = o && staged(o)
     const notes: string[] = []
     const skippedScreenshots: { id: string; reason: string }[] = []
     if (!approved.has(d.type)) {
@@ -169,15 +193,21 @@ export function diffApple(
     }
     if (Object.keys(changedLocales).length) {
       fields.push(...Object.keys(changedLocales).map((l) => `localization ${l}`))
-      const newVersion = o.hasDraft ? '' : ' (new version)'
-      act(
-        d.productId,
-        'localizations',
-        `localization ${Object.keys(changedLocales).join(', ')}${newVersion}`,
-        {
-          locales: changedLocales,
-        },
-      )
+      const list = Object.keys(changedLocales).join(', ')
+      // A version in flight takes no new version: staged, kit edits it in place; else it waits.
+      const locked = stagedAt ? undefined : lockReason([o.state, o.version?.state], 'it', o.review?.submitted)
+      if (locked) notes.push(`localization ${list} not changed: ${locked}`)
+      else {
+        const how = stagedAt ? STAGED_SUFFIX : o.hasDraft || !o.version ? '' : ' (new version)'
+        actions.push({
+          store: 'apple',
+          id: d.productId,
+          kind: 'localizations',
+          summary: `localization ${list}${how}`,
+          payload: { locales: changedLocales, ...(stagedAt ? { staged: stagedAt } : {}) },
+          ...(stagedAt ? { unstage: true } : {}),
+        })
+      }
     }
     for (const extra of o.localizations.filter((x) => !(x.locale in d.localizations))) {
       notes.push(`localization ${extra.locale} is not in the file (kept)`)
@@ -213,20 +243,36 @@ export function diffApple(
         const problem = screenshotProblem(s, d.screenshot)
         if (problem) {
           fields.push('screenshot')
-          const blocked = opts.replaceScreenshots ? replaceBlocked(s, [o.state, o.version?.state]) : undefined
+          const blocked = opts.replaceScreenshots
+            ? replaceBlocked(s, [o.state, stagedAt ? undefined : o.version?.state], o.review?.submitted)
+            : undefined
           if (!opts.replaceScreenshots) notes.push(problem)
           else if (blocked) {
             notes.push(`review screenshot not replaced: ${blocked}`)
             skippedScreenshots.push({ id: d.productId, reason: blocked })
           } else {
-            act(d.productId, REPLACE_SCREENSHOT_KIND, 'replace screenshot', {
-              productId: d.productId,
-              screenshotId: s.id,
-              screenshot: d.screenshot,
-            } satisfies ReplaceScreenshotPayload)
+            actions.push({
+              store: 'apple',
+              id: d.productId,
+              kind: REPLACE_SCREENSHOT_KIND,
+              summary: `replace screenshot${stagedAt ? STAGED_SUFFIX : ''}`,
+              payload: {
+                productId: d.productId,
+                screenshotId: s.id,
+                screenshot: d.screenshot,
+                ...(stagedAt ? { staged: stagedAt } : {}),
+              } satisfies ReplaceScreenshotPayload & { staged?: StagedPayload },
+              ...(stagedAt ? { unstage: true } : {}),
+            })
           }
         }
       }
+    }
+
+    if (actions.some((a) => a.id === d.productId && a.unstage)) {
+      notes.push(
+        `${STAGED_WORDS}: sync takes it out of the draft review submission for the edit and puts it back`,
+      )
     }
 
     rows.push({
@@ -234,9 +280,7 @@ export function diffApple(
       id: d.productId,
       sync: fields.length ? 'differs' : 'in-sync',
       ...(fields.length ? { fields } : {}),
-      storeState: [o.state, o.version?.state ? `version ${o.version.state}` : undefined]
-        .filter(Boolean)
-        .join(' · '),
+      storeState: [o.state, versionWords(o)].filter(Boolean).join(' · '),
       notes,
       ...(skippedScreenshots.length ? { skippedScreenshots } : {}),
     })
@@ -257,6 +301,14 @@ export function diffApple(
     }
   }
   return { rows, actions }
+}
+
+function versionWords(o: AppleIap): string | undefined {
+  if (!o.version?.state) return undefined
+  if (staged(o)) return STAGED_WORDS
+  if (o.version.state === READY_FOR_REVIEW && o.review?.submitted)
+    return `version ${READY_FOR_REVIEW} (submitted for review)`
+  return `version ${o.version.state}`
 }
 
 function createAttributes(d: AppleDesired): Record<string, unknown> {

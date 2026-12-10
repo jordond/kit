@@ -141,6 +141,9 @@ export function appleSubscriptionsAdapter(
     return ids
   }
 
+  // Unlike one-time products (apple-review.ts), a version staged in the app's draft review
+  // submission is not taken out: whether subscriptions stage the same way, and their item type code,
+  // were not verified.
   async function draftVersion(kind: Localizable, id: string): Promise<string> {
     const versions = (await pages(kind.versions(id), { limit: 50 }, versionsResponse)).flatMap((p) => p.data)
     const draft = versions.find((v) => v.attributes.state === DRAFT)

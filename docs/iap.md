@@ -174,7 +174,9 @@ App Store Connect takes edited text for review), the full price schedule (the cu
 dated change still ahead, USA as the base), availability in every territory and new ones, and the
 review screenshot. An existing product gets only what differs. `type` cannot change; Family Sharing
 cannot be turned off; a review screenshot that differs is reported, not replaced (kit never deletes:
-delete it in App Store Connect and sync again, or pass `--replace-screenshots`, below).
+delete it in App Store Connect and sync again, or pass `--replace-screenshots`, below). A product
+staged for review with the app's next version is taken out of the draft review submission for the
+edit and put back ([below](#products-staged-for-review)).
 
 **Google Play.** One `onetimeproducts` PATCH per product creates or updates it with the listings and one
 buy option (`legacyCompatible: true`, which RevenueCat and older billing libraries read). On create and
@@ -234,8 +236,10 @@ nothing on Google Play or RevenueCat, where the flag does nothing.
 - It deletes in production, so it shows the count and the product ids and asks you to type `prod`.
   `--yes` does not skip that; off a terminal it stops with exit 2. On GitHub Actions the `production`
   environment's reviewers are the confirmation, as for a production release.
-- A product in review (`WAITING_FOR_REVIEW`, `IN_REVIEW`, or a version in `READY_FOR_REVIEW`) is
-  skipped with the reason, as is one still processing an upload. In every other state kit sends the
+- A product in review (`WAITING_FOR_REVIEW`, `IN_REVIEW`, or a version in `READY_FOR_REVIEW` in a
+  submitted review submission) is skipped with the reason, as is one still processing an upload. A
+  product staged in the draft review submission is not skipped: it is unstaged for the replace and
+  restaged ([below](#products-staged-for-review)); the `prod` confirmation is the same. In every other state kit sends the
   delete; if App Store Connect answers 409, that product is skipped with Apple's reason and the rest
   carry on. Skips do not fail the run. `READY_TO_SUBMIT` and `MISSING_METADATA` products are the
   ones Apple documents as editable; other states are left to its answer.
@@ -244,6 +248,34 @@ nothing on Google Play or RevenueCat, where the flag does nothing.
   uploaded by the usual path.
 - `--json` adds `screenshots: { planned, replaced, skipped: [{ id, reason }], failed: [{ id, error }] }`
   to the `apple` store, by Apple product id.
+
+### Products staged for review
+
+Selecting a first-time in-app purchase on the app version page in App Store Connect puts its version in
+the app's draft review submission: the product stays `READY_TO_SUBMIT`, its version reads
+`READY_FOR_REVIEW`, and App Store Connect locks the version's localizations and the review screenshot,
+although nothing has gone to Apple. `status` shows such a product as staged for review with the next
+app version.
+
+When a staged product's localization or (with `--replace-screenshots`) review screenshot differs,
+`sync` takes it out of the draft submission, waits until its version reads `PREPARE_FOR_SUBMISSION`,
+edits that version (no new version is made), and puts it back in the same submission. The plan says so
+(`~ membership_card  localization en-US (unstage, edit, restage)`), `--dry-run` lists the products it
+would take out and sends nothing, and the confirmation says they leave the draft submission for the
+length of the edit. No flag is needed for it.
+
+- It is put back even when the edit fails; the error names the product.
+- If putting it back fails, the run names the product and its App Store Connect id as left out of the
+  draft review submission and exits 1. Select it again under In-App Purchases on the app version page;
+  a later sync does not put it back, since nothing marks it as staged any more.
+- A product whose submission was submitted, or that is `WAITING_FOR_REVIEW` or `IN_REVIEW`, is left
+  alone: a localization change is a note, a screenshot replace a skip.
+- kit matches a submission item to its version by the item id, which App Store Connect builds from the
+  submission and version ids. That is observed, not documented: an item id kit cannot read is treated
+  as not staged, and the product stays locked.
+- Subscriptions are not unstaged. Whether App Store Connect stages subscription versions the same way
+  was not verified: a `READY_FOR_REVIEW` plan's screenshot replace is skipped as locked, and a
+  localization change for it fails with App Store Connect's answer, as before.
 
 `status` prints, per product per store: `missing`, `in sync`, `differs (fields)` or `extra` (in the
 store, not in the file), the store's state (Apple's IAP and version state, Play's purchase option state,

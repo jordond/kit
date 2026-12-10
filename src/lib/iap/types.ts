@@ -34,6 +34,11 @@ export interface Action<P = unknown> {
   summary: string
   /** What apply needs; never printed. */
   payload?: P
+  /**
+   * Apple: the product is staged in the app's draft review submission; apply takes it out for the
+   * edit and puts it back.
+   */
+  unstage?: boolean
 }
 
 export interface ActionResult {

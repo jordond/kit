@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { redact } from '../secrets'
+import { lockReason } from './apple-review'
 import { type Client, StoreError } from './http'
 import { ActionRefused } from './types'
 
@@ -159,23 +160,19 @@ export async function replaceReviewScreenshot(
   }
 }
 
-/** Version and product states in which App Store Connect locks the review screenshot. */
-const IN_REVIEW = new Set(['READY_FOR_REVIEW', 'WAITING_FOR_REVIEW', 'IN_REVIEW'])
-
 /**
  * Why `--replace-screenshots` leaves a screenshot that differs alone, or undefined when it can be
- * replaced. `states` are the product's and its version's. Other states are left to Apple: a 409 on
- * the delete skips the product the same way.
+ * replaced. `states` are the product's and its version's (leave out the version's state when kit
+ * unstages it); `submitted` says the version is in a review submission that went to Apple. Other
+ * states are left to Apple: a 409 on the delete skips the product the same way.
  */
 export function replaceBlocked(
   s: { state?: string | null },
   states: (string | undefined)[],
+  submitted?: boolean,
 ): string | undefined {
   if (s.state === 'UPLOAD_COMPLETE') return 'it is still processing: sync again shortly'
-  const locked = states.find((x) => x && IN_REVIEW.has(x))
-  return locked
-    ? `the product is ${locked}: App Store Connect locks the review screenshot while it is in review`
-    : undefined
+  return lockReason(states, 'the review screenshot', submitted)
 }
 
 const REPLACE_HINT = 'or run `kit iap sync --replace-screenshots`'

@@ -56,6 +56,18 @@ export class FakeAsc {
   lockScreenshots = false
   /** Fail the next N screenshot part uploads (the pre-signed PUT). */
   failUploads = 0
+  /** Review submissions of the app; a draft is READY_FOR_REVIEW with no submittedDate. */
+  reviewSubmissions = new Map<string, { state: string; submittedDate: string | null }>()
+  /** Review submission items by id (base64url of `<submission>|17|<iap version>`, as Apple's look). */
+  reviewItems = new Map<string, { submission: string; version: string }>()
+  /** Version reads a version stays READY_FOR_REVIEW after its item is deleted, before PREPARE_FOR_SUBMISSION. */
+  unstageLag = 0
+  /** Refuse the next N review submission item creates with a 409. */
+  failRestage = 0
+  /** Refuse the next N localization edits (PATCH) with a 409. */
+  failLocalizationEdits = 0
+  /** Versions on their way out of a submission: reads left before they turn PREPARE_FOR_SUBMISSION. */
+  private leaving = new Map<string, number>()
   private seq = 1000
   /** Auto-renewable subscriptions: groups, plans, prices, offers (own file). */
   readonly subs: FakeAscSubscriptions = new FakeAscSubscriptions(this)
@@ -127,6 +139,34 @@ export class FakeAsc {
 
   byProductId(productId: string): AscIap | undefined {
     return [...this.iaps.values()].find((i) => i.productId === productId)
+  }
+
+  /**
+   * Stage a product's latest version in the app's draft review submission, as selecting it on the
+   * app version page does; `submittedDate` makes the submission one already sent to Apple.
+   */
+  stage(productId: string, opts: { submittedDate?: string; itemId?: string } = {}): string {
+    const iap = this.byProductId(productId)!
+    const version = iap.versions.at(-1)!
+    let sub = [...this.reviewSubmissions.entries()].find(
+      ([, x]) => x.state === 'READY_FOR_REVIEW' && x.submittedDate === (opts.submittedDate ?? null),
+    )?.[0]
+    if (!sub) {
+      sub = this.nextId()
+      this.reviewSubmissions.set(sub, {
+        state: opts.submittedDate ? 'WAITING_FOR_REVIEW' : 'READY_FOR_REVIEW',
+        submittedDate: opts.submittedDate ?? null,
+      })
+    }
+    const item = opts.itemId ?? Buffer.from(`${sub}|17|${version}`).toString('base64url')
+    this.reviewItems.set(item, { submission: sub, version })
+    this.versions.get(version)!.state = opts.submittedDate ? 'WAITING_FOR_REVIEW' : 'READY_FOR_REVIEW'
+    return item
+  }
+
+  private versionState(id: string): string {
+    const v = this.versions.get(id)!
+    return v.state
   }
 
   private state(iap: AscIap): string {
@@ -239,6 +279,14 @@ export class FakeAsc {
     if (req.method === 'GET' && (m = p.match(/^v2\/inAppPurchases\/(\w+)\/versions$/))) {
       const iap = this.iaps.get(m[1]!)
       if (!iap) return this.error(404, 'NOT_FOUND', 'no iap')
+      for (const v of iap.versions) {
+        const left = this.leaving.get(v)
+        if (left === undefined) continue
+        if (left <= 0) {
+          this.leaving.delete(v)
+          this.versions.get(v)!.state = 'PREPARE_FOR_SUBMISSION'
+        } else this.leaving.set(v, left - 1)
+      }
       return json({
         data: iap.versions.map((id) => ({
           type: 'inAppPurchaseVersions',
@@ -253,6 +301,16 @@ export class FakeAsc {
       const iap = this.iaps.get(iapId)!
       if (iap.versions.some((v) => this.versions.get(v)!.state === 'PREPARE_FOR_SUBMISSION')) {
         return this.error(409, 'STATE_ERROR', 'a draft version exists')
+      }
+      const inflight = iap.versions.find((v) =>
+        ['READY_FOR_REVIEW', ...ASC_IN_REVIEW].includes(this.versionState(v)),
+      )
+      if (inflight) {
+        return this.error(
+          409,
+          'STATE_ERROR.ALREADY_EXISTS',
+          `There is already an inflight version with id '${inflight}' for inAppPurchase ${iapId}`,
+        )
       }
       const id = this.nextId()
       // A new version starts with the latest version's localizations.
@@ -298,6 +356,13 @@ export class FakeAsc {
     if (req.method === 'PATCH' && (m = p.match(/^v2\/inAppPurchaseLocalizations\/(\w+)$/))) {
       const l = this.localizations.get(m[1]!)!
       const a = body.data.attributes!
+      if (this.versionState(l.version) !== 'PREPARE_FOR_SUBMISSION') {
+        return this.error(409, 'STATE_ERROR.IAP_VERSION_UNMODIFIABLE', 'The version cannot be modified')
+      }
+      if (this.failLocalizationEdits > 0) {
+        this.failLocalizationEdits--
+        return this.error(409, 'ENTITY_ERROR', 'The localization edit was refused')
+      }
       if ('locale' in a) return this.error(409, 'ENTITY_ERROR.ATTRIBUTE.INVALID', 'locale is not editable')
       Object.assign(l, a)
       return json({ data: { type: 'inAppPurchaseLocalizations', id: m[1] } })
@@ -468,9 +533,65 @@ export class FakeAsc {
       if (this.lockScreenshots || ASC_IN_REVIEW.includes(this.state(iap))) {
         return this.error(409, 'STATE_ERROR', 'The screenshot cannot be deleted in the current state.')
       }
+      if (iap.versions.some((v) => this.versionState(v) === 'READY_FOR_REVIEW')) {
+        return this.error(
+          409,
+          'ENTITY_ERROR.MEDIA_ASSET_DELETE_NOT_ALLOWED',
+          'The screenshot cannot be deleted.',
+        )
+      }
       this.screenshots.delete(m[1]!)
       iap.screenshot = undefined
       return new Response(null, { status: 204 })
+    }
+    if (req.method === 'GET' && p === 'v1/reviewSubmissions') {
+      if (req.query.get('filter[app]') !== this.appId)
+        return this.error(400, 'PARAMETER_ERROR', 'filter[app]')
+      return json({
+        data: [...this.reviewSubmissions.entries()].map(([id, x]) => ({
+          type: 'reviewSubmissions',
+          id,
+          attributes: { platform: null, submittedDate: x.submittedDate, state: x.state },
+        })),
+        links: {},
+      })
+    }
+    if (req.method === 'GET' && (m = p.match(/^v1\/reviewSubmissions\/(\w+)\/items$/))) {
+      const items = [...this.reviewItems.entries()].filter(([, x]) => x.submission === m![1])
+      const { items: page, next } = this.page(items, req, p)
+      return json({
+        data: page.map(([id]) => ({
+          type: 'reviewSubmissionItems',
+          id,
+          attributes: { state: 'READY_FOR_REVIEW' },
+          relationships: { appStoreVersion: { data: null }, appEvent: { data: null } },
+        })),
+        links: { next },
+      })
+    }
+    if (req.method === 'DELETE' && (m = p.match(/^v1\/reviewSubmissionItems\/([\w=-]+)$/))) {
+      const item = this.reviewItems.get(m[1]!)
+      if (!item) return this.error(404, 'NOT_FOUND', 'no item')
+      if (this.reviewSubmissions.get(item.submission)!.submittedDate)
+        return this.error(409, 'STATE_ERROR', 'The submission was submitted')
+      this.reviewItems.delete(m[1]!)
+      this.leaving.set(item.version, this.unstageLag)
+      return new Response(null, { status: 204 })
+    }
+    if (req.method === 'POST' && p === 'v1/reviewSubmissionItems') {
+      const rel = body.data.relationships!
+      const sub = ((rel.reviewSubmission as Json).data as Json).id as string
+      const version = ((rel.inAppPurchaseVersion as Json).data as Json).id as string
+      if (!this.reviewSubmissions.has(sub) || !this.versions.has(version))
+        return this.error(404, 'NOT_FOUND', 'no submission or version')
+      if (this.failRestage > 0 || this.leaving.has(version)) {
+        if (this.failRestage > 0) this.failRestage--
+        return this.error(409, 'STATE_ERROR', 'The item cannot be added in the current state')
+      }
+      const id = Buffer.from(`${sub}|17|${version}`).toString('base64url')
+      this.reviewItems.set(id, { submission: sub, version })
+      this.versions.get(version)!.state = 'READY_FOR_REVIEW'
+      return json({ data: { type: 'reviewSubmissionItems', id } }, 201)
     }
     const sub = this.subs.handle(req)
     if (sub) return sub

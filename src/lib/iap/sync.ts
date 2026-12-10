@@ -49,6 +49,9 @@ import {
  * `--replace-screenshots` is the one delete: an App Store review screenshot that differs from the
  * file is deleted and uploaded again. It has the production gate (type "prod"; `--yes` does not
  * skip it), and a product Apple will not let go of is skipped with the reason.
+ *
+ * An App Store product staged in the app's draft review submission is taken out of it for a
+ * localization or screenshot edit and put back in the same run; the confirmation says so.
  */
 
 export interface IapRunOptions {
@@ -387,7 +390,14 @@ export async function runIap(
   if (replaceScreenshots && !replacing.length && !storeFailed && !shots.some((s) => s.skipped.length)) {
     ctx.log.info('No review screenshot to replace')
   }
+  const unstaging = [...new Set(reports.flatMap((r) => r.actions.filter((a) => a.unstage).map((a) => a.id)))]
+  const products = (n: number) => `${n} product${n === 1 ? '' : 's'}`
   if (!total || ctx.flags.dryRun) {
+    if (ctx.flags.dryRun && unstaging.length) {
+      ctx.log.info(
+        `Would take ${products(unstaging.length)} out of the draft review submission for the edit and put ${unstaging.length === 1 ? 'it' : 'them'} back: ${unstaging.join(', ')}`,
+      )
+    }
     if (ctx.flags.dryRun && replacing.length) {
       ctx.log.info(
         `Would delete and replace ${replacing.length} review screenshot${replacing.length === 1 ? '' : 's'}: ${replacing.join(', ')}`,
@@ -405,6 +415,11 @@ export async function runIap(
     if (ctx.flags.json) json(!storeFailed)
     if (storeFailed) process.exitCode = ExitCode.failed
     return
+  }
+  if (unstaging.length) {
+    ctx.log.warn(
+      `${products(unstaging.length)} staged for review with the next app version ${unstaging.length === 1 ? 'leaves' : 'leave'} the draft review submission for the length of the edit, and ${unstaging.length === 1 ? 'goes' : 'go'} back in this run: ${unstaging.join(', ')}`,
+    )
   }
   const go = replacing.length
     ? await confirmReplace(ctx, replacing, total)

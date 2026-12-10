@@ -239,6 +239,42 @@ describe('kit iap', () => {
     expect(bad.stderr).toContain('Not in the product file: nope')
   })
 
+  test('a product staged in the draft review submission: status, dry run, then unstage, edit, restage', async () => {
+    expect((await iap(['sync', '--yes', '--store', 'apple'])).code).toBe(0)
+    fakes.asc.stage('membership_card')
+    const renamed = structuredClone(PRODUCTS)
+    renamed.products[0]!.description = 'Unlimited shelf.'
+    writeFileSync(join(fx.dir, 'contract/products.json'), JSON.stringify(renamed, null, 2))
+    fakes.log.length = 0
+
+    const status = await iap(['status', '--store', 'apple'])
+    expect(status.stderr).toContain('staged for review with the next app version')
+    expect(status.stderr).not.toContain('in review')
+
+    const dry = await iap(['sync', '--dry-run', '--store', 'apple'])
+    expect(dry.code).toBe(0)
+    expect(dry.stderr).toMatch(/~ membership_card\s+localization en-US \(unstage, edit, restage\)/)
+    expect(dry.stderr).toContain(
+      'Would take 1 product out of the draft review submission for the edit and put it back: membership_card',
+    )
+    expect(fakes.writes()).toEqual([])
+
+    const r = await iap(['sync', '--yes', '--store', 'apple'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('leaves the draft review submission for the length of the edit')
+    expect(
+      fakes
+        .writes('asc')
+        .map((w) => `${w.method} ${w.method === 'POST' ? w.path : w.path.replace(/\/[^/]+$/, '/…')}`),
+    ).toEqual([
+      'DELETE v1/reviewSubmissionItems/…',
+      'PATCH v2/inAppPurchaseLocalizations/…',
+      'POST v1/reviewSubmissionItems',
+    ])
+    const card = fakes.asc.byProductId('membership_card')!
+    expect(fakes.asc.versions.get(card.versions.at(-1)!)!.state).toBe('READY_FOR_REVIEW')
+  })
+
   describe('sync --replace-screenshots', () => {
     const deletes = () => fakes.writes('asc').filter((w) => w.method === 'DELETE')
     /** Everything synced, then the local review screenshot is regenerated. */

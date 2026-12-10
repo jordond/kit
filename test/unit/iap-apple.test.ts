@@ -290,6 +290,64 @@ describe('diffApple', () => {
     })
   })
 
+  describe('staged in a draft review submission', () => {
+    const shot = { path: '/s.png', fileName: 's.png', size: 3, md5: 'abc' }
+    const renamed = desired({
+      screenshot: shot,
+      localizations: { 'en-US': { name: 'New', description: 'Unlimited shelf.' } },
+    })
+    const stagedIap = (review: AppleIap['review']) =>
+      iap({
+        version: { id: 'v1', state: 'READY_FOR_REVIEW' },
+        hasDraft: false,
+        review,
+        screenshot: { id: 's9', checksum: 'def', state: 'COMPLETE' },
+      })
+
+    test('a staged product is unstaged, edited and restaged; status says staged, not in review', () => {
+      const d = diffApple(
+        [renamed],
+        observed([stagedIap({ submissionId: 'sub', itemId: 'item', submitted: false })]),
+        { extras: true, replaceScreenshots: true },
+      )
+      expect(d.actions.map((a) => a.summary)).toEqual([
+        'localization en-US (unstage, edit, restage)',
+        'replace screenshot (unstage, edit, restage)',
+      ])
+      expect(d.actions.every((a) => a.unstage)).toBe(true)
+      const staged = { submissionId: 'sub', itemId: 'item', versionId: 'v1' }
+      expect(d.actions.map((a) => (a.payload as { staged: unknown }).staged)).toEqual([staged, staged])
+      expect(d.rows[0]!.storeState).toBe('READY_TO_SUBMIT · staged for review with the next app version')
+      expect(d.rows[0]!.skippedScreenshots).toBeUndefined()
+      expect(d.rows[0]!.notes!.join()).toContain('takes it out of the draft review submission')
+      expect(d.rows[0]!.notes!.join()).not.toContain('in review')
+    })
+
+    test('a submitted submission stays locked and says in review', () => {
+      const d = diffApple(
+        [renamed],
+        observed([stagedIap({ submissionId: 'sub', itemId: 'item', submitted: true })]),
+        { extras: true, replaceScreenshots: true },
+      )
+      expect(d.actions).toEqual([])
+      expect(d.rows[0]!.storeState).toBe('READY_TO_SUBMIT · version READY_FOR_REVIEW (submitted for review)')
+      expect(d.rows[0]!.skippedScreenshots![0]!.reason).toContain('while it is in review')
+      expect(d.rows[0]!.notes!.join()).toContain('localization en-US not changed')
+    })
+
+    test('READY_FOR_REVIEW in no submission kit can read: locked, not called in review', () => {
+      const d = diffApple([renamed], observed([stagedIap(undefined)]), {
+        extras: true,
+        replaceScreenshots: true,
+      })
+      expect(d.actions).toEqual([])
+      const reason = d.rows[0]!.skippedScreenshots![0]!.reason
+      expect(reason).toContain('READY_FOR_REVIEW')
+      expect(reason).not.toContain('in review')
+      expect(d.rows[0]!.notes!.join()).toContain('localization en-US not changed')
+    })
+  })
+
   test('a screenshot that never finished uploading is not in sync', () => {
     const r = diffApple(
       [desired({ screenshot: { path: '/s.png', fileName: 's.png', size: 3, md5: 'abc' } })],
@@ -466,6 +524,167 @@ describe('apple adapter against the fake', () => {
         checksum: shot.md5,
         state: 'COMPLETE',
       })
+    })
+  })
+
+  describe('staged in a draft review submission', () => {
+    const renamed = (over: Partial<AppleDesired> = {}) =>
+      desired({
+        screenshot: shot,
+        localizations: { 'en-US': { name: 'Card', description: 'Unlimited shelf.' } },
+        ...over,
+      })
+    /** A product as App Store Connect has it once selected on the version page; its item id. */
+    function seedStaged(opts: { submittedDate?: string; itemId?: string; state?: string } = {}) {
+      fakes.asc.seed({
+        productId: 'membership_card',
+        name: 'Membership Card',
+        familySharable: true,
+        state: opts.state,
+        localizations: { 'en-US': { name: 'Membership Card', description: 'Unlimited shelf.' } },
+        prices: [{ startDate: null, price: '4.99' }],
+        availability: true,
+        screenshot: { fileName: shot.fileName, fileSize: shot.size, checksum: shot.md5 },
+      })
+      return fakes.asc.stage('membership_card', opts)
+    }
+    const card = () => fakes.asc.byProductId('membership_card')!
+    const versionState = () => fakes.asc.versions.get(card().versions[0]!)!.state
+    const writes = () => fakes.writes('asc').map((w) => `${w.method} ${w.path}`)
+
+    test('localization: delete the item, wait, patch the localization, put the item back', async () => {
+      const item = seedStaged()
+      const r = await sync([renamed()])
+      expect(r.failures).toEqual([])
+      expect(r.plan.map((a) => a.summary)).toEqual(['localization en-US (unstage, edit, restage)'])
+      const [loc] = [...fakes.asc.localizations.keys()]
+      expect(writes()).toEqual([
+        `DELETE v1/reviewSubmissionItems/${item}`,
+        `PATCH v2/inAppPurchaseLocalizations/${loc}`,
+        'POST v1/reviewSubmissionItems',
+      ])
+      const del = fakes.log.findIndex((x) => x.method === 'DELETE')
+      const patch = fakes.log.findIndex((x) => x.method === 'PATCH')
+      expect(
+        fakes.log.slice(del, patch).some((x) => x.path === `v2/inAppPurchases/${card().id}/versions`),
+      ).toBe(true)
+      const restage = fakes.log.find((x) => x.method === 'POST')!.body as {
+        data: unknown
+      }
+      const [sub] = [...fakes.asc.reviewSubmissions.keys()]
+      expect(restage.data).toEqual({
+        type: 'reviewSubmissionItems',
+        relationships: {
+          reviewSubmission: { data: { type: 'reviewSubmissions', id: sub! } },
+          inAppPurchaseVersion: { data: { type: 'inAppPurchaseVersions', id: card().versions[0]! } },
+        },
+      })
+      expect(fakes.asc.localizations.get(loc!)!.name).toBe('Card')
+      expect(versionState()).toBe('READY_FOR_REVIEW')
+      expect(card().versions).toHaveLength(1)
+      expect((await sync([renamed()])).plan).toEqual([])
+    })
+
+    test('--replace-screenshots: unstage, delete, upload, restage', async () => {
+      const item = seedStaged()
+      fakes.asc.screenshots.get(card().screenshot!)!.checksum = 'f'.repeat(32)
+      const old = card().screenshot
+      const r = await sync([desired({ screenshot: shot })], true)
+      expect(r.failures).toEqual([])
+      expect(r.plan.map((a) => a.summary)).toEqual(['replace screenshot (unstage, edit, restage)'])
+      expect(writes()).toEqual([
+        `DELETE v1/reviewSubmissionItems/${item}`,
+        `DELETE v1/inAppPurchaseAppStoreReviewScreenshots/${old}`,
+        'POST v1/inAppPurchaseAppStoreReviewScreenshots',
+        `PATCH v1/inAppPurchaseAppStoreReviewScreenshots/${card().screenshot}`,
+        'POST v1/reviewSubmissionItems',
+      ])
+      expect(fakes.asc.screenshots.get(card().screenshot!)).toMatchObject({ checksum: shot.md5 })
+      expect(versionState()).toBe('READY_FOR_REVIEW')
+    })
+
+    test('waits while the version still reads READY_FOR_REVIEW after the delete', async () => {
+      seedStaged()
+      fakes.asc.unstageLag = 2
+      const r = await sync([renamed()])
+      expect(r.failures).toEqual([])
+      const del = fakes.log.findIndex((x) => x.method === 'DELETE')
+      const patch = fakes.log.findIndex((x) => x.method === 'PATCH')
+      const polls = fakes.log
+        .slice(del, patch)
+        .filter((x) => x.path === `v2/inAppPurchases/${card().id}/versions`)
+      // Three reads until it turns PREPARE_FOR_SUBMISSION, then the edit's own read of the versions.
+      expect(polls).toHaveLength(4)
+      expect(versionState()).toBe('READY_FOR_REVIEW')
+    })
+
+    test('an edit that fails still restages, and names the product', async () => {
+      seedStaged()
+      fakes.asc.failLocalizationEdits = 1
+      const r = await sync([renamed()])
+      expect(r.failures).toHaveLength(1)
+      expect(r.failures[0]).toContain('membership_card: membership_card: ')
+      expect(r.failures[0]).toContain('The localization edit was refused')
+      expect(r.failures[0]).toContain('back in the draft review submission')
+      expect(writes().at(-1)).toBe('POST v1/reviewSubmissionItems')
+      expect(versionState()).toBe('READY_FOR_REVIEW')
+      expect(fakes.asc.reviewItems.size).toBe(1)
+    })
+
+    test('a restage that fails names the product as left out of the draft submission', async () => {
+      seedStaged()
+      fakes.asc.failRestage = 99
+      const r = await sync([renamed()])
+      expect(r.failures).toHaveLength(1)
+      expect(r.failures[0]).toContain(
+        `membership_card (App Store Connect id ${card().id}) is left out of the draft review submission`,
+      )
+      expect(r.failures[0]).toContain('app version page in App Store Connect')
+      expect(writes().filter((w) => w === 'POST v1/reviewSubmissionItems')).toHaveLength(5)
+      expect(versionState()).toBe('PREPARE_FOR_SUBMISSION')
+      expect(fakes.asc.localizations.get([...fakes.asc.localizations.keys()][0]!)!.name).toBe('Card')
+    })
+
+    test('a submitted submission or a product in review is skipped: nothing deleted', async () => {
+      for (const opts of [{ submittedDate: '2026-11-20T10:00:00Z' }, { state: 'IN_REVIEW' }]) {
+        fakes.stop()
+        fakes = startFakes()
+        seedStaged(opts)
+        fakes.asc.screenshots.get(card().screenshot!)!.checksum = 'f'.repeat(32)
+        const r = await sync([renamed()], true)
+        expect(r.plan).toEqual([])
+        expect(fakes.writes('asc')).toEqual([])
+        const a = adapter(true)
+        const d = a.diff([renamed()], await a.observe([renamed()]))
+        expect(d.rows[0]!.skippedScreenshots![0]!.reason).toContain('in review')
+        expect(d.rows[0]!.notes!.join()).toContain('localization en-US not changed')
+      }
+    })
+
+    test('an item id that does not decode is not staged: no delete', async () => {
+      for (const itemId of ['not-a-real-item', Buffer.from('x|99|y').toString('base64url')]) {
+        fakes.stop()
+        fakes = startFakes()
+        seedStaged({ itemId })
+        const r = await sync([renamed()], true)
+        expect(r.plan).toEqual([])
+        expect(fakes.writes('asc')).toEqual([])
+      }
+    })
+
+    test('planning (status, --dry-run) sends no write', async () => {
+      seedStaged()
+      fakes.asc.screenshots.get(card().screenshot!)!.checksum = 'f'.repeat(32)
+      const a = adapter(true)
+      const o = await a.observe([renamed()])
+      const plan = await a.prepare!(a.diff([renamed()], o).actions, o)
+      expect(plan.map((x) => x.kind)).toEqual(['localizations', 'replace-screenshot'])
+      expect(fakes.writes('asc')).toEqual([])
+    })
+
+    test('no product READY_FOR_REVIEW: review submissions are not read', async () => {
+      await sync([desired()])
+      expect(fakes.log.some((x) => x.path.startsWith('v1/reviewSubmissions'))).toBe(false)
     })
   })
 

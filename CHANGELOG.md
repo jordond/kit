@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **iap:** `kit iap sync` edits App Store in-app purchases that are staged in the app's draft review submission (selected on the version page, not yet submitted), where a localization change failed with `409 STATE_ERROR.ALREADY_EXISTS` and `--replace-screenshots` skipped the product as in review. kit takes the product's item out of the draft submission, waits for its version to read `PREPARE_FOR_SUBMISSION`, edits the existing version (no new one), and puts the item back, also when the edit fails. A product it cannot put back is named, with its App Store Connect id, as left out of the draft submission: select it again on the app version page. The plan says `localization en-US (unstage, edit, restage)`, `--dry-run` lists the products it would take out, and the confirmation says they leave the draft submission for the length of the edit. `status` shows such a product as staged for review with the next app version. A product in a submitted submission, `WAITING_FOR_REVIEW` or `IN_REVIEW` is still left alone; a localization change for it is now a note instead of a failed request, and the skip reason says "in review" only when the submission was submitted. Subscriptions are not unstaged: it was not verified that App Store Connect stages them the same way. See [In-app purchases](docs/iap.md#products-staged-for-review).
+
 ## 0.27.1 (2026-12-09)
 
 ### Features
