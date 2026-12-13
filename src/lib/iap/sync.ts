@@ -4,7 +4,7 @@ import pc from 'picocolors'
 import { ExitCode, KitError } from '../errors'
 import { emitJson } from '../log'
 import { confirm, text } from '../prompt'
-import { onGitHubActions } from '../release/creds'
+import { prodConfirmed } from '../release/creds'
 import { redact } from '../secrets'
 import { runSteps, type Step, type StepFlags } from '../steps'
 import { appleAdapter } from './apple'
@@ -309,7 +309,7 @@ function storeStep(
 
 /**
  * The gate in front of the one delete `kit iap` sends, with the rule of a production release: type
- * "prod" at a terminal, which `--yes` does not skip; on GitHub Actions the `production`
+ * "prod" at a terminal, which `--yes` does not skip and `--yes-prod` does; on GitHub Actions the `production`
  * environment's reviewers answer it. Only GITHUB_ACTIONS counts: CI=true can come from a shell.
  */
 async function confirmReplace(
@@ -320,11 +320,11 @@ async function confirmReplace(
   const n = `${ids.length} review screenshot${ids.length === 1 ? '' : 's'}`
   ctx.log.warn(`Deletes ${n} in App Store Connect, then uploads the local file:`)
   for (const id of ids) ctx.log.info(`    ${id}`)
-  if (onGitHubActions()) return true
+  if (prodConfirmed(ctx.flags)) return true
   const others = total - ids.length
   const rest = others ? ` and apply ${others} other change${others === 1 ? '' : 's'}` : ''
   const typed = await text({ ...ctx.flags, yes: false }, `Type "prod" to delete and replace ${n}${rest}`, {
-    hint: 'Replacing review screenshots deletes in production: it needs a terminal (or CI with the production environment); --yes does not skip it',
+    hint: 'Replacing review screenshots deletes in production: it needs a terminal (or --yes-prod, or CI with the production environment); --yes does not skip it',
   })
   return typed.trim() === 'prod'
 }

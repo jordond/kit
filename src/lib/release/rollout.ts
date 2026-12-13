@@ -7,7 +7,7 @@ import { appFastlaneDir } from '../fastlane'
 import { emitJson } from '../log'
 import { confirm, text } from '../prompt'
 import { runSteps, summarize } from '../steps'
-import { onGitHubActions } from './creds'
+import { prodConfirmed } from './creds'
 import { laneConfigEnv, laneStep, type Platform } from './mobile'
 import { requireBundle, requirePlatformConfig, storeCreds } from './status'
 
@@ -105,15 +105,14 @@ export const widensExposure = (action: RolloutAction): boolean => action !== 'ha
 
 /**
  * PLAN §9.1. Widening production exposure (`--percent`, `--resume`, `--complete`) uses the prod release
- * gate: type "prod" locally (`--yes` does not skip it); on GitHub Actions the `production` environment's
+ * gate: type "prod" locally (`--yes` does not skip it, `--yes-prod` does); on GitHub Actions the `production` environment's
  * reviewers answer it. `--halt` is the emergency brake: a plain confirmation that `--yes` skips.
  */
 async function confirmRollout(flags: Flags, action: RolloutAction, summary: string): Promise<boolean> {
   if (!widensExposure(action)) return confirm(flags, `${summary}?`)
-  // Only GITHUB_ACTIONS counts: CI=true can come from a shell or the root .env.
-  if (onGitHubActions()) return true
+  if (prodConfirmed(flags)) return true
   const typed = await text({ ...flags, yes: false }, `Type "prod" to ${summary}`, {
-    hint: 'Widening a production rollout needs a terminal (or CI with the production environment); --yes does not skip it',
+    hint: 'Widening a production rollout needs a terminal (or --yes-prod, or CI with the production environment); --yes does not skip it',
   })
   return typed.trim() === 'prod'
 }

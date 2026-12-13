@@ -33,7 +33,7 @@ import {
   SENTRY_DEBUG_META,
   WRAPPER,
 } from '../toolchain'
-import { appleCreds, keystoreCreds, onGitHubActions, playCreds, sentryCreds } from './creds'
+import { appleCreds, keystoreCreds, onGitHubActions, playCreds, prodConfirmed, sentryCreds } from './creds'
 import { clampNotes, mobileTag, PLAY_NOTES_MAX, releaseNotes } from './notes'
 import { builtinPreflights } from './builtin-preflights'
 import { refuseLeftoverSigning } from './local-apk'
@@ -209,10 +209,10 @@ export async function confirmTrack(flags: Flags, track: Track, summary: string):
   if (flags.dryRun || track === 'internal') return true
   if (track !== 'prod') return confirm(flags, `Release ${summary}?`)
   // prod: GitHub Actions runs it in the `production` environment, which needs reviewer approval (§9.6).
-  // Only GITHUB_ACTIONS counts: CI=true can come from a shell or the root .env.
-  if (onGitHubActions()) return true
+  // `--yes-prod` answers it for this run. Only GITHUB_ACTIONS counts: CI=true can come from a shell or .env.
+  if (prodConfirmed(flags)) return true
   const typed = await text({ ...flags, yes: false }, `Type "prod" to release ${summary} to production`, {
-    hint: 'Production releases need a terminal (or CI with the production environment)',
+    hint: 'Production releases need a terminal (or --yes-prod, or CI with the production environment)',
   })
   return typed.trim() === 'prod'
 }

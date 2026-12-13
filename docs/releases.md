@@ -68,8 +68,8 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
     `→ prod` submits it for App Store review (manual release, phased unless
     `release.ios.phasedRelease` is `false`) and requires `--notes`.
 - `kit release rollout` takes exactly one action. `--percent`, `--resume` and `--complete` widen
-  production exposure, so they use the `prod` confirmation: type `prod` locally (`--yes` doesn't skip),
-  the `production` environment's reviewers in CI. `--halt` is the emergency brake: a prompt that
+  production exposure, so they use the `prod` confirmation: type `prod` locally (`--yes` doesn't skip,
+  `--yes-prod` does), the `production` environment's reviewers in CI. `--halt` is the emergency brake: a prompt that
   `--yes` skips. `--dry-run` runs nothing.
   Android changes the production staged rollout; `--percent 100` completes it, and a halted rollout
   must be resumed before its percentage changes. Only a rollout in progress (or, for `--resume`, a
@@ -90,6 +90,8 @@ No Appfile, Matchfile, Pluginfile or app Gemfile: inputs reach the lanes as `KIT
   old names (`APPLE_*`, `FIREBASE_*`) to delete.
 - Confirmation: `internal` none; `alpha`/`beta` a prompt (`--yes` skips); `prod` asks you to type `prod`
   locally (`--yes` doesn't skip) and in CI relies on the `production` environment's reviewers.
+  `--yes-prod` answers the typed `prod` for that run, with or without a terminal: for scripts and
+  agents. It is a flag only; no env var or config turns it on.
 - `--dry-run` runs preflight and the build, never uploads or tags.
 - Notes default to commit subjects since the last `<platform>/v*` tag (else the last 20); Play notes
   are clamped to 500 chars. iOS `prod` requires `--notes` (App Store What's New). `--since <ref>`

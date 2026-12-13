@@ -11,6 +11,7 @@ export const globalArgs = {
   json: { type: 'boolean', description: 'Write one JSON document to stdout; no prompts or animation' },
   'dry-run': { type: 'boolean', short: 'n', description: 'Plan and run read-only steps; skip mutations' },
   yes: { type: 'boolean', short: 'y', description: 'Accept confirmations (never skips prod)' },
+  'yes-prod': { type: 'boolean', description: 'Skip the typed "prod" confirmation for production changes' },
   verbose: { type: 'boolean', short: 'v', description: 'Stream all child output' },
   quiet: { type: 'boolean', short: 'q', description: 'Errors and summary only' },
   bail: { type: 'boolean', description: 'Stop at the first failure' },
@@ -20,6 +21,8 @@ export interface Flags {
   json: boolean
   dryRun: boolean
   yes: boolean
+  /** `--yes-prod`: the typed "prod" confirmation passes without a terminal. */
+  yesProd?: boolean
   verbose: boolean
   quiet: boolean
   bail: boolean
@@ -205,6 +208,7 @@ export function computeFlags(values: Record<string, unknown>): Flags {
     json,
     dryRun: values['dry-run'] === true,
     yes: values.yes === true,
+    yesProd: values['yes-prod'] === true,
     verbose: values.verbose === true,
     quiet: values.quiet === true,
     bail: values.bail === true,

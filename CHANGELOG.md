@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **release:** `--yes-prod` answers the typed `prod` confirmation for that run, with or without a terminal, so a script or agent can release to production. It covers `kit release` to the `prod` track, `kit release promote --to prod`, the widening `kit release rollout` actions and `kit iap sync --replace-screenshots`. `--yes` still does not skip it, and it is a flag only: no env var or config turns it on. See [Releases](docs/releases.md).
+
 ## 0.27.2 (2026-12-09)
 
 ### Fixes

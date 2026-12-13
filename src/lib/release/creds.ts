@@ -118,6 +118,14 @@ export interface AppleCreds {
 /** True only on GitHub Actions: `CI=true` alone (a shell or .env) proves nothing about the runner. */
 export const onGitHubActions = (): boolean => process.env.GITHUB_ACTIONS === 'true'
 
+/**
+ * The typed "prod" confirmation is already answered: on GitHub Actions by the `production`
+ * environment's reviewers, or by `--yes-prod` on this run. Only a flag counts, never an env var,
+ * so a value in a shell profile or the root .env cannot open it.
+ */
+export const prodConfirmed = (flags: { yesProd?: boolean }): boolean =>
+  flags.yesProd === true || onGitHubActions()
+
 /** Values that reach lanes through the inherited env; registered so output never shows them. */
 export function registerAmbientSecrets(): void {
   for (const n of [

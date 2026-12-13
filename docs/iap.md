@@ -234,7 +234,7 @@ nothing on Google Play or RevenueCat, where the flag does nothing.
 - `--store` and `--product` narrow it like the rest of `sync`.
 - `--dry-run` lists each screenshot it would replace and changes nothing.
 - It deletes in production, so it shows the count and the product ids and asks you to type `prod`.
-  `--yes` does not skip that; off a terminal it stops with exit 2. On GitHub Actions the `production`
+  `--yes` does not skip that, `--yes-prod` does; off a terminal without it, it stops with exit 2. On GitHub Actions the `production`
   environment's reviewers are the confirmation, as for a production release.
 - A product in review (`WAITING_FOR_REVIEW`, `IN_REVIEW`, or a version in `READY_FOR_REVIEW` in a
   submitted review submission) is skipped with the reason, as is one still processing an upload. A

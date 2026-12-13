@@ -185,6 +185,12 @@ describe('kit release android', () => {
     expect(lanes()).toEqual([])
   })
 
+  test('--yes-prod answers the typed "prod" off a terminal', async () => {
+    const r = await run(['release', 'android', '-t', 'prod', '--code', '100', '--yes-prod'])
+    expect(r.stderr).not.toContain('Production releases need a terminal')
+    expect(lanes().length).toBeGreaterThan(0)
+  })
+
   test('alpha needs --yes off a terminal', async () => {
     const r = await run(['release', 'android', '--track', 'alpha'])
     expect(r.code).toBe(2)
