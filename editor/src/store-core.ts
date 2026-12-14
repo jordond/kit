@@ -190,7 +190,9 @@ const HISTORY_LIMIT = 200
 /** The locales the editor can preview: the stores' metadata locales, then any the project has text for. */
 export function localesOf(session: StudioSession, project: Project | null): string[] {
   const out: string[] = []
-  const add = (code: string): void => void (out.includes(code) || out.push(code))
+  const add = (code: string): void => {
+    if (!out.includes(code)) out.push(code)
+  }
   for (const codes of Object.values(session.locales)) codes.forEach(add)
   for (const code of Object.keys(project?.locales ?? {})) add(code)
   return out.length > 0 ? out : ['en-US']

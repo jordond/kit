@@ -103,7 +103,9 @@ describe('swiftpm linkage', () => {
     const out = await checkSwiftPMLinkage(repo(files), config, {
       gradle: async () => 0,
       porcelain: async () => ' M app/ios/KotlinMultiplatformLinkedPackage/Package.swift\n',
-      resolve: async () => void resolved++,
+      resolve: async () => {
+        resolved++
+      },
     })
     expect(out).toContain('not what')
     expect(out).toContain('Package.swift')

@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 import type { DeviceTarget } from '../../../src/lib/devices'
 import type { SlideLayout } from '../../../src/lib/storeshots/page/renderer'
 import type { Slide } from '../../../src/lib/storeshots/types'
@@ -49,7 +49,9 @@ export function useDeviceGestures({ target, slide, box, layout }: Input) {
   const overlay = useRef<HTMLDivElement>(null)
   // The handlers read the latest props through a ref: they are attached once.
   const latest = useRef({ target, slide, box })
-  latest.current = { target, slide, box }
+  useLayoutEffect(() => {
+    latest.current = { target, slide, box }
+  })
 
   const write = (gesture: string, p: Placement, fields: ('xy' | 'scale')[]): void => {
     const state = editorStore.getState()
