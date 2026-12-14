@@ -41,7 +41,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24
+          node-version: 26
       # npm trusted publishing (OIDC, no token) needs npm >= 11.5.1. No registry-url above: the .npmrc
       # it writes expects NODE_AUTH_TOKEN and gets in the way of OIDC.
       - name: Update npm
