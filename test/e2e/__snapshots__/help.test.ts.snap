@@ -195,14 +195,15 @@ Commands
   rotate  Generate a new value for a key and sync
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -291,6 +292,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -338,6 +340,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -371,6 +374,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -404,6 +408,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -433,6 +438,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -461,6 +467,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -487,6 +494,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -508,14 +516,15 @@ Examples
   kit agents guide --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -530,14 +539,15 @@ Examples
   echo '{"tool_name":"Bash","tool_input":{"command":"./kotlin build -m core"}}' | kit agents hook
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -554,14 +564,15 @@ Examples
   kit agents migrate --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -578,15 +589,16 @@ Examples
   kit agents sync --dry-run
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --hooks    Also add the Claude Code PreToolUse hook to .claude/settings.json
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --hooks     Also add the Claude Code PreToolUse hook to .claude/settings.json
 
 "
 `;
@@ -610,6 +622,7 @@ Options
       --json            Write one JSON document to stdout; no prompts or animation
   -n, --dry-run         Plan and run read-only steps; skip mutations
   -y, --yes             Accept confirmations (never skips prod)
+      --yes-prod        Skip the typed "prod" confirmation for production changes
   -v, --verbose         Stream all child output
   -q, --quiet           Errors and summary only
       --bail            Stop at the first failure
@@ -639,6 +652,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -666,6 +680,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -692,6 +707,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -720,6 +736,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -747,6 +764,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -774,6 +792,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -806,6 +825,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -837,6 +857,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -861,15 +882,16 @@ Examples
   kit clean --deep --yes
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --deep     Also node_modules, .wrangler/state (local D1/KV data) and Xcode DerivedData
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --deep      Also node_modules, .wrangler/state (local D1/KV data) and Xcode DerivedData
 
 "
 `;
@@ -885,15 +907,16 @@ Examples
   kit codegen --check
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --check    Run it, then fail if a codegen output differs from HEAD or is untracked
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --check     Run it, then fail if a codegen output differs from HEAD or is untracked
 
 "
 `;
@@ -913,15 +936,16 @@ Examples
   kit completion fish > ~/.config/fish/completions/kit.fish
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-  <shell>        zsh, bash or fish
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+  <shell>         zsh, bash or fish
 
 "
 `;
@@ -933,14 +957,15 @@ Usage
   kit config [options]
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -962,6 +987,7 @@ Options
       --json          Write one JSON document to stdout; no prompts or animation
   -n, --dry-run       Plan and run read-only steps; skip mutations
   -y, --yes           Accept confirmations (never skips prod)
+      --yes-prod      Skip the typed "prod" confirmation for production changes
   -v, --verbose       Stream all child output
   -q, --quiet         Errors and summary only
       --bail          Stop at the first failure
@@ -988,6 +1014,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -1013,6 +1040,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -1039,6 +1067,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -1065,6 +1094,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -1091,6 +1121,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -1116,6 +1147,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -1141,6 +1173,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -1172,6 +1205,7 @@ Options
       --json            Write one JSON document to stdout; no prompts or animation
   -n, --dry-run         Plan and run read-only steps; skip mutations
   -y, --yes             Accept confirmations (never skips prod)
+      --yes-prod        Skip the typed "prod" confirmation for production changes
   -v, --verbose         Stream all child output
   -q, --quiet           Errors and summary only
       --bail            Stop at the first failure
@@ -1198,14 +1232,15 @@ Examples
   kit deps wrapper             # write the pinned Kotlin toolchain's checksum to kotlin and kotlin.bat
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -1229,6 +1264,7 @@ Options
       --json          Write one JSON document to stdout; no prompts or animation
   -n, --dry-run       Plan and run read-only steps; skip mutations
   -y, --yes           Accept confirmations (never skips prod)
+      --yes-prod      Skip the typed "prod" confirmation for production changes
   -v, --verbose       Stream all child output
   -q, --quiet         Errors and summary only
       --bail          Stop at the first failure
@@ -1254,6 +1290,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -1274,15 +1311,16 @@ Examples
   kit device list ios --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --booted   Only devices that are running
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --booted    Only devices that are running
 
 "
 `;
@@ -1304,6 +1342,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -1329,6 +1368,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -1352,16 +1392,17 @@ Examples
   kit doctor --fix --dry-run
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --ci       Fail when CI workflow pins drift from the package.json pin
-      --fix      Apply the safe, local fixes, then check again
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --ci        Fail when CI workflow pins drift from the package.json pin
+      --fix       Apply the safe, local fixes, then check again
 
 "
 `;
@@ -1385,14 +1426,15 @@ Commands
   rotate  Generate a new value for a key and sync
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -1416,6 +1458,7 @@ Options
       --json                 Write one JSON document to stdout; no prompts or animation
   -n, --dry-run              Plan and run read-only steps; skip mutations
   -y, --yes                  Accept confirmations (never skips prod)
+      --yes-prod             Skip the typed "prod" confirmation for production changes
   -v, --verbose              Stream all child output
   -q, --quiet                Errors and summary only
       --bail                 Stop at the first failure
@@ -1438,14 +1481,15 @@ Examples
   kit env init --dry-run
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -1473,6 +1517,7 @@ Options
       --json                 Write one JSON document to stdout; no prompts or animation
   -n, --dry-run              Plan and run read-only steps; skip mutations
   -y, --yes                  Accept confirmations (never skips prod)
+      --yes-prod             Skip the typed "prod" confirmation for production changes
   -v, --verbose              Stream all child output
   -q, --quiet                Errors and summary only
       --bail                 Stop at the first failure
@@ -1499,15 +1544,16 @@ Examples
   kit env rotate INTERNAL_API_SECRET --dry-run
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --push     Push to the remotes that hold the key (as \`kit env push\`)
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --push      Push to the remotes that hold the key (as \`kit env push\`)
 
 "
 `;
@@ -1525,14 +1571,15 @@ Examples
   kit env sync apps/android/google-services.json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -1571,6 +1618,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -1597,6 +1645,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -1622,6 +1671,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -1661,14 +1711,15 @@ Examples
   kit iap check --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -1690,6 +1741,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -1719,6 +1771,7 @@ Options
       --json                 Write one JSON document to stdout; no prompts or animation
   -n, --dry-run              Plan and run read-only steps; skip mutations
   -y, --yes                  Accept confirmations (never skips prod)
+      --yes-prod             Skip the typed "prod" confirmation for production changes
   -v, --verbose              Stream all child output
   -q, --quiet                Errors and summary only
       --bail                 Stop at the first failure
@@ -1750,6 +1803,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -1796,6 +1850,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -1824,6 +1879,7 @@ Options
       --json          Write one JSON document to stdout; no prompts or animation
   -n, --dry-run       Plan and run read-only steps; skip mutations
   -y, --yes           Accept confirmations (never skips prod)
+      --yes-prod      Skip the typed "prod" confirmation for production changes
   -v, --verbose       Stream all child output
   -q, --quiet         Errors and summary only
       --bail          Stop at the first failure
@@ -1867,6 +1923,7 @@ Options
       --json          Write one JSON document to stdout; no prompts or animation
   -n, --dry-run       Plan and run read-only steps; skip mutations
   -y, --yes           Accept confirmations (never skips prod)
+      --yes-prod      Skip the typed "prod" confirmation for production changes
   -v, --verbose       Stream all child output
   -q, --quiet         Errors and summary only
       --bail          Stop at the first failure
@@ -1889,14 +1946,15 @@ Examples
   # Cloudflare preview deploy of a Worker, a different thing: kit deploy api --preview
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -1919,6 +1977,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -1953,6 +2012,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -1979,15 +2039,16 @@ Examples
   kit release certs --add
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --add      Create missing certificates/profiles for this app's bundle ids and team only (never nuke)
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --add       Create missing certificates/profiles for this app's bundle ids and team only (never nuke)
 
 "
 `;
@@ -2010,6 +2071,7 @@ Options
       --json            Write one JSON document to stdout; no prompts or animation
   -n, --dry-run         Plan and run read-only steps; skip mutations
   -y, --yes             Accept confirmations (never skips prod)
+      --yes-prod        Skip the typed "prod" confirmation for production changes
   -v, --verbose         Stream all child output
   -q, --quiet           Errors and summary only
       --bail            Stop at the first failure
@@ -2040,6 +2102,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -2070,6 +2133,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -2097,6 +2161,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -2132,6 +2197,7 @@ Options
       --json                  Write one JSON document to stdout; no prompts or animation
   -n, --dry-run               Plan and run read-only steps; skip mutations
   -y, --yes                   Accept confirmations (never skips prod)
+      --yes-prod              Skip the typed "prod" confirmation for production changes
   -v, --verbose               Stream all child output
   -q, --quiet                 Errors and summary only
       --bail                  Stop at the first failure
@@ -2165,6 +2231,7 @@ Options
       --json         Write one JSON document to stdout; no prompts or animation
   -n, --dry-run      Plan and run read-only steps; skip mutations
   -y, --yes          Accept confirmations (never skips prod)
+      --yes-prod     Skip the typed "prod" confirmation for production changes
   -v, --verbose      Stream all child output
   -q, --quiet        Errors and summary only
       --bail         Stop at the first failure
@@ -2191,6 +2258,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -2221,6 +2289,7 @@ Options
       --json                Write one JSON document to stdout; no prompts or animation
   -n, --dry-run             Plan and run read-only steps; skip mutations
   -y, --yes                 Accept confirmations (never skips prod)
+      --yes-prod            Skip the typed "prod" confirmation for production changes
   -v, --verbose             Stream all child output
   -q, --quiet               Errors and summary only
       --bail                Stop at the first failure
@@ -2252,6 +2321,7 @@ Options
       --json                Write one JSON document to stdout; no prompts or animation
   -n, --dry-run             Plan and run read-only steps; skip mutations
   -y, --yes                 Accept confirmations (never skips prod)
+      --yes-prod            Skip the typed "prod" confirmation for production changes
   -v, --verbose             Stream all child output
   -q, --quiet               Errors and summary only
       --bail                Stop at the first failure
@@ -2278,14 +2348,15 @@ Examples
   kit release status ios --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -2314,6 +2385,7 @@ Options
       --json              Write one JSON document to stdout; no prompts or animation
   -n, --dry-run           Plan and run read-only steps; skip mutations
   -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
   -v, --verbose           Stream all child output
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
@@ -2345,6 +2417,7 @@ Options
       --json             Write one JSON document to stdout; no prompts or animation
   -n, --dry-run          Plan and run read-only steps; skip mutations
   -y, --yes              Accept confirmations (never skips prod)
+      --yes-prod         Skip the typed "prod" confirmation for production changes
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
@@ -2369,15 +2442,16 @@ Examples
   kit shots migrate --write --dry-run --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-      --write    Replace shots.project with the version 2 file (default: print it)
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+      --write     Replace shots.project with the version 2 file (default: print it)
 
 "
 `;
@@ -2399,6 +2473,7 @@ Options
       --json          Write one JSON document to stdout; no prompts or animation
   -n, --dry-run       Plan and run read-only steps; skip mutations
   -y, --yes           Accept confirmations (never skips prod)
+      --yes-prod      Skip the typed "prod" confirmation for production changes
   -v, --verbose       Stream all child output
   -q, --quiet         Errors and summary only
       --bail          Stop at the first failure
@@ -2423,6 +2498,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -2451,6 +2527,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -2477,6 +2554,7 @@ Options
       --json           Write one JSON document to stdout; no prompts or animation
   -n, --dry-run        Plan and run read-only steps; skip mutations
   -y, --yes            Accept confirmations (never skips prod)
+      --yes-prod       Skip the typed "prod" confirmation for production changes
   -v, --verbose        Stream all child output
   -q, --quiet          Errors and summary only
       --bail           Stop at the first failure
@@ -2499,15 +2577,16 @@ Examples
   kit upgrade --global  # the kit on PATH; the default outside a repo
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
-  -g, --global   Update the kit on PATH (the global install) instead of this repo
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
+  -g, --global    Update the kit on PATH (the global install) instead of this repo
 
 "
 `;
@@ -2530,6 +2609,7 @@ Options
       --json               Write one JSON document to stdout; no prompts or animation
   -n, --dry-run            Plan and run read-only steps; skip mutations
   -y, --yes                Accept confirmations (never skips prod)
+      --yes-prod           Skip the typed "prod" confirmation for production changes
   -v, --verbose            Stream all child output
   -q, --quiet              Errors and summary only
       --bail               Stop at the first failure
@@ -2552,14 +2632,15 @@ Examples
   kit version show --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
@@ -2592,14 +2673,15 @@ Examples
   kit xcode --dry-run --json
 
 Options
-  -h, --help     Show help
-  -V, --version  Show kit version
-      --json     Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run  Plan and run read-only steps; skip mutations
-  -y, --yes      Accept confirmations (never skips prod)
-  -v, --verbose  Stream all child output
-  -q, --quiet    Errors and summary only
-      --bail     Stop at the first failure
+  -h, --help      Show help
+  -V, --version   Show kit version
+      --json      Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run   Plan and run read-only steps; skip mutations
+  -y, --yes       Accept confirmations (never skips prod)
+      --yes-prod  Skip the typed "prod" confirmation for production changes
+  -v, --verbose   Stream all child output
+  -q, --quiet     Errors and summary only
+      --bail      Stop at the first failure
 
 "
 `;
