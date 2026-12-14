@@ -3,4 +3,4 @@
 # provisions its own JDK and Android SDK, so neither is pinned here.
 [tools]
 bun = "{{bun}}"
-ktlint = "1.8.0"
+ktlint = "2.0.0"
