@@ -7,6 +7,19 @@ import { type PlannedCommand, selectTargets } from './targets'
 /** Kinds with a package.json whose `preview` script serves the production build. */
 const PREVIEW_KINDS: readonly Kind[] = ['worker', 'vite', 'astro', 'package', 'custom']
 
+/** Kinds that build an Android app, whose Compose previews kit renders. */
+const COMPOSE_KINDS: readonly Kind[] = ['gradle', 'kotlin']
+
+/** The app target `kit preview` renders and the previews it names; undefined for a web target. */
+export function composeTarget(
+  config: KitConfig,
+  positionals: string[],
+): { name: string; filters: string[] } | undefined {
+  const [name, ...filters] = positionals
+  const target = name === undefined ? undefined : config.targets[name]
+  return name !== undefined && target && COMPOSE_KINDS.includes(target.kind) ? { name, filters } : undefined
+}
+
 /**
  * The command of `kit preview <target>`: the target's `preview` package script with its package
  * manager, `extra` appended. Exactly one JS-kind target; a missing script is an error with a hint.
@@ -32,7 +45,7 @@ export function previewCommand(
   const target = picked[1]
   if (!PREVIEW_KINDS.includes(target.kind)) {
     throw new KitError(
-      `Target "${name}" is a ${target.kind} target: kit preview serves worker, vite, astro, package and custom targets`,
+      `Target "${name}" is a ${target.kind} target: kit preview serves worker, vite, astro, package and custom targets, and renders gradle and kotlin ones`,
       undefined,
       ExitCode.usage,
     )

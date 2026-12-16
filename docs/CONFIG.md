@@ -240,7 +240,8 @@ command and sets `KIT_ENV` for every command of that target. An unknown env is a
   A KMP module has no `test` task, so `kit test -m <module>` runs `:module:kitHostTest` too. A configured
   `test` value and `-p <platform>` run exactly what they name, without the init script.
 - `kit preview <target>` is not a verb: it serves the production build of one `worker`, `vite`, `astro`,
-  `package` or `custom` target by running its `preview` package script ([Preview](verbs.md#preview)).
+  `package` or `custom` target by running its `preview` package script ([Preview](verbs.md#preview)), or renders the Compose previews of
+  a `gradle` or `kotlin` target ([Compose previews](compose-previews.md)).
 - The other kinds have no `typecheck` default: set it on the target or in `workspace`.
 - "script" is the `package.json` script of that name in the target's dir, run with the detected package
   manager; a missing script means the verb is skipped. `wrangler` and `astro` run through the package

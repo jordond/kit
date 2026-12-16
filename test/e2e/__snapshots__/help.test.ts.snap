@@ -8,7 +8,7 @@ Usage
 
 Develop
   dev         Run a dev server
-  preview     Serve a target's production build locally (not \`deploy --preview\`)
+  preview     Render an app's Compose previews; serve a web target's build (not \`deploy --preview\`)
   build       Build every target
   deploy      Deploy a target
   app         Build, install and launch the debug app on a device …
@@ -1934,27 +1934,39 @@ Options
 `;
 
 exports[`help kit preview --help 1`] = `
-"Serve one target's production build locally (its \`preview\` script). Not \`kit deploy --preview\`, the Cloudflare preview deploy
+"Render an app target's Compose previews to images, with no device; for a web target, serve its production build (its \`preview\` script). Not \`kit deploy --preview\`, the Cloudflare preview deploy
 
 Usage
   kit preview [options]
 
 Examples
+  kit preview client HistoryScreen.kt --tree   # the previews of one file, with a text tree of each
+  kit preview client paywall                   # every preview with "paywall" in its name
+  kit preview client --changed                 # previews in the files this branch changed
+  kit preview client --list
+  kit preview client --out before              # then, after an edit:
+  kit preview client --compare before          # only the images that differ
   kit preview web                 # runs the target's \`preview\` package script
   kit preview web -- --port 4173  # extra args reach the script
   kit preview web --dry-run
   # Cloudflare preview deploy of a Worker, a different thing: kit deploy api --preview
 
 Options
-  -h, --help      Show help
-  -V, --version   Show kit version
-      --json      Write one JSON document to stdout; no prompts or animation
-  -n, --dry-run   Plan and run read-only steps; skip mutations
-  -y, --yes       Accept confirmations (never skips prod)
-      --yes-prod  Skip the typed "prod" confirmation for production changes
-  -v, --verbose   Stream all child output
-  -q, --quiet     Errors and summary only
-      --bail      Stop at the first failure
+  -h, --help              Show help
+  -V, --version           Show kit version
+      --json              Write one JSON document to stdout; no prompts or animation
+  -n, --dry-run           Plan and run read-only steps; skip mutations
+  -y, --yes               Accept confirmations (never skips prod)
+      --yes-prod          Skip the typed "prod" confirmation for production changes
+  -v, --verbose           Stream all child output
+  -q, --quiet             Errors and summary only
+      --bail              Stop at the first failure
+      --list              Compose: print the preview names and render nothing
+      --changed           Compose: only previews declared in files this branch changed
+      --tree              Compose: write each component tree as text beside its image
+      --[no-]image        Compose: write the images
+      --out <string>      Compose: directory to render into, emptied first (default: build/kit-preview/images)
+      --compare <string>  Compose: report the images that differ from this earlier --out
 
 "
 `;

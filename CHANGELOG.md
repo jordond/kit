@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **preview:** `kit preview <gradle or kotlin target>` renders the app's Compose `@Preview` functions to PNG files with no emulator or phone, through the Android CLI (`android preview`, 1.1.17205650 or newer). Name a file, part of a preview's name, or `--changed` for the files the branch changed; `--list` prints the names. `--tree` adds each screen as text, with the dp position and source line of every element. `--compare <dir>` reports only the images that differ from an earlier `--out <dir>`, leaving out those that never draw the same twice. Gradle apps need no build change: kit adds `ui-tooling` for the run. A preview that throws fails the command. Web targets are unchanged. See [Compose previews](docs/compose-previews.md).
+- **agents:** the guide tells an agent to check a UI change with `kit preview` before an emulator, in a repo with an app target and an Android app module. Run `kit agents sync` to update the block.
+
 ## 0.27.3 (2026-12-13)
 
 ### Features

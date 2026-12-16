@@ -310,6 +310,7 @@ export function migratePrompt(facts: MigrateFacts, version: string): string {
     `| renders \`.env\` into files or pushes secrets | the \`env\` block, then \`kit env\` ([env](${DOCS}/env.md)) |`,
     `| applies, seeds or backs up D1 | \`cloudflare.d1\`, then \`kit db\` ([cloudflare](${DOCS}/cloudflare.md)) |`,
     `| bumps versions, builds, signs or uploads to a store (fastlane lanes) | \`versions\` and \`release\`, then \`kit version\`, \`kit release\` ([releases](${DOCS}/releases.md)) |`,
+    `| renders Compose previews, or boots a device only to look at a screen | \`kit preview <target>\` ([Compose previews](${DOCS}/compose-previews.md)) |`,
     `| boots a simulator or emulator, installs the app, runs Maestro, takes screenshots | \`app\`, \`devices\`, \`maestro\`, \`fixtures\`, \`shots\` ([devices](${DOCS}/devices.md), [maestro](${DOCS}/maestro.md), [shots](${DOCS}/shots.md)) |`,
     '| runs a Gradle task or `./kotlin` command kit has no verb for | nothing: `kit gradle <task>` and `kit kotlin <args>` pass through |',
     '| changes what a built-in does (silences noise, adds a step before or after) | a repo command with `override: true` that calls `ctx.builtin(...)` |',

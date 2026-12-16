@@ -23,7 +23,9 @@ exists and does not mention `AGENTS.md`), so Claude Code loads the same guide.
 
 The block is generated from `kit.config.ts`: the command table, the targets and their kinds, the
 passthrough (`kit kotlin` or `kit gradle`), and for a Kotlin toolchain project the module names from
-`project.yaml`. Module and platform rows appear only when the repo has a `gradle` or `kotlin` target. When
+`project.yaml`. Module and platform rows appear only when the repo has a `gradle` or `kotlin` target. With an Android app module as well, the block
+tells the agent to check a UI change with [`kit preview`](compose-previews.md) before it reaches for an
+emulator. When
 kit lives in `.kit/`, it also names `./.kit/node_modules/.bin/kit` for a shell without `kit` on PATH.
 
 The block also tells the agent where new tooling goes: a task worth repeating becomes a repo command

@@ -1,0 +1,24 @@
+// kit: what `android preview` needs on an Android app module's debug runtime classpath.
+//
+// - `ui-tooling` holds ComposeViewAdapter, the view the renderer puts a preview in. Without it every
+//   image is an empty frame. No version: the app's own androidx.compose.ui:ui constrains the rest of
+//   its group, so this is always the version the app runs.
+// - `-Pkit.preview.classes=<jar>` adds app classes the renderer would otherwise take for a library
+//   (a Kotlin toolchain app hands Gradle its modules as AARs), so `android preview list` finds them.
+//   Such a project resolves files, not coordinates, so there `ui-tooling` is the app's to declare.
+def classes = gradle.startParameter.projectProperties['kit.preview.classes']
+
+def register = { Project p ->
+  p.pluginManager.withPlugin('com.android.application') {
+    p.configurations.matching { it.name == 'debugRuntimeOnly' }.configureEach {
+      p.dependencies.add('debugRuntimeOnly', classes ? p.files(classes.split(File.pathSeparator)) : 'androidx.compose.ui:ui-tooling')
+    }
+  }
+}
+
+if (GradleVersion.current() >= GradleVersion.version('8.8')) {
+  // Isolated-projects safe: configured per project, no cross-project access.
+  gradle.lifecycle.beforeProject { Project p -> register(p) }
+} else {
+  gradle.allprojects { Project p -> register(p) }
+}

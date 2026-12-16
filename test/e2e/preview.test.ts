@@ -32,8 +32,8 @@ describe('preview', () => {
     expect(r.stderr).toContain('apps/api/package.json')
   })
 
-  test('a gradle target, no target, two targets and an unknown one are usage errors', async () => {
-    for (const args of [['client'], [], ['web', 'api'], ['wbe']]) {
+  test('no target, two targets and an unknown one are usage errors', async () => {
+    for (const args of [[], ['web', 'api'], ['wbe']]) {
       const r = await fx.kit(['preview', ...args])
       expect(r.code).toBe(2)
     }

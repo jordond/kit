@@ -55,6 +55,10 @@ const NATIVE = ['gradle', 'kotlin']
 export function agentGuide(config: KitConfig, facts: GuideFacts = { modules: [] }): string {
   const targets = Object.entries(config.targets)
   const native = targets.some(([, t]) => NATIVE.includes(t.kind))
+  const app =
+    (config.app?.android?.module ?? config.release?.android?.module) === undefined
+      ? undefined
+      : targets.find(([, t]) => NATIVE.includes(t.kind))?.[0]
   const tool = config.gradle ? './gradlew' : config.toolchain ? './kotlin' : undefined
   const passthrough = config.gradle ? 'kit gradle' : config.toolchain ? 'kit kotlin' : undefined
   const has = (verb: 'dev' | 'deploy') =>
@@ -69,6 +73,12 @@ export function agentGuide(config: KitConfig, facts: GuideFacts = { modules: [] 
           ['Build one module, one platform', '`kit build -m <module> -p <platform>`'],
           ['Test one module, one platform', '`kit test -m <module> -p <platform>`'],
         ] as [string, string][])
+      : []),
+    ...(app
+      ? ([['See a Compose screen, no device', `\`kit preview ${app} <File.kt> --tree\``]] as [
+          string,
+          string,
+        ][])
       : []),
     ['Lint and typecheck', '`kit check` (`kit check --fix` applies the fixes)'],
     ['Only what this branch changed', '`kit check --affected`, `kit test --affected`'],
@@ -96,6 +106,11 @@ export function agentGuide(config: KitConfig, facts: GuideFacts = { modules: [] 
     ...(native
       ? [
           '- `-m` and `-p` repeat (`-m core -m data -p jvm`). Platforms are named as the build tool names them: `jvm`, `android`, `iosSimulatorArm64`, `wasmJs`.',
+        ]
+      : []),
+    ...(app
+      ? [
+          `- To check a UI change, start with \`kit preview ${app}\`, not an emulator and a screenshot. It renders the \`@Preview\` functions of a file (or with a name) and prints the image paths; \`--tree\` adds each screen as text with the source line of every element, \`--changed\` takes the files this branch changed, \`--list\` prints the names. To see what an edit changed, render with \`--out <dir>\` before it and \`--compare <dir>\` after. A state with no preview: add a \`@Preview\` for it. Use a device for navigation, real data, gestures and anything iOS.`,
         ]
       : []),
     '- Arguments after `--` go to the underlying tool: `kit test -- <tool arguments>`.',

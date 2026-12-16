@@ -52,6 +52,15 @@ describe('agentGuide', () => {
     expect(plain).not.toContain('passes through')
     expect(plain).not.toContain('directly')
   })
+  test('Compose previews only with a native target and an Android app module', () => {
+    const app = configSchema.parse({
+      ...gradle,
+      app: { android: { packageName: 'a.b', module: ':android' } },
+    })
+    expect(agentGuide(app)).toContain('`kit preview client <File.kt> --tree`')
+    expect(agentGuide(app)).toContain('`--compare <dir>`')
+    expect(agentGuide(gradle)).not.toContain('kit preview')
+  })
 })
 
 describe('AGENTS.md and CLAUDE.md', () => {

@@ -158,6 +158,9 @@ skipped when none match.
 
 ## Preview
 
+For an app target (`gradle` or `kotlin`), `kit preview` renders its Compose previews: see
+[Compose previews](compose-previews.md). The rest of this section is about web targets.
+
 `kit preview <target>` serves one target's production build locally. It runs the target's `preview`
 package script (`bun run preview`, or the detected package manager's equivalent) in the target's dir, after
 the same missing-install step as `kit dev`. Arguments after `--` reach the script
