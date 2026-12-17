@@ -973,6 +973,10 @@ release: {
   fastlaneDir: 'apps/client',
   notes: { maxLength: 500 },
   preflight: ['.kit/preflight/seed.ts'],
+  buildValues: {
+    ANDROID_STORE_KEY: { platforms: ['android'], match: '^goog_.+', hint: 'docs/store-key.md' },
+    API_URL: { optional: true, match: '^https://' },
+  },
   ios: {
     bundleIds: ['app.example', 'app.example.widget'],
     project: 'apps/client/ios/iosApp.xcodeproj',
@@ -998,13 +1002,40 @@ release: {
 },
 ```
 
-| Field             | Type               | Default                                               | Meaning                                                                                               |
-| ----------------- | ------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `branches`        | `string[]` (globs) | `['main', 'release/*']`                               | Branches a release may run from                                                                       |
-| `fastlaneDir`     | `string`           | `gradle.root` or `toolchain.root`, then the repo root | Dir holding the app's one-line `fastlane/Fastfile`                                                    |
-| `notes.maxLength` | positive integer   | `500`                                                 | Length Play release notes are clamped to                                                              |
-| `preflight`       | `string[]`         |                                                       | `definePreflight` modules run before every mobile release                                             |
-| `before`          | `string[]`         |                                                       | kit commands run before a mobile release builds, without the `kit` prefix, split on spaces, no quotes |
+| Field             | Type                 | Default                                               | Meaning                                                                                               |
+| ----------------- | -------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `branches`        | `string[]` (globs)   | `['main', 'release/*']`                               | Branches a release may run from                                                                       |
+| `fastlaneDir`     | `string`             | `gradle.root` or `toolchain.root`, then the repo root | Dir holding the app's one-line `fastlane/Fastfile`                                                    |
+| `notes.maxLength` | positive integer     | `500`                                                 | Length Play release notes are clamped to                                                              |
+| `preflight`       | `string[]`           |                                                       | `definePreflight` modules run before every mobile release                                             |
+| `before`          | `string[]`           |                                                       | kit commands run before a mobile release builds, without the `kit` prefix, split on spaces, no quotes |
+| `buildValues`     | `Record<name, rule>` |                                                       | Public values the app is built with, checked before a release build. See below                        |
+
+### `release.buildValues`
+
+A map of environment variable → rule, checked before `kit release` and `kit build --release` / `--apk` build
+([Build values](releases.md#build-values)). `{}` is a value both platforms require.
+
+| Field       | Type                                   | Default | Meaning                                                                                 |
+| ----------- | -------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `platforms` | `('ios' \| 'android')[]`, at least one | both    | Platforms whose release needs the value                                                 |
+| `optional`  | `boolean`                              | `false` | May be unset or blank. A value that is set must still match                             |
+| `match`     | `string`                               |         | Regex source tested on the trimmed value. Not anchored: write `^…$` for the whole value |
+| `hint`      | `string`                               |         | Shown with a problem: where the value comes from, or the doc that says                  |
+| `constant`  | Kotlin identifier                      | the key | Name of its constant with `buildConstants`                                              |
+
+A key that [`env.schema`](#env) declares must also pass its rule there.
+
+### `release.buildConstants`
+
+Generate `buildValues` as Kotlin constants inside the build
+([Constants from build values](releases.md#constants-from-build-values)). Run `kit release build-values` after
+changing either.
+
+| Field       | Type      | Default  | Meaning                                      |
+| ----------- | --------- | -------- | -------------------------------------------- |
+| `package`   | `string`  | required | Package of the generated objects             |
+| `publicApi` | `boolean` | `false`  | Generate them `public` instead of `internal` |
 
 ### `release.ios`
 
@@ -1043,7 +1074,7 @@ A map of name → service, released with `kit release <name>`: build, deploy, ta
 | `build`      | `string` |          | Command run first                                                                  |
 | `deploy`     | `string` | yes      | Deploy command. `kit release rollback` needs it to be `kit deploy <worker target>` |
 
-A service cannot be named `ios`, `android`, `certs`, `status`, `promote`, `rollout`, `metadata` or
+A service cannot be named `ios`, `android`, `build-values`, `certs`, `status`, `promote`, `rollout`, `metadata` or
 `rollback`.
 
 ## `iap`
@@ -1078,20 +1109,21 @@ The base currency is USD (territory USA, region US).
 
 Beyond types, loading fails (exit 3) when:
 
-| Rule                                                                                   | Reported at                     |
-| -------------------------------------------------------------------------------------- | ------------------------------- |
-| Both `gradle` and `toolchain` are set                                                  | `toolchain`                     |
-| A D1 database names a target that does not exist                                       | `cloudflare.d1.<key>.target`    |
-| More than one D1 database has `default: true`                                          | `cloudflare.d1`                 |
-| A suite extends a suite that is neither configured nor built-in                        | `maestro.suites.<name>.extends` |
-| `shots` has no `raw` and there is no `maestro` block                                   | `shots.raw`                     |
-| A target is named `workspace`                                                          | `targets.workspace`             |
-| A service is named after a `kit release` command                                       | `release.services.<name>`       |
-| `targets.<name>.dev.ready` without `watch`                                             | `targets.<name>.dev.ready`      |
-| `targets.<name>.dev.watch` with `run: false`                                           | `targets.<name>.dev.watch`      |
-| `dev.ready` sets both or neither of `file` and `line`, or a `line` that is not a regex | `targets.<name>.dev.ready`      |
-| `iap.apple` has no `bundleId` and there is no `release.ios`                            | `iap.apple.bundleId`            |
-| `iap.play` has no `packageName` and there is no `release.android`                      | `iap.play.packageName`          |
+| Rule                                                                                   | Reported at                        |
+| -------------------------------------------------------------------------------------- | ---------------------------------- |
+| Both `gradle` and `toolchain` are set                                                  | `toolchain`                        |
+| A D1 database names a target that does not exist                                       | `cloudflare.d1.<key>.target`       |
+| More than one D1 database has `default: true`                                          | `cloudflare.d1`                    |
+| A suite extends a suite that is neither configured nor built-in                        | `maestro.suites.<name>.extends`    |
+| `shots` has no `raw` and there is no `maestro` block                                   | `shots.raw`                        |
+| A target is named `workspace`                                                          | `targets.workspace`                |
+| A service is named after a `kit release` command                                       | `release.services.<name>`          |
+| `targets.<name>.dev.ready` without `watch`                                             | `targets.<name>.dev.ready`         |
+| `targets.<name>.dev.watch` with `run: false`                                           | `targets.<name>.dev.watch`         |
+| `dev.ready` sets both or neither of `file` and `line`, or a `line` that is not a regex | `targets.<name>.dev.ready`         |
+| `release.buildValues.<name>.match` is not a valid regex                                | `release.buildValues.<name>.match` |
+| `iap.apple` has no `bundleId` and there is no `release.ios`                            | `iap.apple.bundleId`               |
+| `iap.play` has no `packageName` and there is no `release.android`                      | `iap.play.packageName`             |
 
 Other checks happen when a command needs the value: a missing `app` field with no `release` fallback,
 `--release` builds without `release.android.module`, `release.ios.xcconfig` without `versions.keys.ios`.

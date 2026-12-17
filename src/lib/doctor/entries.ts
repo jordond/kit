@@ -44,6 +44,8 @@ import { fillEnv } from '../env/init'
 import { iapSecretNames } from '../iap/creds'
 import { storeTargets } from '../iap/model'
 import { onGitHubActions, releaseSecrets, renameHints } from '../release/creds'
+import { manifestState, toolchainPluginProblems, writeManifest } from '../release/build-constants'
+import { type BuildPlatform, buildValueProblems } from '../release/build-values'
 import { checkXcconfigOwnership as xcconfigClash, xcconfigApplies } from '../release/builtin-preflights'
 import { SCHEME_HINT, schemeState, strayScheme } from '../release/scheme'
 import { androidVersionDrift, iosVersionDrift } from '../release/version'
@@ -56,6 +58,8 @@ import {
   checkAdb,
   checkAndroidSdk,
   checkAndroidVersion,
+  checkBuildConstants,
+  checkBuildValues,
   checkBun,
   checkCatalogKeys,
   checkChrome,
@@ -488,6 +492,31 @@ export function doctorEntries(
         checkReleaseSecrets(releaseSecrets(config), process.env, onGitHubActions(), (m) =>
           renameHints(m, (old) => !!process.env[old]),
         ),
+    },
+    {
+      id: 'build-values',
+      run: () => {
+        const release = config?.release
+        if (!config || !release || !Object.keys(release.buildValues ?? {}).length) return undefined
+        const configured = (['android', 'ios'] as const).filter((p) => release[p])
+        const platforms: BuildPlatform[] = configured.length ? configured : ['android', 'ios']
+        return checkBuildValues(() => buildValueProblems(root, config, platforms))
+      },
+    },
+    {
+      id: 'build-constants',
+      run: () =>
+        config
+          ? checkBuildConstants(manifestState(root, config), toolchainPluginProblems(root, config), {
+              description: 'kit release build-values',
+              action: {
+                edit: () => {
+                  writeManifest(root, config)
+                  return undefined
+                },
+              },
+            })
+          : undefined,
     },
     {
       id: 'github-secrets',

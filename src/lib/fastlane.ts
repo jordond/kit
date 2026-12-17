@@ -147,6 +147,6 @@ export async function runLane(
     env: { ...fastlaneEnv(appRoot), ...opts.env },
     onLine: opts.onLine ? (l) => opts.onLine!(redact(l)) : undefined,
   })
-  const clean = redact(output)
-  return { code, output: clean, outputs: parseOutputs(clean) }
+  // Parsed before redaction: a registered build value (`release`) can be part of an artifact path.
+  return { code, output: redact(output), outputs: parseOutputs(output) }
 }

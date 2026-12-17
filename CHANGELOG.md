@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **release:** `release.buildValues` declares the public values an app is built with (a store key, an API URL) by environment variable: `ANDROID_STORE_KEY: { platforms: ['android'], match: '^goog_.+', hint: 'docs/store-key.md' }`, with `optional: true` for one that may be unset. `kit release ios|android|mobile`, `kit build --release` and `kit build --apk` check them before anything is built, on `gradle` and `kotlin` targets, and list every problem at once by key: exit 3 when a value is missing, 4 when values are only invalid. Values are never printed, and are masked in the release build's output. `--skip build-values` skips the check on `kit release`; `kit build … --dry-run` only warns; debug builds, `kit test` and `kit check` do not check. A key `env.schema` declares must also pass its rule there, and `kit doctor` warns (`build-values`). A `release.preflight` module that only checked such values can go. Builds started outside `kit release` and `kit build` (an Xcode archive, `./gradlew`, `./kotlin package`) are not checked. See [Releases](docs/releases.md#build-values).
+- **release:** `release.buildConstants: { package: 'com.example.app' }` generates `release.buildValues` as Kotlin constants inside the build, on Gradle (`dev.jordond.kit.release` on the KMP module) and the Kotlin toolchain (a plugin in kit's package, loaded from `node_modules`): `BuildValues` for shared code, `AndroidBuildValues` and `IosBuildValues` for values with one platform, with `constant` to rename one. `kit release build-values` writes the names and rules, never values, to `.kit/build-values.properties`: commit it. The build reads values from its environment, then `.env`, so builds from Android Studio and Xcode have them. An Xcode archive, and an Android release on Gradle, now fail on a missing or invalid value even when started without kit. `kit doctor` warns (`build-constants`) about an outdated file or missing toolchain wiring. A hand-written generator plugin, `resValue` or store key check that did the same can go. See [Constants from build values](docs/releases.md#constants-from-build-values).
+
+### Fixes
+
+- **release:** an artifact path or build number a fastlane lane reports is read before secrets are masked, so a masked value that is part of a path no longer corrupts it.
+
 ## 0.28.0 (2026-12-16)
 
 ### Features

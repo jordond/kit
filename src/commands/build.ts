@@ -146,6 +146,12 @@ export default defineCommand({
         targets: scope.targets,
         plan: { release, ...scope.plan },
         kotlinEnv: wantsUnsignedSimulator(scope.plan?.platforms) ? () => unsignedSimulatorEnv() : undefined,
+        // Not when the release target has nothing to build (`build: false`, or not `--affected`).
+        ready: async (targets) => {
+          if (!releaseTarget || !targets.includes(releaseTarget)) return
+          const { requireBuildValues } = await import('../lib/release/build-values')
+          await requireBuildValues(root, config, ['android'], ctx.flags.dryRun ? { warn: ctx.log } : {})
+        },
         json: custom ? undefined : () => ({ ...artifacts(), ...(signed ? { signing: signed.signing } : {}) }),
       })
       if (!ctx.flags.dryRun && !ctx.flags.json && !process.exitCode) {

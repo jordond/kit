@@ -19,6 +19,9 @@ import org.gradle.api.provider.Provider
  * On `org.jetbrains.kotlin.multiplatform` or `org.jetbrains.kotlin.jvm`: generates `BuildConstants` into
  * commonMain or main (BuildInfo.kt).
  *
+ * With kit's build-values manifest in the repo: the `BuildValues` objects on a KMP module, and a check of
+ * the values on the Android app's release builds (BuildValuesPlugin.kt).
+ *
  * Gradle properties are wired as Providers, never read at configuration time, so changing them
  * re-evaluates on a configuration-cache hit instead of reconfiguring.
  */
@@ -31,6 +34,7 @@ class KitReleasePlugin : Plugin<Project> {
         }
         project.pluginManager.withPlugin(PluginIds.KOTLIN_MULTIPLATFORM) {
             BuildInfo.register(project, kit, "commonMain")
+            BuildValuesSupport.of(project)?.generate()
         }
         project.pluginManager.withPlugin(PluginIds.KOTLIN_JVM) {
             BuildInfo.register(project, kit, "main")
@@ -44,6 +48,7 @@ class KitReleasePlugin : Plugin<Project> {
         val versionCode = KitVersions.versionCode(project)
         val versionName = KitVersions.versionName(project)
         val signing = ReleaseSigning(project, kit)
+        val buildValues = BuildValuesSupport.of(project)
 
         val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
         components.finalizeDsl { dsl -> signing.finalizeDsl(dsl) }
@@ -52,7 +57,10 @@ class KitReleasePlugin : Plugin<Project> {
                 output.versionCode.set(versionCode)
                 output.versionName.set(versionName)
             }
-            if (variant.buildType == RELEASE) signing.wire(variant)
+            if (variant.buildType == RELEASE) {
+                signing.wire(variant)
+                buildValues?.gate(variant)
+            }
         }
     }
 

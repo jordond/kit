@@ -35,6 +35,8 @@ import {
 } from '../toolchain'
 import { appleCreds, keystoreCreds, onGitHubActions, playCreds, prodConfirmed, sentryCreds } from './creds'
 import { clampNotes, mobileTag, PLAY_NOTES_MAX, releaseNotes } from './notes'
+import { BUILD_VALUES_SKIP, registerBuildValues, requireBuildValues } from './build-values'
+import { SKIP_ENV } from './build-constants'
 import { builtinPreflights } from './builtin-preflights'
 import { refuseLeftoverSigning } from './local-apk'
 import { loadPreflights } from './preflight'
@@ -70,6 +72,8 @@ export interface MobileOptions {
   skip: string[]
   /** Run `release.before`; `releaseBoth` turns it off for the second platform. Default true. */
   before?: boolean
+  /** Platforms whose `release.buildValues` are checked; `releaseBoth` checks both at once. Default `[platform]`. */
+  valuesFor?: Platform[]
 }
 
 export interface MobileResult {
@@ -275,6 +279,8 @@ export async function releaseBoth(
       ...shared,
       platform,
       build: platform === 'android' ? code : build,
+      // Both platforms' problems in one report, before the first store call.
+      valuesFor: platform === 'android' ? ['android', 'ios'] : [],
       // Android-only flags: the iOS half ignores them.
       ...(platform === 'ios' ? { rollout: undefined, draft: undefined, before: false } : {}),
     })
@@ -426,6 +432,16 @@ async function prepareMobile(
     }
   }
   const appRoot = appFastlaneDir(root, config)
+
+  // ---- build values (before any lane, and before `release.before`)
+  const valuesFor = opts.valuesFor ?? [platform]
+  if (valuesFor.length && config.release?.buildValues) {
+    if (opts.skip.includes(BUILD_VALUES_SKIP)) {
+      registerBuildValues(config)
+      process.env[SKIP_ENV] = '1'
+      ctx.log.warn(`skipped preflight: build values (--skip ${BUILD_VALUES_SKIP})`)
+    } else await requireBuildValues(root, config, valuesFor)
+  }
 
   // ---- secrets (before any lane: next_build needs the ASC key)
   const secrets: Record<string, string> = {

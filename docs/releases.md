@@ -109,8 +109,8 @@ Files are decoded into a 0600 temp dir removed on exit; values are redacted from
 
 The app's own build values (an api address, a crash-report DSN, store keys) are not kit secrets. Locally they sit in
 `.env` beside the release secrets; Bun loads it into kit's environment and kit passes it to the build. On CI, give
-`mobile-distribute.yml` the `APP_DOTENV` secret: the same lines, written to `.env` before kit runs. A
-`release.preflight` module can stop a release when one is missing.
+`mobile-distribute.yml` the `APP_DOTENV` secret: the same lines, written to `.env` before kit runs. Declare them
+in `release.buildValues` and kit checks them before it builds (see [Build values](#build-values)).
 
 A build that reads files rendered from `.env` (an `app-env.properties`, a `google-services.json`) lists
 the `kit env sync` that makes them in `release.before`: those kit commands run first among the
@@ -141,6 +141,116 @@ env: {
 When a workflow passes `APP_DOTENV` to `mobile-distribute.yml`, `kit env check` and `kit doctor` expect
 it in those environments.
 
+## Build values
+
+`release.buildValues` names the values a release build needs and what they look like:
+
+```ts
+release: {
+  buildValues: {
+    ANDROID_STORE_KEY: { platforms: ['android'], match: '^goog_.+', hint: 'docs/store-key.md' },
+    IOS_STORE_KEY: { platforms: ['ios'], match: '^appl_.+', hint: 'docs/store-key.md' },
+    API_URL: { optional: true, match: '^https://' },
+  },
+}
+```
+
+`kit release ios|android|mobile` and `kit build <target> --release|--apk` check them before anything is built,
+on `gradle` and `kotlin` targets, for the platforms being built (`kit build` is Android). Every problem is
+listed at once, by key, with the rule and the hint:
+
+```
+✖ Missing or invalid build values for android:
+    ANDROID_STORE_KEY is missing (docs/store-key.md)
+    API_URL does not match ^https://
+```
+
+- A value is read from the environment (`.env`, the shell, the job env) and trimmed before the check; blank is
+  missing. The build gets it untrimmed. A Gradle property (`-P`, `gradle.properties`) is not seen.
+- A missing value is exit 3, like a missing release secret. When values are only invalid it is exit 4, like a
+  failed preflight. A value is never printed, and declared values of 4 characters or more are masked in the
+  output of the release build.
+- `--skip build-values` skips the check on `kit release`, as for the built-in preflights. `kit build` has no
+  `--skip`.
+- `kit release --dry-run` builds, so it checks. `kit build … --dry-run` builds nothing: problems are a warning.
+- Debug builds, `kit test`, `kit check` and `kit release promote` (which builds nothing) do not check.
+  `kit doctor` warns (`build-values`) and never fails over them.
+- With [`env.schema`](env.md), a key the schema declares must also pass its rule there, so leave `match` out
+  (`API_URL: {}`) unless a release is stricter than development. Whether a release needs the key is
+  decided here: a key that is optional in the schema is still required unless it is `optional` here too, and
+  a schema default does not count, because the build reads the environment.
+
+**kit can only check builds started through `kit release` and `kit build`.** An archive made in Xcode,
+`./gradlew bundleRelease` and `./kotlin package` skip the check, and so do `kit gradle`, `kit kotlin`,
+`kit xcode`, `kit fastlane` and `kit app build --release`. An app that is released any of those ways still needs
+a check inside its build. [`release.buildConstants`](#constants-from-build-values) adds one, except for an
+Android build of the Kotlin toolchain.
+
+### Constants from build values
+
+`release.buildConstants` turns the values into Kotlin constants, generated inside the build, so a build started
+by Android Studio or Xcode has them too:
+
+```ts
+release: {
+  buildValues: {
+    ANDROID_STORE_KEY: { platforms: ['android'], match: '^goog_.+', constant: 'STORE_KEY' },
+    IOS_STORE_KEY: { platforms: ['ios'], match: '^appl_.+', constant: 'STORE_KEY' },
+    API_URL: { optional: true, match: '^https://' },
+  },
+  buildConstants: { package: 'com.example.app' },
+}
+```
+
+| Object               | Holds                                 | Visible to       |
+| -------------------- | ------------------------------------- | ---------------- |
+| `BuildValues`        | values for both platforms (`API_URL`) | all code         |
+| `AndroidBuildValues` | values with `platforms: ['android']`  | the Android code |
+| `IosBuildValues`     | values with `platforms: ['ios']`      | the iOS code     |
+
+Every constant is a `String`; an unset value is `""`, so a debug build compiles without any. Shared code cannot
+name a platform's key: pass it in from platform code (`expect`/`actual`, or the DI graph). The objects are
+`internal` unless `buildConstants.publicApi` is set. The values are readable in the shipped app: never put a
+secret in `buildValues`.
+
+A build cannot evaluate `kit.config.ts`, so `kit release build-values` writes the names and rules, never a value,
+to `.kit/build-values.properties`. Commit it, and run the command again after changing `buildValues`.
+`kit doctor` warns when the file is out of date (`kit doctor --fix` writes it), and a release build started
+through kit stops (exit 4). In CI, `kit release build-values --check` fails over it.
+
+The build reads each value from its environment, then from `.env` at the repo root. A changed value regenerates
+the file, with Gradle's configuration cache on too.
+
+**Gradle.** Apply `dev.jordond.kit.release` to the KMP module that uses the values: with the manifest in the
+repo it generates the objects, next to `BuildConstants`. Apply it to one module only, or the same class exists
+twice. On the Android app module it also checks the values before a release APK or bundle is packaged, however
+the build was started.
+
+**Kotlin toolchain.** Enable the plugin that ships in kit's npm package, on a module that has both `android` and
+iOS platforms. With any other module the toolchain stops with an internal error that names neither, so
+`kit doctor` looks for it. With kit in the repo root, drop the `.kit/`:
+
+```yaml
+# project.yaml
+modules:
+  - .kit/node_modules/@jordond/kit/toolchain/build-values
+plugins:
+  - ./.kit/node_modules/@jordond/kit/toolchain/build-values
+
+# module.yaml
+plugins:
+  build-values: enabled
+```
+
+`./kotlin` cannot load the project until `bun install` has run. Toolchain plugins are a preview API; kit's is
+tested on 0.14.1.
+
+**What the build refuses.** An Xcode archive (`ACTION=install`) fails on a missing or invalid iOS value on both
+build tools, and Gradle fails an Android release. The toolchain does not tell a plugin whether a build is a
+release, so a bare `./kotlin package` still ships what it is given. These checks cover `optional` and `match`;
+`env.schema` rules are checked by kit only. `kit release --skip build-values` turns them off for that release,
+as does `KIT_SKIP_BUILD_VALUES=1` in the build's environment.
+
 ## A local release APK
 
 `kit build <target> --apk` builds a release APK on this machine and uploads nothing. It runs
@@ -155,6 +265,8 @@ the command to use. It prints `release artifact: <path>`; `--json` adds `artifac
   patched is refused: `git checkout -- <path>`. On `gradle`, kit checks nothing: the `dev.jordond.kit.release`
   plugin signs from `ANDROID_KEYSTORE_*` or `-Pkit.keystoreFile`, an app with its own or injected signing
   signs with that key, and with none the plugin fails after compile (`kit.release: no signing config…`, exit 1).
+- [`release.buildValues`](#build-values) are checked first: a missing or invalid Android value stops the
+  command (exit 3 or 4) with nothing built.
 - No store call, tag, version bump, clean-tree or branch check; `release.preflight` and the other release
   checks do not run.
 - Errors. Missing secrets (`Missing release secrets: …`, exit 3, nothing built) is `kotlin` only, when the
@@ -254,7 +366,9 @@ export default definePreflight({
 })
 ```
 
-Built-in iOS preflights run first, before the modules, and each has a `--skip` value:
+[Build values](#build-values) are checked before any preflight (`--skip build-values`), for both platforms
+together in `kit release mobile`. Built-in iOS preflights run next, before the modules, and each has a
+`--skip` value:
 
 - `scheme` (`--skip scheme`): fastlane reads schemes from the `.xcscheme` files on disk, and with none
   it builds the project's name instead of `release.ios.scheme`. When

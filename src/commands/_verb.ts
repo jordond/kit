@@ -29,6 +29,8 @@ export interface VerbRun {
   plan?: Omit<PlanOptions, 'targets' | 'extra' | 'affected'>
   /** Environment for the commands of `kotlin` targets only, applied to a real run (not `--dry-run`). */
   kotlinEnv?: () => Record<string, string> | undefined
+  /** Called with the planned targets before anything runs, `--dry-run` included; throws to stop the run. */
+  ready?: (targets: string[]) => Promise<void>
   /** Shown under a failure. */
   hint?: string
   /** Extra fields of the final `--json` document; called after a run that succeeded, never for a dry run. */
@@ -137,6 +139,7 @@ export async function runVerb(ctx: VerbContext, v: VerbRun): Promise<void> {
     )
   }
 
+  await v.ready?.(groups.map((g) => g.title))
   if (ctx.flags.dryRun) {
     if (unchanged && !ctx.flags.json) log.info(`${v.name}: nothing affected since ${affected?.base}`)
     else printPlan(root, groups, ctx, { ...selection, ...(skipped.length ? { skipped } : {}) })

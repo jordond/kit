@@ -90,6 +90,12 @@ export const builtins: BuiltinEntry[] = [
     load: () => import('../commands/release/mobile'),
   },
   {
+    path: ['release', 'build-values'],
+    description: 'Write .kit/build-values.properties, which the build generates Kotlin constants from',
+    group: 'Release',
+    load: () => import('../commands/release/build-values'),
+  },
+  {
     path: ['release', 'certs'],
     description: 'Install App Store signing with match; --add creates what is missing',
     group: 'Release',

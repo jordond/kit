@@ -75,7 +75,8 @@ restores the file afterwards, also on failure or Ctrl-C. `kit build <target> --a
 `signing` with `propertiesFile: ./keystore.properties` and writes that file for the local keystore. `release.android.gates` tasks are `./kotlin`
 arguments (`test -m shared`). `kit version bump` also rewrites `settings.android.versionName` in the app's
 `module.yaml`, and releases and `kit doctor` fail if it differs from the TOML. There is no `BuildConstants.IS_INTERNAL`:
-it comes from kit's Gradle plugin.
+it comes from kit's Gradle plugin. Public values from the environment do become constants on both build tools: see
+[Constants from build values](releases.md#constants-from-build-values).
 
 `kit release ios` is the same as for Gradle apps: the Xcode project's "Build Kotlin" phase runs the toolchain.
 Give the Release configuration manual signing with the match profiles, a `DEVELOPMENT_TEAM`, and

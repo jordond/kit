@@ -136,6 +136,9 @@ Settings: `kit { extraRepos { ivy(…) { … } } }` appends to `dependencyResolu
   - On a Kotlin/JVM module (`org.jetbrains.kotlin.jvm`) `dev.jordond.kit.release` only generates BuildInfo,
     into `build/generated/kit/buildinfo/main/kotlin`. The constant names are fixed (`VERSION_NAME`,
     `VERSION_CODE`, `IS_INTERNAL`, `GIT_SHA`).
+- Build values: with `release.buildConstants` in kit.config.ts, the KMP module also gets `BuildValues`,
+  `AndroidBuildValues` and `IosBuildValues`, and the Android app's release packaging checks the values
+  (`kitCheckBuildValues`). See [Constants from build values](releases.md#constants-from-build-values).
 
 ## Adopting `lint`
 

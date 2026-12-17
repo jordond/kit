@@ -2,6 +2,7 @@ import type { KitConfig } from '../../config/schema'
 import { CHROME_HINT, CHROME_MIN_MAJOR } from '../chrome'
 import { dotenvAmbiguities, parseEnvKeys } from '../dotenv'
 import { maestroInstallHint } from '../maestro/bin'
+import { MANIFEST, type ManifestState } from '../release/build-constants'
 import { wrapperVersion } from '../toolchain'
 import type { Fix } from './fixes'
 
@@ -854,6 +855,63 @@ export function checkReleaseSecrets(
     detail: optional.length ? `all set; optional ${optional.join(', ')} unset` : `${wanted.length} set`,
     ...(optional.length ? { hint: 'Releases run without them' } : {}),
   }
+}
+
+/**
+ * `release.buildValues` as a release would check them. Only a release needs them, so a problem warns,
+ * and so does an `env.schema` that does not load. `problems` carries names and rules, never values.
+ */
+export async function checkBuildValues(problems: () => Promise<{ message: string }[]>): Promise<Check> {
+  const id = 'build-values'
+  const label = 'build values'
+  try {
+    const found = await problems()
+    if (!found.length) return { id, label, status: 'ok', detail: 'ready for a release' }
+    return {
+      id,
+      label,
+      status: 'warn',
+      detail: found.map((p) => p.message).join(', '),
+      hint: 'Set them in .env to make a release build; debug builds do not need them',
+    }
+  } catch (e) {
+    return { id, label, status: 'warn', detail: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
+ * `release.buildConstants`: the manifest the build generates from, then the Kotlin toolchain wiring.
+ * A warning: a debug build still compiles with an old manifest, and a release stops on its own.
+ */
+export function checkBuildConstants(state: ManifestState, wiring: string[], fix: Fix): Check | undefined {
+  const base = { id: 'build-constants', label: 'build constants' }
+  if (state === 'none') return undefined
+  if (state === 'leftover') {
+    return {
+      ...base,
+      status: 'warn',
+      detail: `${MANIFEST} is left over: release.buildConstants is not set`,
+      hint: 'Delete it, or set release.buildConstants',
+    }
+  }
+  if (state !== 'current') {
+    return {
+      ...base,
+      status: 'warn',
+      detail: `${MANIFEST} is ${state === 'missing' ? 'missing' : 'out of date'}`,
+      hint: 'Run `kit release build-values` and commit it',
+      fix,
+    }
+  }
+  if (wiring.length) {
+    return {
+      ...base,
+      status: 'warn',
+      detail: wiring.join('; '),
+      hint: 'See docs/releases.md, "Constants from build values"',
+    }
+  }
+  return { ...base, status: 'ok', detail: MANIFEST }
 }
 
 /**

@@ -198,6 +198,14 @@ describe.skipIf(!enabled)('packed tarball', () => {
         'toolchain/renovate.json',
       ]),
     )
+    // The Kotlin toolchain compiles its plugin from the package.
+    const plugin = join(app, 'node_modules/@jordond/kit/toolchain')
+    expect(list(plugin)).toEqual([
+      'build-values/module.yaml',
+      'build-values/plugin.yaml',
+      'build-values/src/BuildValues.kt',
+      'build-values/src/Plugin.kt',
+    ])
     // The Renovate preset is read from the GitHub repo, never from the package.
     expect(readdirSync(join(app, 'node_modules/@jordond/kit'))).not.toContain('renovate')
   })

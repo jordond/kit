@@ -16,6 +16,7 @@ export const RESERVED_SERVICE_NAMES = [
   'status',
   'promote',
   'rollout',
+  'build-values',
   'metadata',
   'rollback',
   'mobile',
@@ -58,6 +59,8 @@ const verbOverrides = Object.fromEntries(verbs.map((v) => [v, command.optional()
   Verb,
   z.ZodOptional<typeof command>
 >
+
+const KOTLIN_NAME = /^[A-Za-z_]\w*$/
 
 const compiles = (s: string): boolean => {
   try {
@@ -752,6 +755,51 @@ export const configSchema = z
         fastlaneDir: z.string().optional(),
         notes: z.object({ maxLength: z.number().int().positive().optional() }).strict().optional(),
         preflight: z.array(z.string()).optional(),
+        /**
+         * Public values the app is built with, by environment variable (`.env`, or the job env on CI).
+         * Checked before `kit release` and `kit build --release` / `--apk` build; never printed.
+         */
+        buildValues: z
+          .record(
+            z.string(),
+            z
+              .object({
+                /** The platforms whose release needs it; default both. */
+                platforms: z
+                  .array(z.enum(['ios', 'android']))
+                  .min(1)
+                  .optional(),
+                /** May be unset or blank. A value that is set must still match. */
+                optional: z.boolean().optional(),
+                /** Regex source tested on the trimmed value (not anchored). */
+                match: z
+                  .string()
+                  .min(1)
+                  .refine(compiles, 'Expected a valid regular expression source')
+                  .optional(),
+                /** Shown with a problem: where the value comes from, or the doc that says. */
+                hint: z.string().min(1).optional(),
+                /** The Kotlin constant's name with `buildConstants`; default the variable's name. */
+                constant: z.string().regex(KOTLIN_NAME, 'Expected a Kotlin identifier').optional(),
+              })
+              .strict(),
+          )
+          .optional(),
+        /**
+         * Generate `buildValues` as Kotlin constants inside the build: `BuildValues`, and
+         * `AndroidBuildValues` / `IosBuildValues` for a value with one platform.
+         */
+        buildConstants: z
+          .object({
+            /** The package of the generated objects. */
+            package: z
+              .string()
+              .regex(/^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/, 'Expected a Kotlin package (com.example.app)'),
+            /** Generate them `public` instead of `internal`. */
+            publicApi: z.boolean().optional(),
+          })
+          .strict()
+          .optional(),
         /** kit commands (`env sync app-env.properties`) run before a mobile release builds; their files must be gitignored. */
         before: z
           .array(
@@ -885,6 +933,30 @@ export const configSchema = z
           path: ['targets', name, 'affected', 'unclaimed'],
           message: `A target at the repo root claims no file without a positive paths entry: add paths, or drop affected.unclaimed: false`,
         })
+      }
+    }
+    if (c.release?.buildConstants) {
+      const values = Object.entries(c.release.buildValues ?? {})
+      if (!values.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['release', 'buildConstants'],
+          message: 'Nothing to generate: declare the values in release.buildValues',
+        })
+      }
+      const taken = new Map<string, string>()
+      for (const [key, v] of values) {
+        const platforms = new Set(v.platforms)
+        const name = v.constant ?? key
+        const id = `${platforms.size === 1 ? [...platforms][0] : 'common'}.${name}`
+        const other = taken.get(id)
+        taken.set(id, key)
+        const message = !KOTLIN_NAME.test(key)
+          ? 'Not an environment variable name a Kotlin constant can come from'
+          : other
+            ? `The constant ${name} is already ${other}'s: set another \`constant\``
+            : undefined
+        if (message) ctx.addIssue({ code: 'custom', path: ['release', 'buildValues', key], message })
       }
     }
     const g = c.env?.githubSecrets

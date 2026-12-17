@@ -1,0 +1,31 @@
+# One task per generated object. The fragment modifiers need the `@`, and the toolchain (0.14.1) crashes
+# when the module that enables the plugin lacks either fragment, so `kit doctor` checks for both.
+tasks:
+  common:
+    action: !dev.jordond.kit.buildvalues.generate
+      output: ${taskOutputDir}
+      projectRoot: ${project.rootDir}
+      scope: common
+  android:
+    action: !dev.jordond.kit.buildvalues.generate
+      output: ${taskOutputDir}
+      projectRoot: ${project.rootDir}
+      scope: android
+  ios:
+    action: !dev.jordond.kit.buildvalues.generate
+      output: ${taskOutputDir}
+      projectRoot: ${project.rootDir}
+      scope: ios
+
+generated:
+  sources:
+    - directory: ${tasks.common.action.output}
+      language: kotlin
+    - directory: ${tasks.android.action.output}
+      language: kotlin
+      fragment:
+        modifier: "@android"
+    - directory: ${tasks.ios.action.output}
+      language: kotlin
+      fragment:
+        modifier: "@ios"

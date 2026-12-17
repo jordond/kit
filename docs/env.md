@@ -15,6 +15,9 @@ One `.env` per repo; `env.schema` (a zod object, usually `.kit/env.ts`) declares
 | `kit env sync [paths…]`                  | Render every output, or only the named `env.outputs` paths (and validate only the keys they read)                                                                                                                                        |
 | `kit env rotate <KEY...> [--push]`       | New generated value in `.env`, outputs re-rendered as `kit env sync` does, then prints where the key lives and the `kit env push …` to run; `--push` runs it                                                                             |
 
+Values a release build needs (a store key, an API URL) are declared in `release.buildValues`, which reuses the
+rules of this schema and decides what a release requires: see [Build values](releases.md#build-values).
+
 ## Files from a value
 
 An output with `base64` is a file made from one `.env` key, written as the decoded bytes (mode 0600), for a

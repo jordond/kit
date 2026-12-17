@@ -11,6 +11,9 @@ file Maven repo inside the npm package (PLAN §13.2):
 Both POMs carry no dependencies. AGP, KGP, Compose and spotless come from the app's root
 `plugins { alias(...) apply false }`, so kit never forces an upgrade.
 
+The build-values generator (`BuildValues.kt`) lives in `../toolchain/build-values/src`, because the Kotlin
+toolchain plugin has to hold its own sources; `kitSharedSources` copies it into `kit-plugins`.
+
 ## Tests
 
 ```sh

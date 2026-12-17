@@ -43,7 +43,9 @@ export function guideFacts(root: string, config: KitConfig): GuideFacts {
               .filter((f) => !/(^|\/)(build|node_modules)\//.test(f))
               .map((f) => join(d, f))
           : []
-      facts.modules = expandProjectModules(readFileSync(yaml, 'utf8'), list).map((m) => basename(m))
+      facts.modules = expandProjectModules(readFileSync(yaml, 'utf8'), list)
+        .filter((m) => !m.split('/').includes('node_modules')) // kit's own toolchain plugin
+        .map((m) => basename(m))
     }
   }
   return facts

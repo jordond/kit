@@ -4,6 +4,16 @@ plugins {
 
 kotlin { jvmToolchain(21) }
 
+// The generator shared with the Kotlin toolchain plugin, which must hold its own sources.
+val sharedSources: TaskProvider<Sync> =
+    tasks.register<Sync>("kitSharedSources") {
+        from(rootDir.resolve("../toolchain/build-values/src")) { include("BuildValues.kt") }
+        into(layout.buildDirectory.dir("generated/kit-shared/dev/jordond/kit/buildvalues"))
+    }
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(files(layout.buildDirectory.dir("generated/kit-shared")).builtBy(sharedSources))
+}
+
 dependencies {
     // Never bundled: each app's root `plugins { alias(...) apply false }` puts the real versions on the
     // classpath. Compile against the lowest version in use so kit never forces an upgrade.

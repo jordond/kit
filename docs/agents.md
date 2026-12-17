@@ -184,5 +184,9 @@ Under `KIT_DEV`, `kit agents upgrade` never runs `kit upgrade`: the range starts
 type-checks `.kit/` against the checkout's `dist/*.d.ts`, so rebuild after changing kit's config schema
 or API; without a build it uses the installed release's types.
 
+Two things a build loads from the installed package follow `KIT_DEV` only with help: for the Gradle plugins also
+set `KIT_GRADLE_DEV=~/dev/kit/gradle`, and for the Kotlin toolchain plugin copy it in until the next install:
+`cp -R ~/dev/kit/toolchain .kit/node_modules/@jordond/kit/`.
+
 CI still runs the pinned release, so push app changes that use new config keys only once that release
 is published and pinned.

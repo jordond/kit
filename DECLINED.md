@@ -44,7 +44,8 @@ the repo has evidence the reason no longer holds.
   `GIT_SHA` are fixed so every app, and kit's docs, name them the same way. The package, the class
   and its visibility are settable (`buildInfo { packageName; className; publicApi }`): rename the
   call sites (`Version.NAME` to `VERSION_NAME`), or keep a small object in the app that maps the old
-  names to the generated ones.
+  names to the generated ones. An app's own values are another matter: `release.buildConstants` generates
+  them into their own objects.
 - **apt packages in the setup action.** Which packages, and what keys their cache, are the repo's.
   Keep an `apt-get install` step in the workflow after the setup action.
 - **Playwright browsers in the setup action.** The browsers and their cache key follow the repo's
@@ -103,3 +104,9 @@ the repo has evidence the reason no longer holds.
   that includes `.kit/` resolves `@jordond/kit` to the installed release, so a command that uses an
   unreleased export fails there (TS2305). Only the built-in `kit` target (`kit check kit`) follows
   `KIT_DEV`: leave `.kit/` out of the root check and name `kit` in CI (`kit check api web kit`).
+- **A release web build for Kotlin/Wasm targets** (content-hashed `.wasm` and `.mjs`, the `name`
+  section stripped, one static import map). Each step answers to where the app is served: the
+  per-file size cap is the host's (25 MiB on Workers Static Assets), and the import map and its CSP
+  hash go into the site's own page and headers. The Kotlin toolchain owns the Wasm output, and kit
+  would be rewriting files it does not produce. Keep it as a repo command that runs after the
+  toolchain's release Wasm task.

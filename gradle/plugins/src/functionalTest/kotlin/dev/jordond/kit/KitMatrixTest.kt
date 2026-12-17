@@ -49,7 +49,16 @@ class KitMatrixTest {
                         versionNameWiring(Fixture(File(tmp, "versionname-${cell.name}"), cell))
                     },
                 )
-            dynamicContainer(cell.toString(), nodes + b3) as DynamicContainer
+            val values by lazy { Fixture(File(tmp, "${cell.name}-values"), cell) }
+            val buildValues =
+                listOf(
+                    dynamicTest("build values become constants and regenerate on a configuration cache hit") {
+                        BuildValuesScenarios.generated(values)
+                    },
+                    dynamicTest("an Android release refuses a bad build value") { BuildValuesScenarios.refused(values) },
+                    dynamicTest("an Xcode archive refuses a bad build value") { BuildValuesScenarios.archive(values) },
+                )
+            dynamicContainer(cell.toString(), nodes + b3 + buildValues) as DynamicContainer
         }
 
     private fun versionsLand(fixture: Fixture) {

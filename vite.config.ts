@@ -8,6 +8,7 @@ const ignorePatterns = [
   'schemas/**',
   'gradle/**',
   'fastlane/**',
+  'toolchain/**',
   'templates/**',
   'renovate/**',
   '.claude/**',

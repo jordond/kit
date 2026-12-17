@@ -38,7 +38,8 @@
     "gradle/init",
     "gradle/maven",
     "schemas",
-    "templates"
+    "templates",
+    "toolchain"
   ],
   "workspaces": [
     "editor"

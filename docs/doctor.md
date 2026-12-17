@@ -33,6 +33,12 @@ reads for that kind; and a workflow step that runs `bun install` straight after 
 `jordond/kit/.github/actions/setup` step, which has installed already. It only warns: `--fix` never
 deletes them.
 
+When the config has `release.buildValues`, `kit doctor` warns (`build-values`) about values a release of the
+configured platforms would stop on, by name. It never fails: only a release build needs them. See
+[Build values](releases.md#build-values). With `release.buildConstants` it also warns (`build-constants`) when
+`.kit/build-values.properties` is missing or out of date, which `--fix` repairs, and when a Kotlin toolchain
+project does not load kit's plugin.
+
 When the config has an `iap` block, `kit doctor` warns for each configured store whose credentials are
 missing (`iap-credentials`): `kit iap sync` skips such a store. See [In-app products](iap.md#credentials).
 
