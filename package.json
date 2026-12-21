@@ -88,13 +88,13 @@
     "smol-toml": "^1.9.1"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vitest": "5.1.2"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",
     "typescript": "^7.0.2",
-    "vite-plus": "1.11.0",
+    "vite-plus": "1.11.1",
     "zod": "^4.6.7"
   }
 }
