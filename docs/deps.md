@@ -11,7 +11,8 @@ kit deps wrapper             # Kotlin toolchain: write the wrapper's checksum
 ```
 
 `update` never edits a package.json. `latest` rewrites the range where it is declared, the workspace
-catalog entry first, and keeps how the range was spelled (`^`, `~` or exact). Both put back `catalog:`
+catalog entry first, and keeps how the range was spelled (`^`, `~` or exact). It leaves a package declared
+by a reference (`npm:`, `file:`, `catalog:<name>`, a git URL) as it is. Both put back `catalog:`
 references that bun unpins in the root manifest. Every form takes `--dry-run` and `--json`.
 
 ## Without a root package.json

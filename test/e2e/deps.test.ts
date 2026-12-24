@@ -215,6 +215,19 @@ describe('deps without a root package.json', () => {
     expect(bunCalls()).toEqual([])
   })
 
+  test('latest: a package declared only by reference is left alone, and the error says why', async () => {
+    const manifest = pkg('api')
+    manifest.dependencies = { ...manifest.dependencies, vite: 'npm:@example/vite@8.4.2' }
+    const before = JSON.stringify(manifest)
+    writeFileSync(root('api/package.json'), before)
+    const r = await fx.kit(['deps', 'latest', 'vite', 'api'], { env: env() })
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('Not a dependency of api: vite')
+    expect(r.stderr).toContain('declared by a reference')
+    expect(readFileSync(root('api/package.json'), 'utf8')).toBe(before)
+    expect(bunCalls()).toEqual([])
+  })
+
   test('usage errors exit 2: an undeclared package, one outside the named target, an unknown name', async () => {
     const nowhere = await fx.kit(['deps', 'latest', 'left-pad'], { env: env() })
     expect(nowhere.code).toBe(2)
