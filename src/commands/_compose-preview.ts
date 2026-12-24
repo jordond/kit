@@ -18,6 +18,7 @@ import {
   cachedGradle,
   compactTree,
   compareImages,
+  defaultClassName,
   type Comparison,
   type ComponentTree,
   INDEX_FILE,
@@ -343,7 +344,9 @@ async function choose(
     if (!existsSync(resolve(ctx.callerCwd, f)))
       throw new KitError(`${f} does not exist`, undefined, ExitCode.usage)
   }
-  const names = filters.flatMap((f) => (!f.endsWith('.kt') ? [f] : bare(f) ? [`.${f.slice(0, -3)}Kt.`] : []))
+  const names = filters.flatMap((f) =>
+    !f.endsWith('.kt') ? [f] : bare(f) ? [`.${defaultClassName(f)}.`] : [],
+  )
   const named = filters.length ? pickPreviews(all, names, sourceClasses(files, ctx.callerCwd)) : all
   if (!changed) return named
   const diff = await changedFiles(root)

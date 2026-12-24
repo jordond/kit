@@ -17,6 +17,7 @@ import {
   type RenderEntry,
   renderStatus,
   requireReplaceable,
+  sourceClasses,
   usedGradleVersion,
 } from '../../src/lib/compose-preview'
 
@@ -55,10 +56,26 @@ test('fileClass: the JVM class of a file, with @file:JvmName', () => {
   expect(fileClass('H.kt', 'fun x() = 1')).toBeUndefined()
 })
 
+test('fileClass: a file name that is not a Java identifier, named as the Kotlin compiler does', () => {
+  const pkg = 'package app.ui\n'
+  expect(fileClass('src/androidMain/HomePreviews.android.kt', pkg)).toBe('app.ui.HomePreviews_androidKt')
+  expect(fileClass('my-screen.kt', pkg)).toBe('app.ui.My_screenKt')
+  expect(fileClass('2fa.kt', pkg)).toBe('app.ui._2faKt')
+  expect(fileClass('écran.kt', pkg)).toBe('app.ui.ÉcranKt')
+  expect(fileClass('a\u0663b.kt', pkg)).toBe('app.ui.A_bKt')
+  expect(fileClass('Home.android.kt', `@file:JvmName("Home")\n${pkg}`)).toBe('app.ui.Home')
+})
+
 test('pickPreviews: a name in any case, or the exact class of a file', () => {
   const all = ['a.HomeKt.Dark', 'a.HomeKt.Light', 'a.HomeKt2.Dark', 'b.PaywallKt.Preview']
   expect(pickPreviews(all, ['paywall'], new Set())).toEqual(['b.PaywallKt.Preview'])
   expect(pickPreviews(all, [], new Set(['a.HomeKt']))).toEqual(['a.HomeKt.Dark', 'a.HomeKt.Light'])
+})
+
+test('pickPreviews with sourceClasses: the previews of a platform file', () => {
+  writeFileSync(join(dir, 'Home.android.kt'), 'package a\n')
+  const all = ['a.HomeKt.Dark', 'a.Home_androidKt.Dark']
+  expect(pickPreviews(all, [], sourceClasses(['Home.android.kt'], dir))).toEqual(['a.Home_androidKt.Dark'])
 })
 
 describe('render results', () => {
