@@ -113,6 +113,15 @@ export function nextRange(current: string, latest: string): string {
   return `^${latest}`
 }
 
+/**
+ * A spec that points somewhere (`catalog:`, `workspace:`, `npm:`, `file:`, a URL, a path, `user/repo`)
+ * instead of naming versions. No semver range contains `:` or `/`.
+ */
+function isReference(spec: string): boolean {
+  return /[:/]/.test(spec)
+}
+
+/** Bump the catalog entry for `name`, unless it has none or the entry is a reference. */
 export function setCatalogRange(
   manifest: PackageManifest,
   name: string,
@@ -120,20 +129,19 @@ export function setCatalogRange(
 ): RangeChange | undefined {
   const catalog = catalogOf(manifest)
   const current = catalog?.[name]
-  if (catalog === undefined || current === undefined) return undefined
+  if (catalog === undefined || current === undefined || isReference(current)) return undefined
   const to = nextRange(current, latest)
   catalog[name] = to
   return { field: CATALOG_FIELD, from: current, to }
 }
 
-/** Every field of one manifest that names `name` with a literal range. `catalog:` and `workspace:` are references. */
+/** Every field of one manifest that names `name` with a literal range. References are left alone. */
 export function setDeclaredRange(manifest: PackageManifest, name: string, latest: string): RangeChange[] {
   const changes: RangeChange[] = []
   for (const field of DEPENDENCY_FIELDS) {
     const declared = manifest[field]
     const current = declared?.[name]
-    if (declared === undefined || current === undefined) continue
-    if (current === CATALOG_REF || current.startsWith('workspace:')) continue
+    if (declared === undefined || current === undefined || isReference(current)) continue
     const to = nextRange(current, latest)
     declared[name] = to
     changes.push({ field, from: current, to })
@@ -744,7 +752,11 @@ async function latest({ ctx, root, perDir, dirs, after }: DepsRun, names: string
   const undeclared = planned.filter((p) => !p.edits.length).map((p) => p.name)
   if (undeclared.length) {
     const where = !perDir ? 'this workspace' : dirs.length === 1 ? dirs[0]! : 'any of ' + dirs.join(', ')
-    throw new KitError(`Not a dependency of ${where}: ${undeclared.join(', ')}`, undefined, ExitCode.usage)
+    throw new KitError(
+      `Not a dependency of ${where}: ${undeclared.join(', ')}`,
+      'A package declared by a reference (npm:, file:, catalog:<name>, a git URL) is left alone: edit it in package.json',
+      ExitCode.usage,
+    )
   }
   const edits = planned.flatMap((p) => p.edits)
   const shown = edits.map((e) => ({ ...e, path: relative(root, e.path) || 'package.json' }))

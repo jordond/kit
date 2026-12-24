@@ -22,6 +22,19 @@ import {
 
 // Ported from brewd lib/manifests.test.ts and commands/deps.test.ts.
 
+const REFERENCES = [
+  'catalog:testing',
+  'npm:@voidzero-dev/vite-plus-core@8.4.2',
+  'workspace:^',
+  'file:../vite',
+  'link:vite',
+  '../vite',
+  'vitejs/vite',
+  'github:vitejs/vite#main',
+  'git+ssh://git@example.com/vite.git',
+  'https://example.com/vite.tgz',
+]
+
 const root = (): PackageManifest => ({
   workspaces: { catalog: { wrangler: '^4.107.0', 'better-auth': '1.6.27' } },
   devDependencies: { wrangler: CATALOG_REF, typescript: '^6.0.3' },
@@ -98,6 +111,12 @@ describe('setCatalogRange', () => {
   test('is undefined for a package the catalog does not carry', () => {
     expect(setCatalogRange(root(), 'astro', '7.2.2')).toBeUndefined()
   })
+
+  test.each(REFERENCES)('leaves an entry that is a reference alone: %s', (spec) => {
+    const manifest: PackageManifest = { catalog: { vite: spec } }
+    expect(setCatalogRange(manifest, 'vite', '8.9.0')).toBeUndefined()
+    expect(manifest).toEqual({ catalog: { vite: spec } })
+  })
 })
 
 describe('setDeclaredRange', () => {
@@ -119,6 +138,12 @@ describe('setDeclaredRange', () => {
     expect(setDeclaredRange(manifest, 'wrangler', '4.123.0')).toEqual([])
     expect(setDeclaredRange(manifest, '@app/shared', '1.0.0')).toEqual([])
     expect(manifest.dependencies).toEqual({ wrangler: CATALOG_REF, '@app/shared': 'workspace:*' })
+  })
+
+  test.each(REFERENCES)('never overwrites a reference: %s', (spec) => {
+    const manifest: PackageManifest = { dependencies: { vite: spec } }
+    expect(setDeclaredRange(manifest, 'vite', '8.9.0')).toEqual([])
+    expect(manifest).toEqual({ dependencies: { vite: spec } })
   })
 })
 
