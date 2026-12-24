@@ -24,6 +24,8 @@ shots: {
 },
 ```
 
+<a id="html-slides"></a>
+
 **HTML slides.** When a design needs more than the studio's slide (bands that run off the edge, tilted
 stickers, one coloured word), write each slide as an HTML page and list them in `shots.slides` instead of
 `shots.project`. `kit shots export` then renders every slide, in config order, for every exported set and
