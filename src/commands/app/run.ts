@@ -6,7 +6,7 @@ export default defineCommand({
   examples:
     'kit app run android\nkit app run ipad\nkit app run android --no-build\nkit app run android --dry-run --json',
   args: {
-    device: { type: 'string', description: 'Simulator UDID, adb serial or physical device id' },
+    device: { type: 'string', description: 'Simulator or AVD name, UDID, adb serial or physical device id' },
     file: { type: 'string', description: 'Install this apk, aab, app or ipa instead of building' },
     'no-build': { type: 'boolean', description: 'Install the newest existing build' },
   },

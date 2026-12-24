@@ -298,7 +298,7 @@ Options
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
       --suite <string>    Run this maestro.suites entry
-      --device <string>   Simulator UDID or adb serial (default: the running one)
+      --device <string>   Simulator or AVD name, UDID or adb serial (default: the running one)
       --no-build          Install the newest existing build
       --fixture <string>  Load this fixture instead of the suite's
       --no-fixture        Load no fixture
@@ -685,7 +685,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID, adb serial or physical device id
+      --device <string>  Simulator or AVD name, UDID, adb serial or physical device id
 
 "
 `;
@@ -712,7 +712,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID, adb serial or physical device id
+      --device <string>  Simulator or AVD name, UDID, adb serial or physical device id
       --file <string>    Install this apk, aab, app or ipa instead of building
       --no-build         Install the newest existing build
 
@@ -741,7 +741,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID, adb serial or physical device id
+      --device <string>  Simulator or AVD name, UDID, adb serial or physical device id
       --file <string>    Install this apk, aab, app or ipa instead of building
       --no-build         Install the newest existing build
 
@@ -769,7 +769,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID, adb serial or physical device id
+      --device <string>  Simulator or AVD name, UDID, adb serial or physical device id
 
 "
 `;
@@ -1373,7 +1373,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID or adb serial (default: the running one)
+      --device <string>  Simulator or AVD name, UDID or adb serial (default: the running one)
       --clear            Restore the real status bar
 
 "
@@ -1623,7 +1623,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID or adb serial (default: the running one)
+      --device <string>  Simulator or AVD name, UDID or adb serial (default: the running one)
 
 "
 `;
@@ -1650,7 +1650,7 @@ Options
   -v, --verbose          Stream all child output
   -q, --quiet            Errors and summary only
       --bail             Stop at the first failure
-      --device <string>  Simulator UDID or adb serial (default: the running one)
+      --device <string>  Simulator or AVD name, UDID or adb serial (default: the running one)
 
 "
 `;
@@ -1995,7 +1995,7 @@ Options
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
       --suite <string>    Run this maestro.suites entry
-      --device <string>   Simulator UDID or adb serial (default: the running one)
+      --device <string>   Simulator or AVD name, UDID or adb serial (default: the running one)
       --no-build          Install the newest existing build
       --fixture <string>  Load this fixture instead of the suite's
       --no-fixture        Load no fixture
@@ -2428,7 +2428,7 @@ Options
   -q, --quiet             Errors and summary only
       --bail              Stop at the first failure
       --suite <string>    Run this maestro.suites entry
-      --device <string>   Simulator UDID or adb serial (default: the running one)
+      --device <string>   Simulator or AVD name, UDID or adb serial (default: the running one)
       --no-build          Install the newest existing build
       --fixture <string>  Load this fixture instead of the suite's
       --no-fixture        Load no fixture

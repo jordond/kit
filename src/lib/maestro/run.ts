@@ -148,7 +148,7 @@ export interface SuiteResult {
 
 export interface RunSuiteOptions {
   suite: Suite
-  /** Simulator UDID or adb serial; default the running device, or boot one. */
+  /** Simulator or AVD name, UDID or adb serial; default the running device, or boot one. */
   device?: string
   /** Install the newest existing build. */
   noBuild?: boolean

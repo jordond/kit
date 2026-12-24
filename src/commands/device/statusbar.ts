@@ -4,7 +4,10 @@ export default defineCommand({
   description: 'Pin the status bar to 9:41 with full signal and battery; --clear restores it',
   group: 'Develop',
   args: {
-    device: { type: 'string', description: 'Simulator UDID or adb serial (default: the running one)' },
+    device: {
+      type: 'string',
+      description: 'Simulator or AVD name, UDID or adb serial (default: the running one)',
+    },
     clear: { type: 'boolean', description: 'Restore the real status bar' },
   },
   examples:
