@@ -6,7 +6,7 @@ export default defineCommand({
   examples:
     'kit app uninstall android\nkit app uninstall ios --device <udid>\nkit app uninstall android --dry-run --json',
   args: {
-    device: { type: 'string', description: 'Simulator UDID, adb serial or physical device id' },
+    device: { type: 'string', description: 'Simulator or AVD name, UDID, adb serial or physical device id' },
   },
   async run(ctx) {
     const { requireProject } = await import('../../cli/command')

@@ -6,7 +6,10 @@ export default defineCommand({
   examples:
     'kit fixture dump android sample\nkit fixture dump ios sample --device <udid>\nkit fixture dump android sample --dry-run --json',
   args: {
-    device: { type: 'string', description: 'Simulator UDID or adb serial (default: the running one)' },
+    device: {
+      type: 'string',
+      description: 'Simulator or AVD name, UDID or adb serial (default: the running one)',
+    },
   },
   async run(ctx) {
     const { requireProject } = await import('../../cli/command')

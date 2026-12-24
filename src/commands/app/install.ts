@@ -6,7 +6,7 @@ export default defineCommand({
   examples:
     'kit app install android\nkit app install ios --device <udid>\nkit app install android --file app.apk\nkit app install android --no-build',
   args: {
-    device: { type: 'string', description: 'Simulator UDID, adb serial or physical device id' },
+    device: { type: 'string', description: 'Simulator or AVD name, UDID, adb serial or physical device id' },
     file: { type: 'string', description: 'Install this apk, aab, app or ipa instead of building' },
     'no-build': { type: 'boolean', description: 'Install the newest existing build' },
   },
