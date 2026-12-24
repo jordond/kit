@@ -73,13 +73,22 @@ export function parseCliOutput(output: string): { doc: CliDocument; text: string
 
 // ---- choosing previews ------------------------------------------------------------------------
 
+/**
+ * The class name the Kotlin compiler gives a file without `@file:JvmName`: `Home.android.kt` is
+ * `Home_androidKt`. Only ASCII digits are kept, as in the compiler.
+ */
+export function defaultClassName(path: string): string {
+  const stem = path.replace(/^.*\//, '').replace(/\.kt$/, '')
+  const name = stem.replace(/[^\p{L}0-9]/gu, '_')
+  return `${/^\d/.test(name) ? '_' : ''}${name.charAt(0).toUpperCase()}${name.slice(1)}Kt`
+}
+
 /** The JVM class a Kotlin file's top-level functions compile to; undefined without a package. */
 export function fileClass(path: string, source: string): string | undefined {
   const pkg = /^\s*package\s+([\w.`]+)/m.exec(source)?.[1]?.replaceAll('`', '')
   if (!pkg) return undefined
   const named = /@file:(?:JvmName\s*\(\s*"(\w+)"|\[[^\]]*JvmName\s*\(\s*"(\w+)")/.exec(source)
-  const stem = path.replace(/^.*\//, '').replace(/\.kt$/, '')
-  return `${pkg}.${named?.[1] ?? named?.[2] ?? `${stem.charAt(0).toUpperCase()}${stem.slice(1)}Kt`}`
+  return `${pkg}.${named?.[1] ?? named?.[2] ?? defaultClassName(path)}`
 }
 
 const classOf = (fqn: string): string => fqn.slice(0, fqn.lastIndexOf('.'))

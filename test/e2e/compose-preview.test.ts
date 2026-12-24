@@ -18,7 +18,7 @@ if [ -n "$FAKE_BUILD_ERROR" ]; then
   exit 1
 fi
 if [ "$2" = list ]; then
-  printf '{\\n  "success": true,\\n  "previews": [{"methodFqn":"app.ui.HomeScreenKt.Dark"},{"methodFqn":"app.ui.HomeScreenKt.Dark"},{"methodFqn":"app.ui.OtherKt.Clock"},{"methodFqn":"app.ui.OtherKt.Broken"}]\\n}\\n'
+  printf '{\\n  "success": true,\\n  "previews": [{"methodFqn":"app.ui.HomeScreenKt.Dark"},{"methodFqn":"app.ui.HomeScreenKt.Dark"},{"methodFqn":"app.ui.Home_androidKt.Tablet"},{"methodFqn":"app.ui.OtherKt.Clock"},{"methodFqn":"app.ui.OtherKt.Broken"}]\\n}\\n'
   exit 0
 fi
 code=0; sep=""; out=""; results=""
@@ -54,6 +54,7 @@ describe('preview of a gradle target', () => {
     const r = await fx.kit(['preview', 'client', '--list'])
     expect(r.stdout.trim().split('\n')).toEqual([
       'app.ui.HomeScreenKt.Dark',
+      'app.ui.Home_androidKt.Tablet',
       'app.ui.OtherKt.Broken',
       'app.ui.OtherKt.Clock',
     ])
@@ -70,12 +71,18 @@ describe('preview of a gradle target', () => {
     }
   })
 
+  test('renders the previews of a platform file given as a bare name', async () => {
+    const r = await fx.kit(['preview', 'client', 'Home.android.kt'])
+    expect(r.stdout).toBe(`${IMAGES}/app.ui.Home_androidKt.Tablet.png\n`)
+    expect(r.code).toBe(0)
+  })
+
   test('a preview that throws fails the run and is named, with the rest still rendered', async () => {
     const r = await fx.kit(['preview', 'client', '--json'])
     expect(r.code).toBe(1)
     const doc = JSON.parse(r.stdout)
     expect(doc.ok).toBe(false)
-    expect(doc.results.map((x: { status: string }) => x.status)).toEqual(['ok', 'failed', 'ok'])
+    expect(doc.results.map((x: { status: string }) => x.status)).toEqual(['ok', 'ok', 'failed', 'ok'])
     expect(r.stderr).toContain('app.ui.OtherKt.Broken: Cannot round NaN value.')
   })
 
